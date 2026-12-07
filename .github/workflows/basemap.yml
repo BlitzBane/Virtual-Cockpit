@@ -1,0 +1,76 @@
+name: Basemap packs
+
+# Cuts region extracts out of the free Protomaps daily planet build (OpenStreetMap, ODbL)
+# with the pmtiles CLI and publishes them as assets of the "basemap-packs" release, where the
+# app downloads them once over Wi-Fi. Runs when basemap/packs.json or this file changes.
+on:
+  push:
+    paths:
+      - "basemap/**"
+      - ".github/workflows/basemap.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: basemap-packs
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install go-pmtiles
+        run: |
+          gh release download --repo protomaps/go-pmtiles --pattern '*_Linux_x86_64.tar.gz' --dir /tmp/pm
+          tar xzf /tmp/pm/*_Linux_x86_64.tar.gz -C /tmp/pm
+          sudo install /tmp/pm/pmtiles /usr/local/bin/pmtiles
+          pmtiles version || true
+
+      - name: Find the latest planet build
+        id: build
+        run: |
+          for i in $(seq 0 14); do
+            D=$(date -u -d "-$i day" +%Y%m%d)
+            if curl -sfI "https://build.protomaps.com/$D.pmtiles" > /dev/null; then
+              echo "date=$D" >> "$GITHUB_OUTPUT"; echo "Using $D"; exit 0
+            fi
+          done
+          echo "No planet build found in the last 14 days"; exit 1
+
+      - name: Extract packs
+        run: |
+          mkdir -p out
+          SRC="https://build.protomaps.com/${{ steps.build.outputs.date }}.pmtiles"
+          jq -c '.packs[]' basemap/packs.json | while read -r p; do
+            ID=$(echo "$p" | jq -r .id); BBOX=$(echo "$p" | jq -r .bbox); MZ=$(echo "$p" | jq -r .maxzoom)
+            echo "::group::$ID bbox=$BBOX maxzoom=$MZ"
+            pmtiles extract "$SRC" "out/$ID.pmtiles" --bbox="$BBOX" --maxzoom="$MZ" --download-threads=8
+            ls -la "out/$ID.pmtiles"
+            echo "::endgroup::"
+          done
+
+      - name: Write manifest
+        run: |
+          jq --arg date "${{ steps.build.outputs.date }}" '
+            .built = $date |
+            .packs |= map(. + {file: (.id + ".pmtiles")})' basemap/packs.json > out/manifest.json
+          for f in out/*.pmtiles; do
+            id=$(basename "$f" .pmtiles); sz=$(stat -c %s "$f")
+            jq --arg id "$id" --argjson sz "$sz" '.packs |= map(if .id == $id then . + {bytes: $sz} else . end)' out/manifest.json > out/m.tmp && mv out/m.tmp out/manifest.json
+          done
+          cat out/manifest.json
+
+      - name: Publish release assets
+        run: |
+          TAG=$(jq -r .release basemap/packs.json)
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Basemap packs (Protomaps / OpenStreetMap)" \
+              --notes "Offline basemap extracts for Virtual Cockpit, cut from the Protomaps daily build. Map data © OpenStreetMap contributors, ODbL. Downloaded by the app over Wi-Fi."
+          fi
+          gh release upload "$TAG" out/*.pmtiles out/manifest.json --clobber

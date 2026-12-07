@@ -26,6 +26,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Map label glyphs for the offline Protomaps basemap (Noto Sans, OFL), Latin ranges only:
+      # the style labels with English names. Also served under the default font stack name so
+      # layers without an explicit text-font still render offline.
+      - name: Fetch basemap glyphs
+        run: |
+          set -e
+          base="https://raw.githubusercontent.com/protomaps/basemaps-assets/main/fonts"
+          for stack in "Noto Sans Regular" "Noto Sans Medium" "Noto Sans Italic"; do
+            d="app/src/main/assets/fonts/$stack"; mkdir -p "$d"
+            for r in 0-255 256-511 512-767 768-1023 8192-8447; do
+              curl -sfL --retry 3 -o "$d/$r.pbf" "$base/${stack// /%20}/$r.pbf"
+            done
+          done
+          d="app/src/main/assets/fonts/Open Sans Regular,Arial Unicode MS Regular"; mkdir -p "$d"
+          cp "app/src/main/assets/fonts/Noto Sans Regular/"*.pbf "$d/"
+          ls -la "app/src/main/assets/fonts/Noto Sans Regular"
+
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 

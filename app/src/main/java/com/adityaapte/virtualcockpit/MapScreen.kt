@@ -162,7 +162,11 @@ fun MapScreen(
                 fun applyStyle(uri: String) {
                     styleReady = false
                     styleUriUsed = uri
-                    map.setStyle(Style.Builder().fromUri(uri)) { style ->
+                    // Offline Protomaps basemap when a pack is installed; otherwise the CARTO style
+                    // (which works offline only where its tiles were cached).
+                    val pmStyle = if (uri == STYLE_URL_DARK_ASSET) runCatching { BasemapPacks.styleJson(ctx) }.getOrNull() else null
+                    val builder = if (pmStyle != null) Style.Builder().fromJson(pmStyle) else Style.Builder().fromUri(uri)
+                    map.setStyle(builder) { style ->
                         setupStyle(
                             ctx = ctx,
                             scope = scope,

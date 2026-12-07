@@ -159,8 +159,9 @@ private fun PreflightCard(nav: NavData) {
     val to = dt.to?.ident
     val items = listOf(
         (from != null && to != null) to "Trip set: ${from ?: "—"} → ${to ?: "—"}",
-        (routeLabel != null && from != null && to != null && routeLabel.startsWith("$from-$to")) to
-            "Route map saved${routeLabel?.let { " ($it)" } ?: ""}",
+        (dt.from != null && dt.to != null && (
+            BasemapPacks.installed(ctx).filter { it.id != "world-low" }.any { it.covers(dt.from!!.lat, dt.from!!.lon) && it.covers(dt.to!!.lat, dt.to!!.lon) } ||
+                (routeLabel != null && routeLabel.startsWith("$from-$to")))) to "Offline map for the route (basemap pack or cached route)",
         (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination charts saved",
         (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure charts saved",
         (from != null && to != null && GroundStore.has(ctx, from) && GroundStore.has(ctx, to)) to "Taxi maps saved for both airports",
@@ -240,6 +241,15 @@ private fun RouteMapCard(from: Waypoint?, to: Waypoint?) {
             doneLabel?.let { Text("Saved on this phone: $it", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
             return@Card
         }
+        val pmCovered = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
+            .any { it.covers(from.lat, from.lon) && it.covers(to.lat, to.lon) }
+        if (pmCovered) {
+            Text("✓ Covered by an offline basemap pack (Settings › Offline maps). Nothing to download for this route.",
+                color = Av.green, fontSize = 13.sp)
+            return@Card
+        }
+        Text("No offline basemap pack covers this route. Install one in Settings › Offline maps, or cache the route below.",
+            color = Av.amber, fontSize = 12.sp)
         val label = "${from.ident}-${to.ident} z$zoom"
         val boxes = remember(from, to) { mgr.routeBoxes(from.lat, from.lon, to.lat, to.lon) }
         val tiles = remember(boxes, zoom) { mgr.estimateTiles(boxes, 0, zoom) }

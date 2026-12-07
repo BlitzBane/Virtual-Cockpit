@@ -49,11 +49,7 @@ fun SettingsScreen(
         return
     }
     if (page == SettingsPage.OFFLINE) {
-        OfflineSettingsScreen(
-            modifier = modifier.fillMaxSize(),
-            styleUri = offlineStyleUri,
-            onClose = { page = SettingsPage.MAIN }
-        )
+        BasemapPacksScreen(onClose = { page = SettingsPage.MAIN }, modifier = modifier.fillMaxSize())
         return
     }
 
@@ -128,7 +124,7 @@ fun SettingsScreen(
             }
 
             Section("OFFLINE MAPS")
-            LinkRow("Download map tiles for offline use") { page = SettingsPage.OFFLINE }
+            LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
             Hint("This will be replaced by a built-in India map in a coming update.")
 
             Section("SAFETY")
@@ -154,7 +150,9 @@ fun SettingsScreen(
                 "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
                     "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                     "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
-                    "Map tiles: © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
+                    "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
+                    "Map labels: Noto Sans (SIL Open Font License).\n" +
+                    "Online map tiles (fallback): © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
                     "Android Jetpack libraries: Apache License 2.0."
             )
 
