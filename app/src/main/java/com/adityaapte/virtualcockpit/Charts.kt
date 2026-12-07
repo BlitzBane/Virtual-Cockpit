@@ -134,9 +134,58 @@ object ChartStore {
         sourceFor(icao)?.first?.let { prefs(ctx).getString("tpl_$it", null) }
 
     fun fetchDirect(ctx: Context, icao: String): File {
-        val tpl = directTemplate(ctx, icao) ?: error("Save one airport's AD 2 PDF from the site first")
+        if (isIndian(icao)) return fetchAaiAd2(ctx, icao)
+        val tpl = directTemplate(ctx, icao) ?: error("Save one airport's PDF from the site first")
         return download(ctx, icao, tpl.replace("{ICAO}", icao.uppercase()), null)
     }
+
+    fun isIndian(icao: String) = icao.length == 4 && icao[0].uppercaseChar() == 'V' && icao[1].uppercaseChar() in "AEIO"
+
+    // ---- AAI eAIP (India) ----
+    // The AD 2 PDF of an aerodrome is at <eAIP>/pdf/eAIP/AD%202.1<ICAO>.pdf, where <eAIP> carries the
+    // amendment (eaip-v2-11-2026, then eaip-v2-12-2026, ...). The PDF is the aerodrome text
+    // (runways, frequencies, procedures); AAI does not publish the AD 2.24 chart graphics publicly.
+    private const val AAI_HOST = "https://aim-india.aai.aero.in"
+
+    private fun httpGetText(url: String): String? = runCatching {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15000; readTimeout = 20000; instanceFollowRedirects = true }
+        try { if (c.responseCode in 200..299) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
+    }.getOrNull()
+
+    private fun httpOk(url: String): Boolean = runCatching {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = "HEAD"; connectTimeout = 15000; readTimeout = 15000 }
+        try { c.responseCode in 200..299 } finally { c.disconnect() }
+    }.getOrDefault(false)
+
+    /** Current eAIP amendment folder, e.g. "eaip-v2-11-2026": from the AIM landing page, else by probing months. */
+    fun aaiCurrentAmendment(ctx: Context): String? {
+        val found = listOf("https://aim-india.aai.aero/", "$AAI_HOST/").firstNotNullOfOrNull { home ->
+            httpGetText(home)?.let { html ->
+                Regex("eaip-v2-(\\d{2})-(\\d{4})").findAll(html).map { it.value }.distinct()
+                    .maxByOrNull { v -> v.substring(11, 15) + v.substring(8, 10) }
+            }
+        }
+        val probe = found ?: run {
+            val cal = java.util.Calendar.getInstance()
+            (0..14).firstNotNullOfOrNull { back ->
+                val c2 = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.MONTH, 1 - back) }
+                val v = "eaip-v2-%02d-%04d".format(c2.get(java.util.Calendar.MONTH) + 1, c2.get(java.util.Calendar.YEAR))
+                v.takeIf { httpOk("$AAI_HOST/eaip/$it/index-en-GB.html") }
+            }
+        }
+        probe?.let { prefs(ctx).edit().putString("aai_amdt", it).apply() }
+        return probe ?: prefs(ctx).getString("aai_amdt", null)
+    }
+
+    fun fetchAaiAd2(ctx: Context, icao: String): File {
+        val amdt = aaiCurrentAmendment(ctx) ?: error("could not find the current AAI eAIP amendment")
+        val url = "$AAI_HOST/eaip/$amdt/pdf/eAIP/AD%202.1${icao.uppercase()}.pdf"
+        val f = download(ctx, icao, url, null)
+        prefs(ctx).edit().putString("ad2_${icao.uppercase()}", amdt).apply()
+        return f
+    }
+
+    fun aaiAmendmentOf(ctx: Context, icao: String): String? = prefs(ctx).getString("ad2_${icao.uppercase()}", null)
 }
 
 /**
@@ -159,7 +208,7 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AvButton("DONE", onClick = onClose)
-            if (ChartStore.directTemplate(ctx, icao) != null) {
+            if (ChartStore.isIndian(icao) || ChartStore.directTemplate(ctx, icao) != null) {
                 AvButton("FETCH AD 2 PDF") {
                     status = "Fetching $icao AD 2 PDF…"
                     scope.launch {
@@ -249,7 +298,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, modifier: Modi
         if (files.isEmpty()) {
             Text(
                 if (airports.isEmpty()) "Set From and To in Plan to see their charts here."
-                else "No charts saved for ${apt ?: "this airport"}. In Plan, tap GET CHARTS while you have internet.",
+                else "Nothing saved for ${apt ?: "this airport"}. In Plan › CHARTS tap GET AD 2 (India) or BROWSE (USA) while you have internet.",
                 color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
             )
             return@Column

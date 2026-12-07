@@ -117,8 +117,21 @@ fun PlanScreen(
                             color = if (n > 0) Av.green else Av.dim, fontSize = 12.sp
                         )
                     }
-                    AvButton(if (n > 0) "ADD MORE" else "GET CHARTS", enabled = src != null) { fetching = w.ident }
+                    if (ChartStore.isIndian(w.ident)) {
+                        AvButton(if (n > 0) "UPDATE AD 2" else "GET AD 2") {
+                            taxiStatus["ad2_${w.ident}"] = "Finding the current AAI amendment…"
+                            scope.launch {
+                                val r = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ChartStore.fetchAaiAd2(ctx, w.ident) } }
+                                taxiStatus["ad2_${w.ident}"] = r.fold(
+                                    { "Saved ${it.name} (${ChartStore.aaiAmendmentOf(ctx, w.ident) ?: ""})" },
+                                    { "AD 2 fetch failed: ${it.message}" })
+                                chartsVersion++
+                            }
+                        }
+                    }
+                    AvButton("BROWSE", enabled = src != null) { fetching = w.ident }
                 }
+                taxiStatus["ad2_${w.ident}"]?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
                 val hasTaxi = remember(w.ident, chartsVersion) { GroundStore.has(ctx, w.ident) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -136,9 +149,10 @@ fun PlanScreen(
                 }
             }
             Text(
-                "Charts open from the official publisher (AAI eAIP for India, FAA for the USA) inside the app. " +
-                    "Tap each chart PDF you want: it is saved on this phone and shows in Fly › CHARTS, even in airplane mode. " +
-                    "Charts are never shared or uploaded by the app.",
+                "India: GET AD 2 saves the airport's official AAI eAIP AD 2 document (runways, frequencies, " +
+                    "procedures text) for the current amendment. AAI does not publish the chart graphics (AD 2.24) publicly, " +
+                    "so approach plates are not available for Indian airports. USA: BROWSE the FAA site and tap each plate. " +
+                    "Saved files show in Fly › CHARTS, even in airplane mode, and are never shared or uploaded.",
                 color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
             )
         }
@@ -162,8 +176,8 @@ private fun PreflightCard(nav: NavData) {
         (dt.from != null && dt.to != null && (
             BasemapPacks.installed(ctx).filter { it.id != "world-low" }.any { it.covers(dt.from!!.lat, dt.from!!.lon) && it.covers(dt.to!!.lat, dt.to!!.lon) } ||
                 (routeLabel != null && routeLabel.startsWith("$from-$to")))) to "Offline map for the route (basemap pack or cached route)",
-        (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination charts saved",
-        (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure charts saved",
+        (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination AD 2 / charts saved",
+        (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure AD 2 / charts saved",
         (from != null && to != null && GroundStore.has(ctx, from) && GroundStore.has(ctx, to)) to "Taxi maps saved for both airports",
         nav.gpsValid to "GPS fix seen (sit by a window)",
         unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
