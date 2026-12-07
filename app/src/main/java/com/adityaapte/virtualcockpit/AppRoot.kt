@@ -1,5 +1,6 @@
 package com.adityaapte.virtualcockpit
 
+import com.adityaapte.virtualcockpit.flightdata.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,17 +28,12 @@ private enum class Tab { PFD, MAP, DATA, OFFLINE, ABOUT }
 
 @Composable
 fun AppRoot(
-    navFlow: StateFlow<NavData>,
+    flight: FlightDataSource,
     hasPermission: Boolean,
-    onRequestPermission: () -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onCalibrateAttitude: () -> Unit,
-    onToggleDemo: (Boolean) -> Unit,
-    onSetMountMode: (MountMode) -> Unit,
-    isDemo: Boolean
+    onRequestPermission: () -> Unit
 ) {
-    val nav by navFlow.collectAsState()
+    val nav by flight.nav.collectAsState()
+    val isDemo = nav.isDemo
     var tab by remember { mutableStateOf(Tab.PFD) }
 
     var navSource by remember { mutableStateOf(NavSource.HDG) }
@@ -115,7 +111,7 @@ fun AppRoot(
                         GlassCockpitPfdScreen(
                             nav = navUi,
                             modifier = Modifier.fillMaxSize(),
-                            onCalibrate = onCalibrateAttitude
+                            onCalibrate = { flight.calibrateAttitude() }
                         )
                     }
 
@@ -123,11 +119,9 @@ fun AppRoot(
                     if (tab == Tab.DATA) {
                         RawDataScreen(
                             nav = nav,
-                            isDemo = isDemo,
-                            onToggleDemo = onToggleDemo,
-                            onCalibrateAttitude = onCalibrateAttitude,
-                            onSetMountMode = onSetMountMode,
+                            flight = flight,
                             modifier = Modifier.fillMaxSize()
+                        )
                         )
                     }
 

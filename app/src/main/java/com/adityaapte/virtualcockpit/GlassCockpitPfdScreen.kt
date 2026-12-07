@@ -1,5 +1,15 @@
 package com.adityaapte.virtualcockpit
 
+import com.adityaapte.virtualcockpit.flightdata.*
+import com.adityaapte.virtualcockpit.navmath.AltitudeSource
+import com.adityaapte.virtualcockpit.navmath.HeadingSource
+import com.adityaapte.virtualcockpit.navmath.cdiDotsFromXteNm
+import com.adityaapte.virtualcockpit.navmath.crossTrackNm
+import com.adityaapte.virtualcockpit.navmath.distanceNm
+import com.adityaapte.virtualcockpit.navmath.formatEta
+import com.adityaapte.virtualcockpit.navmath.initialBearingDeg
+import com.adityaapte.virtualcockpit.navmath.magneticToTrue
+import com.adityaapte.virtualcockpit.navmath.trueToMagnetic
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -87,10 +97,24 @@ fun GlassCockpitPfdScreen(
 
     var courseDeg by remember { mutableStateOf(0f) }
 
-    val gsKt = nav.speedMps?.let { it * 1.943844 } ?: 0.0
-    val altFt = nav.gpsAltitudeM?.let { it * 3.28084 } ?: 0.0
-    val vsiFpm = nav.vsiFpm ?: 0.0
-    val hdg = ((nav.trackDeg ?: 0.0) % 360 + 360) % 360
+    // Every value is null when its source is invalid; instruments then show a red X.
+    val gsKt: Double? = nav.groundSpeedKt
+    val altFt: Double? = nav.indicatedAltitudeFt
+    val vsiFpm: Double? = nav.vsiFpm
+    val hdgMag: Double? = nav.displayHeadingMagDeg
+    val hdg = hdgMag ?: 0.0
+    val decl = nav.declinationDeg ?: 0.0
+    val hdgTrue = magneticToTrue(hdg, decl)
+    val hdgLabel = when {
+        hdgMag == null -> "HDG ---"
+        nav.headingSource == HeadingSource.TRACK -> "TRK ${hdgMag.roundToInt()}°"
+        else -> "HDG ${hdgMag.roundToInt()}°"
+    }
+    val altSourceLabel = when (nav.altitudeSource) {
+        AltitudeSource.BARO -> "QNH ${"%.0f".format(nav.qnhHpa)}"
+        AltitudeSource.GPS -> "GPS MSL"
+        AltitudeSource.NONE -> "FT"
+    }
     val pitch = nav.pitchDeg ?: 0.0
     val roll = nav.rollDeg ?: 0.0
     val turnRate = nav.turnRateDps ?: 0.0
@@ -164,7 +188,7 @@ fun GlassCockpitPfdScreen(
                 )
 
                 Text(
-                    "GS ${gsKt.roundToInt()}KT",
+                    "GS ${gsKt?.roundToInt() ?: "---"}KT",
                     color = green,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -177,6 +201,7 @@ fun GlassCockpitPfdScreen(
             AltTapeG1000(
                 altitudeFt = altFt,
                 vsiFpm = vsiFpm,
+                sourceLabel = altSourceLabel,
                 modifier = Modifier
                     .weight(0.22f)
                     .fillMaxHeight(),
@@ -197,7 +222,7 @@ fun GlassCockpitPfdScreen(
         val legCourse: Float? = if (gpsMode) {
             val f = nav.directTo.from!!
             val t = nav.directTo.to!!
-            bearingDeg(f.lat, f.lon, t.lat, t.lon).toFloat()
+            trueToMagnetic(initialBearingDeg(f.lat, f.lon, t.lat, t.lon), decl).toFloat()
         } else null
 
 // Auto-set CRS to leg course when GPS mode is active
@@ -211,18 +236,21 @@ fun GlassCockpitPfdScreen(
         val cdiDotsFinal: Float = if (gpsMode) {
             val f = nav.directTo.from!!
             val t = nav.directTo.to!!
-            val xteNm = crossTrackErrorNm(
+            val xteNm = crossTrackNm(
                 curLat = lastLat!!, curLon = lastLon!!,
                 fromLat = f.lat, fromLon = f.lon,
                 toLat = t.lat, toLon = t.lon
             )
-            cdiDotsFromXteNm(xteNm, fullScaleNm = 2.0) // start with ±2NM full-scale
+            cdiDotsFromXteNm(xteNm, fullScaleNm = 2.0).toFloat() // ±2NM full-scale
         } else {
             cdiFromCourseAndTrack(courseDeg.toDouble(), hdg) // current turn-cue behavior
         }
 
         HsiG1000(
             headingDeg = hdg.toFloat(),
+            mapBearingDeg = hdgTrue.toFloat(),
+            headingLabel = hdgLabel,
+            headingValid = hdgMag != null,
             courseDeg = courseDeg,
             cdiDots = cdiDotsFinal,
             onCourseMinus = {
@@ -256,44 +284,49 @@ fun cdiFromCourseAndTrack(courseDeg: Double, trackDeg: Double): Float {
 
 @Composable
 private fun SpeedTapeG1000(
-    speedKt: Double,
+    speedKt: Double?,
     modifier: Modifier,
     bg: Color,
     tick: Color,
     accent: Color
 ) {
+    // A phone cannot measure airspeed: this is GPS ground speed.
     TapeG1000(
-        title = "IAS",
-        value = speedKt,
+        title = "GS",
+        value = speedKt ?: 0.0,
         unit = "KT",
         majorStep = 10.0,
         minorStep = 5.0,
-        windowLabel = speedKt.roundToInt().toString(),
+        windowLabel = speedKt?.roundToInt()?.toString() ?: "---",
         modifier = modifier,
         bg = bg,
         tick = tick,
-        accent = accent
+        accent = accent,
+        minValue = 0.0,
+        valid = speedKt != null
     )
 }
 
 @Composable
 private fun AltTapeG1000(
-    altitudeFt: Double,
-    vsiFpm: Double,
+    altitudeFt: Double?,
+    vsiFpm: Double?,
+    sourceLabel: String,
     modifier: Modifier,
     bg: Color,
     tick: Color,
     accent: Color
 ) {
     Row(modifier) {
-        val useFl = altitudeFt >= 18000.0
+        val alt = altitudeFt ?: 0.0
+        val useFl = alt >= 18000.0
         val altWindow = if (useFl) {
-            val fl = (altitudeFt / 100.0).roundToInt()
+            val fl = (alt / 100.0).roundToInt()
             "FL" + fl.toString().padStart(3, '0')   // e.g. FL350
         } else {
-            altitudeFt.roundToInt().toString()      // e.g. 9500
+            alt.roundToInt().toString()      // e.g. 9500
         }
-        val unitLabel = if (useFl) "FL" else "FT"
+        val unitLabel = if (useFl) "FL" else sourceLabel
         val showAltLabel: (Double) -> Boolean = { v ->
             if (!useFl) true else abs(v % 1000.0) < 1e-6
         }
@@ -304,11 +337,12 @@ private fun AltTapeG1000(
 
         TapeG1000(
             title = "ALT",
-            value = altitudeFt,
+            value = alt,
             unit = unitLabel,          // <-- IMPORTANT (was "FT")
             majorStep = 100.0,
             minorStep = 50.0,
-            windowLabel = altWindow,
+            windowLabel = if (altitudeFt == null) "----" else altWindow,
+            valid = altitudeFt != null,
             modifier = Modifier
                 .weight(0.75f)
                 .fillMaxHeight(),
@@ -333,14 +367,18 @@ private fun AltTapeG1000(
 
 @Composable
 private fun VsiBarG1000(
-    vsiFpm: Double,
+    vsiFpm: Double?,
     modifier: Modifier,
     bg: Color,
     tick: Color,
     accent: Color
 ) {
-    val v = vsiFpm.coerceIn(-3000.0, 3000.0)
     Canvas(modifier.background(bg)) {
+        if (vsiFpm == null) {
+            drawFailX()
+            return@Canvas
+        }
+        val v = vsiFpm.coerceIn(-3000.0, 3000.0)
         val w = size.width
         val h = size.height
         val mid = h / 2f
@@ -381,7 +419,9 @@ private fun TapeG1000(
     tick: Color,
     accent: Color,
     formatMajorLabel: (Double) -> String = { it.roundToInt().toString() },
-    showMajorLabel: (Double) -> Boolean = { true }
+    showMajorLabel: (Double) -> Boolean = { true },
+    minValue: Double? = null,
+    valid: Boolean = true
 )
  {
     Box(modifier.background(bg)) {
@@ -420,7 +460,7 @@ private fun TapeG1000(
                 val dy = ((v - value) / range).toFloat() * scalePx
                 val y = cy - dy
 
-                if (y in 0f..h) {
+                if (y in 0f..h && (minValue == null || v >= minValue - 1e-6)) {
                     val isMajor = abs((v / majorStep) - round(v / majorStep)) < 1e-6
                     val x0 = if (isMajor) w * 0.52f else w * 0.62f
                     val sw = if (isMajor) 4f else 2f
@@ -497,6 +537,8 @@ private fun TapeG1000(
             drawHudCentered(windowLabel, w * 0.50f, centerY, valPaint, padX = 12f, padY = 8f, textColor = android.graphics.Color.WHITE)
 // Unit (bottom)
             drawHudCentered(unit, w * 0.50f, botY, unitPaint, padX = 10f, padY = 6f, textColor = android.graphics.Color.rgb(0, 230, 118))
+
+            if (!valid) drawFailX()
 
         }
     }
@@ -1087,6 +1129,9 @@ private fun refreshHsiInsetAirports(
 @Composable
 private fun HsiG1000(
     headingDeg: Float,
+    mapBearingDeg: Float,
+    headingLabel: String,
+    headingValid: Boolean,
     courseDeg: Float,
     cdiDots: Float,
     onCourseMinus: () -> Unit,
@@ -1124,7 +1169,7 @@ private fun HsiG1000(
             if (show) {
                 val t = directTo.to!!
                 val dtg = distanceNm(lat!!, lon!!, t.lat, t.lon)
-                val eta = formatEtaText(dtg, groundSpeedKt)
+                val eta = formatEta(dtg, groundSpeedKt)
                 Text(
                     "DTG ${"%.1f".format(dtg)}NM  ETA $eta",
                     color = tick,
@@ -1147,8 +1192,8 @@ private fun HsiG1000(
             val insetDiameter = minDim * 0.84f
 
             Text(
-                text = "HDG ${headingDeg.roundToInt()}°",
-                color = accent,
+                text = headingLabel,
+                color = if (headingValid) accent else Color(0xFFFF3B30),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 2.dp)
@@ -1159,7 +1204,7 @@ private fun HsiG1000(
             HsiMovingMapInset(
                 lat = lat,
                 lon = lon,
-                headingDeg = headingDeg,
+                headingDeg = mapBearingDeg,
                 zoom = mapZoom,
                 diameter = insetDiameter,
                 directTo = directTo,
@@ -1390,64 +1435,13 @@ private fun HoldRepeatTextButton(
             }
     )
 }
-private fun wrap180(deg: Double): Double {
-    var d = (deg + 180.0) % 360.0
-    if (d < 0) d += 360.0
-    return d - 180.0
-}
 
-private fun bearingDeg(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val φ1 = Math.toRadians(lat1)
-    val φ2 = Math.toRadians(lat2)
-    val Δλ = Math.toRadians(lon2 - lon1)
 
-    val y = sin(Δλ) * cos(φ2)
-    val x = cos(φ1) * sin(φ2) - sin(φ1) * cos(φ2) * cos(Δλ)
-    val θ = atan2(y, x)
-    val brng = (Math.toDegrees(θ) + 360.0) % 360.0
-    return brng
-}
 
-/**
- * Signed cross-track error in nautical miles.
- * Sign convention:
- *   xteNm > 0  => aircraft RIGHT of desired track (track line is LEFT)
- *   xteNm < 0  => aircraft LEFT  of desired track (track line is RIGHT)
- */
-private fun crossTrackErrorNm(
-    curLat: Double, curLon: Double,
-    fromLat: Double, fromLon: Double,
-    toLat: Double, toLon: Double
-): Double {
-    val Rnm = 3440.065 // Earth radius in NM
 
-    val φ1 = Math.toRadians(fromLat)
-    val λ1 = Math.toRadians(fromLon)
-    val φ3 = Math.toRadians(curLat)
-    val λ3 = Math.toRadians(curLon)
 
-    // Angular distance start->current
-    val Δφ = φ3 - φ1
-    val Δλ = λ3 - λ1
-    val a = sin(Δφ / 2) * sin(Δφ / 2) +
-            cos(φ1) * cos(φ3) * sin(Δλ / 2) * sin(Δλ / 2)
-    val d13 = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
 
-    val θ13 = Math.toRadians(bearingDeg(fromLat, fromLon, curLat, curLon))
-    val θ12 = Math.toRadians(bearingDeg(fromLat, fromLon, toLat, toLon))
 
-    val xte = asin(sin(d13) * sin(θ13 - θ12)) * Rnm
-    return xte
-}
-
-/**
- * Convert XTE (NM) to CDI dots (±5 dots), where needle points TOWARD the course line.
- * That means we invert sign: if aircraft is LEFT of course (xte<0), needle should go RIGHT (dots>0).
- */
-private fun cdiDotsFromXteNm(xteNm: Double, fullScaleNm: Double = 2.0): Float {
-    val dots = -(xteNm / fullScaleNm) * 5.0
-    return dots.coerceIn(-5.0, 5.0).toFloat()
-}
 private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection {
     val f = directTo.from
     val t = directTo.to
@@ -1462,23 +1456,14 @@ private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection
     return FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(line)))
 }
 
-private fun distanceNm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val Rnm = 3440.065
-    val φ1 = Math.toRadians(lat1)
-    val φ2 = Math.toRadians(lat2)
-    val dφ = Math.toRadians(lat2 - lat1)
-    val dλ = Math.toRadians(lon2 - lon1)
 
-    val a = sin(dφ / 2) * sin(dφ / 2) +
-            cos(φ1) * cos(φ2) * sin(dλ / 2) * sin(dλ / 2)
-    val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
-    return Rnm * c
-}
 
-private fun formatEtaText(distNm: Double, speedKt: Double?): String {
-    if (speedKt == null || speedKt < 5.0) return "—"
-    val minutes = ((distNm / speedKt) * 60.0).roundToInt().coerceAtLeast(0)
-    val hh = minutes / 60
-    val mm = minutes % 60
-    return "%02d:%02d".format(hh, mm)
+
+
+
+/** Red X across an instrument whose data is invalid, as on a real PFD. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFailX() {
+    val red = Color(0xFFFF3B30)
+    drawLine(red, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = 5f)
+    drawLine(red, Offset(size.width, 0f), Offset(0f, size.height), strokeWidth = 5f)
 }

@@ -1,5 +1,10 @@
 package com.adityaapte.virtualcockpit
 
+import com.adityaapte.virtualcockpit.flightdata.*
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
+import com.adityaapte.virtualcockpit.navmath.M_TO_FT
+import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,15 +38,11 @@ import kotlin.math.sqrt
 @Composable
 fun RawDataScreen(
     nav: NavData,
-    isDemo: Boolean,
-    onToggleDemo: (Boolean) -> Unit,
-    onCalibrateAttitude: () -> Unit,
-    onSetMountMode: (MountMode) -> Unit,
+    flight: FlightDataSource,
     modifier: Modifier = Modifier
 ) {
     val scroll = rememberScrollState()
     var selectedSat by remember { mutableStateOf<GnssSat?>(null) }
-
 
     Column(
         modifier = modifier
@@ -50,25 +51,72 @@ fun RawDataScreen(
             .verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // CAL button (top-right)
-        Box(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.CenterEnd
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
         ) {
-            Chip("CALIBRATE") { onCalibrateAttitude() }
+            SelectChip("DEMO", nav.isDemo) {
+                if (nav.isDemo) flight.stopDemo() else flight.startDemo()
+            }
+            Chip("CALIBRATE") { flight.calibrateAttitude() }
         }
 
         SectionTitle("MOUNT")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SelectChip("AUTO", nav.mountMode == MountMode.AUTO) { onSetMountMode(MountMode.AUTO) }
-            SelectChip("FLAT", nav.mountMode == MountMode.FLAT) { onSetMountMode(MountMode.FLAT) }
-            SelectChip("UPRIGHT", nav.mountMode == MountMode.UPRIGHT) { onSetMountMode(MountMode.UPRIGHT) }
+            SelectChip("AUTO", nav.mountMode == MountMode.AUTO) { flight.setMountMode(MountMode.AUTO) }
+            SelectChip("FLAT", nav.mountMode == MountMode.FLAT) { flight.setMountMode(MountMode.FLAT) }
+            SelectChip("UPRIGHT", nav.mountMode == MountMode.UPRIGHT) { flight.setMountMode(MountMode.UPRIGHT) }
         }
         ValueRow("Active Style", nav.mountStyle.name)
 
+        SectionTitle("ALTITUDE")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SelectChip("AUTO", nav.altitudeMode == AltitudeMode.AUTO) { flight.setAltitudeMode(AltitudeMode.AUTO) }
+            SelectChip("BARO", nav.altitudeMode == AltitudeMode.BARO) { flight.setAltitudeMode(AltitudeMode.BARO) }
+            SelectChip("GPS", nav.altitudeMode == AltitudeMode.GPS) { flight.setAltitudeMode(AltitudeMode.GPS) }
+        }
+        Text(
+            "AUTO uses the barometer while it agrees with GPS, and switches to GPS in a pressurised cabin.",
+            color = Color(0xFF9AA4AE), fontSize = 12.sp
+        )
+        ValueRow("Displayed", nav.indicatedAltitudeFt?.let { "${it.roundToInt()} ft (${nav.altitudeSource})" } ?: "— (no source)")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("QNH ${"%.0f".format(nav.qnhHpa)} hPa", color = Color.White, modifier = Modifier.weight(1f))
+            Chip("−") { flight.adjustQnh(-1.0) }
+            Chip("+") { flight.adjustQnh(+1.0) }
+            Chip("SYNC GPS") { flight.syncQnhToGps() }
+        }
+        ValueRow("QNH set from GPS", if (nav.qnhSyncedToGps) "YES" else "NO")
+        ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        ValueRow("Vertical accuracy", nav.verticalAccuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
+        ValueRow("VSI", nav.vsiFpm?.let { "${it.roundToInt()} ft/min" } ?: "—")
+        ValueRow("Pressure", nav.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "—")
+
+        SectionTitle("HEADING")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SelectChip("AUTO", nav.headingMode == HeadingMode.AUTO) { flight.setHeadingMode(HeadingMode.AUTO) }
+            SelectChip("COMPASS", nav.headingMode == HeadingMode.MAG) { flight.setHeadingMode(HeadingMode.MAG) }
+            SelectChip("GPS TRK", nav.headingMode == HeadingMode.TRACK) { flight.setHeadingMode(HeadingMode.TRACK) }
+        }
+        Text(
+            "AUTO uses the compass when slow and GPS track above 30 kt.",
+            color = Color(0xFF9AA4AE), fontSize = 12.sp
+        )
+        ValueRow("Displayed", nav.displayHeadingMagDeg?.let { "${it.roundToInt()}° M (${nav.headingSource})" } ?: "—")
+        ValueRow("Compass", nav.magHeadingDeg?.let { "${it.roundToInt()}° M" } ?: "—")
+        ValueRow("GPS Track", nav.validTrackDeg?.let { "${it.roundToInt()}° T" } ?: "—")
+        ValueRow("Magnetic variation", nav.declinationDeg?.let { "${"%.1f".format(kotlin.math.abs(it))}° ${if (it >= 0) "E" else "W"}" } ?: "—")
+
         SectionTitle("GPS / NAV")
+        ValueRow("Fix", if (nav.gpsValid) "VALID (${nav.provider ?: "?"})" else "NO FIX")
         ValueRow("Satellites (Used/In View)", "${nav.satsUsed ?: "—"} / ${nav.satsInView ?: "—"}")
-        ValueRow("Satellites In View", nav.satsInView?.toString() ?: "—")
+        ValueRow("Horizontal accuracy", nav.accuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
         SectionTitle("SATELLITES")
         SatelliteSkyPlot(
             sats = nav.satellites,
@@ -88,16 +136,11 @@ fun RawDataScreen(
             ValueRow("Used In Fix", if (s.usedInFix) "YES" else "NO")
             ValueRow("Constellation", s.constellation.toString())
         }
-        ValueRow("Lat", nav.lat?.toString() ?: "—")
-        ValueRow("Lon", nav.lon?.toString() ?: "—")
+        ValueRow("Lat", nav.lat?.let { "%.6f".format(it) } ?: "—")
+        ValueRow("Lon", nav.lon?.let { "%.6f".format(it) } ?: "—")
         SectionTitle("Telemetry")
-        ValueRow("Speed", nav.speedMps?.let { "${(it * 1.943844).roundToInt()} kt (${fmt(it)} m/s)" } ?: "—")
-        ValueRow("Track", nav.trackDeg?.let { "${fmt(it)}°" } ?: "—")
-        ValueRow("GPS Alt", nav.gpsAltitudeM?.let { "${fmt(it)} m / ${fmt(it * 3.28084)} ft" } ?: "—")
-        ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${fmt(it)} m / ${fmt(it * 3.28084)} ft" } ?: "—")
-        ValueRow("VSI", nav.vsiFpm?.let { "${fmt(it)} ft/min" } ?: "—")
-        ValueRow("Pressure", nav.pressureHpa?.let { "${fmt(it)} hPa" } ?: "—")
-
+        ValueRow("Ground speed", nav.groundSpeedKt?.let { "${it.roundToInt()} kt" } ?: "—")
+        ValueRow("Track", nav.validTrackDeg?.let { "${fmt(it)}° T" } ?: "—")
 
         SectionTitle("ATTITUDE")
         ValueRow("Pitch", nav.pitchDeg?.let { "${fmt(it)}°" } ?: "—")

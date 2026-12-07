@@ -1,0 +1,128 @@
+package com.adityaapte.virtualcockpit.flightdata
+
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.AltitudeSource
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
+import com.adityaapte.virtualcockpit.navmath.HeadingSource
+import com.adityaapte.virtualcockpit.navmath.MPS_TO_KT
+
+enum class MountStyle { FLAT, UPRIGHT }
+enum class MountMode { AUTO, FLAT, UPRIGHT }
+
+enum class NavSource { HDG, GPS }
+
+data class Waypoint(
+    val ident: String,   // ICAO/IATA
+    val name: String,
+    val lat: Double,
+    val lon: Double
+)
+
+data class DirectToPlan(
+    val from: Waypoint? = null,
+    val to: Waypoint? = null,
+    val isActive: Boolean = false
+)
+
+data class GnssSat(
+    val svid: Int,
+    val constellation: Int,
+    val azimuthDeg: Float,
+    val elevationDeg: Float,
+    val cn0DbHz: Float,
+    val usedInFix: Boolean
+)
+
+data class NavData(
+    // ---- GPS (raw) ----
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val speedMps: Double? = null,
+    val trackDeg: Double? = null,           // GPS course over ground, TRUE
+    val gpsAltitudeM: Double? = null,       // WGS-84 ellipsoid height (not MSL)
+    val mslAltitudeM: Double? = null,       // height above mean sea level, when the device provides it
+    val accuracyM: Double? = null,          // horizontal accuracy
+
+    val verticalAccuracyM: Double? = null,
+    val speedAccuracyMps: Double? = null,
+    val bearingAccuracyDeg: Double? = null,
+    val provider: String? = null,
+    val fixTimeMs: Long? = null,            // elapsedRealtime of the fix
+
+    /** True while the last fix is recent (under ~3 s old). Derived. */
+    val gpsValid: Boolean = false,
+
+    // ---- GNSS ----
+    val satsInView: Int? = null,
+    val satsUsed: Int? = null,
+    val satellites: List<GnssSat> = emptyList(),
+
+    // ---- Barometer ----
+    val pressureHpa: Double? = null,
+    val baroAltitudeM: Double? = null,      // altitude for the current QNH
+    val qnhHpa: Double = 1013.25,
+    val qnhSyncedToGps: Boolean = false,
+
+    // ---- Altitude / vertical speed actually displayed (derived) ----
+    val altitudeMode: AltitudeMode = AltitudeMode.AUTO,
+    val altitudeSource: AltitudeSource = AltitudeSource.NONE,
+    val indicatedAltitudeFt: Double? = null,
+    val baroVsiFpm: Double? = null,
+    val gpsVsiFpm: Double? = null,
+    val vsiFpm: Double? = null,
+
+    // ---- Attitude ----
+    val pitchDeg: Double? = null,
+    val rollDeg: Double? = null,
+
+    // ---- Heading ----
+    val magHeadingDeg: Double? = null,      // compass, MAGNETIC
+    val declinationDeg: Double? = null,     // + east
+    val headingMode: HeadingMode = HeadingMode.AUTO,
+    val headingSource: HeadingSource = HeadingSource.NONE,
+    /** Direction shown on the HSI, MAGNETIC (compass heading or GPS track converted). Derived. */
+    val displayHeadingMagDeg: Double? = null,
+
+    // ---- Mount selection ----
+    val mountMode: MountMode = MountMode.AUTO,
+    val mountStyle: MountStyle = MountStyle.FLAT,
+
+    // ---- Nav mode / plan ----
+    val navSource: NavSource = NavSource.HDG,
+    val directTo: DirectToPlan = DirectToPlan(),
+
+    // ---- Turn rate ----
+    val turnRateDps: Double? = null,        // deg/sec about world vertical, + = right
+
+    // ---- Raw IMU vectors (nerd mode) ----
+    val gyroX: Double? = null,
+    val gyroY: Double? = null,
+    val gyroZ: Double? = null,
+
+    val accelX: Double? = null,
+    val accelY: Double? = null,
+    val accelZ: Double? = null,
+
+    val gravityX: Double? = null,
+    val gravityY: Double? = null,
+    val gravityZ: Double? = null,
+
+    val linAccX: Double? = null,
+    val linAccY: Double? = null,
+    val linAccZ: Double? = null,
+
+    val magX: Double? = null,
+    val magY: Double? = null,
+    val magZ: Double? = null,
+
+    // ---- Demo mode marker ----
+    val isDemo: Boolean = false
+) {
+    /** Ground speed in knots, only while the GPS fix is current. */
+    val groundSpeedKt: Double?
+        get() = if (gpsValid) speedMps?.let { it * MPS_TO_KT } else null
+
+    /** Track TRUE, only while the GPS fix is current. */
+    val validTrackDeg: Double?
+        get() = if (gpsValid) trackDeg else null
+}

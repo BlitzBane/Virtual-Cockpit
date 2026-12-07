@@ -1,5 +1,9 @@
 package com.adityaapte.virtualcockpit
 
+import com.adityaapte.virtualcockpit.flightdata.*
+import com.adityaapte.virtualcockpit.navmath.distanceNm
+import com.adityaapte.virtualcockpit.navmath.formatEta
+import com.adityaapte.virtualcockpit.navmath.magneticToTrue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -89,14 +93,16 @@ fun MapScreen(
 
     val lat = nav.lat
     val lon = nav.lon
-    val track = (nav.trackDeg ?: 0.0).toFloat()
+    // Aircraft symbol points along the displayed heading (compass or GPS track), converted to TRUE for the north-up map.
+    val track = (nav.displayHeadingMagDeg?.let { magneticToTrue(it, nav.declinationDeg ?: 0.0) }
+        ?: nav.trackDeg ?: 0.0).toFloat()
     val toWp = directTo.to
     val dtgNm: Double? = if (lat != null && lon != null && toWp != null) {
-        haversineNm(lat, lon, toWp.lat, toWp.lon)
+        distanceNm(lat, lon, toWp.lat, toWp.lon)
     } else null
 
-    val gsKtForEta: Double? = nav.speedMps?.let { it * 1.943844 }
-    val etaText: String? = dtgNm?.let { formatEtaText(it, gsKtForEta) }
+    val gsKtForEta: Double? = nav.groundSpeedKt
+    val etaText: String? = dtgNm?.let { formatEta(it, gsKtForEta) }
 
 
     var follow by remember { mutableStateOf(true) }
@@ -768,23 +774,5 @@ private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection
     return FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(line)))
 }
 
-private fun haversineNm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val Rnm = 3440.065
-    val φ1 = Math.toRadians(lat1)
-    val φ2 = Math.toRadians(lat2)
-    val dφ = Math.toRadians(lat2 - lat1)
-    val dλ = Math.toRadians(lon2 - lon1)
 
-    val a = sin(dφ / 2) * sin(dφ / 2) +
-            cos(φ1) * cos(φ2) * sin(dλ / 2) * sin(dλ / 2)
-    val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
-    return Rnm * c
-}
 
-private fun formatEtaText(distNm: Double, speedKt: Double?): String {
-    if (speedKt == null || speedKt < 5.0) return "—"
-    val minutes = ((distNm / speedKt) * 60.0).roundToInt().coerceAtLeast(0)
-    val hh = minutes / 60
-    val mm = minutes % 60
-    return "%02d:%02d".format(hh, mm)
-}
