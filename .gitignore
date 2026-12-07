@@ -11,3 +11,5 @@
 keystore.properties
 *.jks
 *.keystore
+# Shared debug-only signing key so CI debug builds install over each other (never used for Play)
+!keystore/debug.keystore

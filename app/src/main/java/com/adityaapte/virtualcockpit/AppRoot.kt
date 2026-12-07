@@ -1,5 +1,6 @@
 package com.adityaapte.virtualcockpit
 
+import com.adityaapte.virtualcockpit.flightdata.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,17 +28,12 @@ private enum class Tab { PFD, MAP, DATA, OFFLINE, ABOUT }
 
 @Composable
 fun AppRoot(
-    navFlow: StateFlow<NavData>,
+    flight: FlightDataSource,
     hasPermission: Boolean,
-    onRequestPermission: () -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onCalibrateAttitude: () -> Unit,
-    onToggleDemo: (Boolean) -> Unit,
-    onSetMountMode: (MountMode) -> Unit,
-    isDemo: Boolean
+    onRequestPermission: () -> Unit
 ) {
-    val nav by navFlow.collectAsState()
+    val nav by flight.nav.collectAsState()
+    val isDemo = nav.isDemo
     var tab by remember { mutableStateOf(Tab.PFD) }
 
     var navSource by remember { mutableStateOf(NavSource.HDG) }
@@ -115,7 +111,7 @@ fun AppRoot(
                         GlassCockpitPfdScreen(
                             nav = navUi,
                             modifier = Modifier.fillMaxSize(),
-                            onCalibrate = onCalibrateAttitude
+                            onCalibrate = { flight.calibrateAttitude() }
                         )
                     }
 
@@ -123,10 +119,7 @@ fun AppRoot(
                     if (tab == Tab.DATA) {
                         RawDataScreen(
                             nav = nav,
-                            isDemo = isDemo,
-                            onToggleDemo = onToggleDemo,
-                            onCalibrateAttitude = onCalibrateAttitude,
-                            onSetMountMode = onSetMountMode,
+                            flight = flight,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -148,6 +141,20 @@ fun AppRoot(
 
                 }
 
+            }
+
+            // Demo badge floats over the content so it never squeezes the tab bar
+            if (isDemo) {
+                Text(
+                    "DEMO",
+                    color = Color.Black,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .background(Color(0xFFFFD400), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
             }
         }
 
@@ -202,9 +209,6 @@ private fun BottomRibbon(selected: Tab, onSelect: (Tab) -> Unit, isDemo: Boolean
         RibbonItem("ABOUT", selected == Tab.ABOUT, active, inactive) { onSelect(Tab.ABOUT) }
 
 
-        if (isDemo) {
-            Text("DEMO", color = Color(0xFFFFD400), fontSize = 12.sp)
-        }
     }
 }
 

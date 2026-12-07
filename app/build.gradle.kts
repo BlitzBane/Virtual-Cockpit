@@ -25,11 +25,19 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
     }
 
     signingConfigs {
+        // Debug-only key committed to the repo so every CI debug build has the same
+        // signature and installs over the previous one. Not used for Play releases.
+        getByName("debug") {
+            storeFile = rootProject.file("keystore/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         val storeFilePath = signingValue("storeFile", "VC_KEYSTORE_FILE")
         if (storeFilePath != null) {
             create("release") {
@@ -78,6 +86,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":core:flightdata"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)

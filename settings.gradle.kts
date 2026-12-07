@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "VirtualCockpit"
 include(":app")
+include(":core:navmath")
+include(":core:flightdata")
