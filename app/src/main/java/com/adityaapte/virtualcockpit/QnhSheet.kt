@@ -178,11 +178,11 @@ private fun angleOf(p: Offset, size: IntSize): Float =
 
 /** Tap = one step; hold = repeat, getting faster. */
 @Composable
-private fun HoldButton(label: String, onStep: () -> Unit) {
+fun HoldButton(label: String, modifier: Modifier = Modifier, color: Color = Av.cyan, onStep: () -> Unit) {
     val step by rememberUpdatedState(onStep)
     val scope = rememberCoroutineScope()
     Box(
-        Modifier
+        modifier
             .defaultMinSize(minWidth = 64.dp, minHeight = 64.dp)
             .background(Av.raised, RoundedCornerShape(32.dp))
             .border(1.dp, Av.line, RoundedCornerShape(32.dp))
@@ -204,6 +204,6 @@ private fun HoldButton(label: String, onStep: () -> Unit) {
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Av.cyan, fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+        Text(label, color = color, fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
     }
 }

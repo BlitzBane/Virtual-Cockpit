@@ -1,0 +1,139 @@
+package com.adityaapte.virtualcockpit
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.flightdata.NavSource
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.AltitudeSource
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
+import com.adityaapte.virtualcockpit.navmath.HeadingSource
+import com.adityaapte.virtualcockpit.navmath.distanceNm
+import com.adityaapte.virtualcockpit.navmath.formatEta
+import kotlin.math.roundToInt
+
+/**
+ * Bottom (flat) half in tabletop posture: large readouts and large controls you can hit
+ * without looking, instead of a small map.
+ */
+@Composable
+fun TabletopControls(
+    nav: NavData,
+    flight: FlightDataSource,
+    onOpenQnh: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Av.bg)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Readouts
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Readout("GS", nav.groundSpeedKt?.let { "${it.roundToInt()}" }, "KT", Modifier.weight(1f))
+            val altUnit = when (nav.altitudeSource) {
+                AltitudeSource.BARO -> "FT BARO"
+                AltitudeSource.GPS -> "FT GPS"
+                AltitudeSource.NONE -> "FT"
+            }
+            Readout("ALT", nav.indicatedAltitudeFt?.let { "${it.roundToInt()}" }, altUnit, Modifier.weight(1f))
+            Readout("VS", nav.vsiFpm?.let { "${it.roundToInt()}" }, "FPM", Modifier.weight(1f))
+            val hdgTitle = if (nav.headingSource == HeadingSource.TRACK) "TRK" else "HDG"
+            Readout(hdgTitle, nav.displayHeadingMagDeg?.let { it.roundToInt().toString().padStart(3, '0') + "°" }, "MAG", Modifier.weight(1f))
+            val to = nav.directTo.to
+            val lat = nav.lat
+            val lon = nav.lon
+            if (to != null && nav.directTo.isActive && nav.navSource == NavSource.GPS && lat != null && lon != null) {
+                val dtg = distanceNm(lat, lon, to.lat, to.lon)
+                Readout("D→ ${to.ident}", "${dtg.roundToInt()}", "NM · ETA ${formatEta(dtg, nav.groundSpeedKt)}", Modifier.weight(1.3f), Av.magenta)
+            }
+        }
+
+        // Controls
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HoldButton("QNH −", Modifier.weight(1f).fillMaxHeight()) { flight.adjustQnh(-1.0) }
+            BigKey("QNH\n${"%.0f".format(nav.qnhHpa)}", Modifier.weight(1f), Av.cyan, onOpenQnh)
+            HoldButton("QNH +", Modifier.weight(1f).fillMaxHeight()) { flight.adjustQnh(+1.0) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val nextAlt = when (nav.altitudeMode) {
+                AltitudeMode.AUTO -> AltitudeMode.BARO
+                AltitudeMode.BARO -> AltitudeMode.GPS
+                AltitudeMode.GPS -> AltitudeMode.AUTO
+            }
+            BigKey("ALT SRC\n${nav.altitudeMode.name}", Modifier.weight(1f), Av.cyan) { flight.setAltitudeMode(nextAlt) }
+            val nextHdg = when (nav.headingMode) {
+                HeadingMode.AUTO -> HeadingMode.MAG
+                HeadingMode.MAG -> HeadingMode.TRACK
+                HeadingMode.TRACK -> HeadingMode.AUTO
+            }
+            val hdgMode = when (nav.headingMode) {
+                HeadingMode.AUTO -> "AUTO"
+                HeadingMode.MAG -> "COMPASS"
+                HeadingMode.TRACK -> "GPS TRK"
+            }
+            BigKey("HDG REF\n$hdgMode", Modifier.weight(1f), Av.cyan) { flight.setHeadingMode(nextHdg) }
+            BigKey("CAL\nATTITUDE", Modifier.weight(1f), Av.green) { flight.calibrateAttitude() }
+        }
+    }
+}
+
+@Composable
+private fun Readout(title: String, value: String?, unit: String, modifier: Modifier, color: Color = Av.green) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .background(Av.panel, RoundedCornerShape(8.dp))
+            .border(1.dp, Av.line, RoundedCornerShape(8.dp))
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly
+    ) {
+        Text(title, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(
+            value ?: "---",
+            color = if (value == null) Av.red else color,
+            fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
+        )
+        Text(unit, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BigKey(label: String, modifier: Modifier, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .background(Av.raised, RoundedCornerShape(10.dp))
+            .border(1.dp, Av.line, RoundedCornerShape(10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = color, fontSize = 18.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}

@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +37,7 @@ import kotlin.math.roundToInt
  * Top of the Fly screen: annunciators on the first line, route status on the second.
  * Every tile reports where a value comes from, so the pilot never has to guess.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
     Column(
@@ -44,15 +47,13 @@ fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        // Wraps to a second line on the narrow cover screen instead of cutting tiles off.
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // No flight packs exist yet (later stage): show the slot so the layout does not move later.
-            AnnTile("NO PACK", Av.dim)
+            // A PACK tile joins here once flight packs exist (later stage).
 
             if (nav.gpsValid) {
                 val dim = if (nav.mslAltitudeM != null || nav.gpsAltitudeM != null) "3D" else "2D"

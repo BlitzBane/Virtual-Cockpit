@@ -52,6 +52,7 @@ private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
 private enum class CoverPane { PFD, MAP, GNSS }
 private enum class MfdPane { MAP, GNSS }
+private enum class TablePane { CONTROLS, MAP, GNSS }
 
 @Composable
 fun AppRoot(
@@ -190,6 +191,7 @@ private fun FlyScreen(
     gnss: @Composable (Modifier) -> Unit
 ) {
     val fold = rememberFoldingFeature()
+    var tablePane by rememberSaveable { mutableStateOf(TablePane.CONTROLS) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = flyLayoutFor(fold, maxWidth)
 
@@ -218,10 +220,24 @@ private fun FlyScreen(
                         Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
                         mfd(Modifier.weight(1f).fillMaxHeight())
                     }
+                    // Upright half: PFD. Flat half: big readouts and controls (map and GNSS one tap away).
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
                         pfd(Modifier.weight(1f).fillMaxWidth())
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
-                        mfd(Modifier.weight(1f).fillMaxWidth())
+                        Column(Modifier.weight(1f).fillMaxWidth()) {
+                            PaneTabs(
+                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.GNSS to "GNSS"),
+                                selected = tablePane,
+                                onSelect = { tablePane = it }
+                            )
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (tablePane) {
+                                    TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh)
+                                    TablePane.MAP -> map(Modifier.fillMaxSize())
+                                    TablePane.GNSS -> gnss(Modifier.fillMaxSize())
+                                }
+                            }
+                        }
                     }
                     FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
                         PaneTabs(
@@ -239,12 +255,14 @@ private fun FlyScreen(
                     }
                 }
             }
-            FlySoftkeys(
-                nav = nav,
-                onAltMode = { flight.setAltitudeMode(it) },
-                onQnh = onQnh,
-                onHeadingMode = { flight.setHeadingMode(it) }
-            )
+            if (layout != FlyLayout.TABLETOP) {
+                FlySoftkeys(
+                    nav = nav,
+                    onAltMode = { flight.setAltitudeMode(it) },
+                    onQnh = onQnh,
+                    onHeadingMode = { flight.setHeadingMode(it) }
+                )
+            }
         }
     }
 }
