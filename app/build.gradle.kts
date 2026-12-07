@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 20
-        versionName = "1.9.3"
+        versionCode = 21
+        versionName = "2.0.0"
     }
 
     signingConfigs {
@@ -108,4 +108,6 @@ dependencies {
     implementation(libs.maplibre.android)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
+    // Text of the AAI AD 2 PDFs, parsed on the phone (core:navmath Ad2Parser).
+    implementation(libs.pdfbox.android)
 }

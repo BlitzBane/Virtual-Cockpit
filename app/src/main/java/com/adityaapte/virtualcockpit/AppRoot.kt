@@ -271,7 +271,7 @@ private fun FlyScreen(
             .map { it.ident to (it.lat to it.lon) }
         val gsKt = nav.groundSpeedKt
         val nearRouteAirport = la != null && lo != null && groundAirports.any { (id, p) ->
-            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.first, p.second) < 4.0 && GroundStore.has(ctxCharts, id)
+            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.first, p.second) < 4.0 && (GroundStore.has(ctxCharts, id) || AipStore.has(ctxCharts, id))
         }
         val onGround = gsKt != null && gsKt < 40.0 && nearRouteAirport
         val airborne = gsKt != null && gsKt > 60.0
@@ -307,7 +307,7 @@ private fun FlyScreen(
                     when (mfdPane) {
                         MfdPane.MAP -> map(Modifier.fillMaxSize())
                         MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                        MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
+                        MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                         MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
                         MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
                     }
@@ -339,7 +339,7 @@ private fun FlyScreen(
                                     TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
                                     TablePane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                                    TablePane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
+                                    TablePane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                                     TablePane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
                                     TablePane.GNSS -> gnss(Modifier.fillMaxSize())
                                 }
@@ -357,7 +357,7 @@ private fun FlyScreen(
                                 CoverPane.PFD -> pfd(Modifier.fillMaxSize())
                                 CoverPane.MAP -> map(Modifier.fillMaxSize())
                                 CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                                CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
+                                CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                                 CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
                                 CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
                             }

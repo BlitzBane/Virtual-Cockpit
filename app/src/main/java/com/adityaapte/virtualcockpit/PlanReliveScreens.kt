@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,7 +124,11 @@ fun PlanScreen(
                             scope.launch {
                                 val r = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ChartStore.fetchAaiAd2(ctx, w.ident) } }
                                 taxiStatus["ad2_${w.ident}"] = r.fold(
-                                    { "Saved ${it.name} (${ChartStore.aaiAmendmentOf(ctx, w.ident) ?: ""})" },
+                                    { f ->
+                                        val parsed = withContext(kotlinx.coroutines.Dispatchers.IO) { AipStore.load(ctx, w.ident) }
+                                        "Saved ${f.name} (${ChartStore.aaiAmendmentOf(ctx, w.ident) ?: ""})" +
+                                            (parsed?.let { " · read: ${aipSummary(it.data)}" } ?: " · could not read runway data from it")
+                                    },
                                     { "AD 2 fetch failed: ${it.message}" })
                                 chartsVersion++
                             }
@@ -132,6 +137,9 @@ fun PlanScreen(
                     AvButton("BROWSE", enabled = src != null) { fetching = w.ident }
                 }
                 taxiStatus["ad2_${w.ident}"]?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
+                var aipRec by remember(w.ident) { mutableStateOf<AipRecord?>(null) }
+                LaunchedEffect(w.ident, chartsVersion) { aipRec = withContext(kotlinx.coroutines.Dispatchers.IO) { AipStore.ensure(ctx, w.ident) } }
+                aipRec?.let { Text("AD 2 data: ${aipSummary(it.data)} · INFO, DIAGRAM and ILS views in Fly › CHARTS", color = Av.green, fontSize = 12.sp) }
                 val hasTaxi = remember(w.ident, chartsVersion) { GroundStore.has(ctx, w.ident) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -149,9 +157,10 @@ fun PlanScreen(
                 }
             }
             Text(
-                "India: GET AD 2 saves the airport's official AAI eAIP AD 2 document (runways, frequencies, " +
-                    "procedures text) for the current amendment. AAI does not publish the chart graphics (AD 2.24) publicly, " +
-                    "so approach plates are not available for Indian airports. USA: BROWSE the FAA site and tap each plate. " +
+                "India: GET AD 2 saves the airport's official AAI eAIP AD 2 document for the current amendment and reads its " +
+                    "runways, frequencies and ILS on the phone. From that (plus OpenStreetMap taxiways from TAXI MAP) the app draws an " +
+                    "airport diagram and an ILS picture per runway, marked as generated. AAI does not publish its chart graphics " +
+                    "(AD 2.24) publicly, so official plates, minima and missed approaches are not available. USA: BROWSE the FAA site and tap each plate. " +
                     "Saved files show in Fly › CHARTS, even in airplane mode, and are never shared or uploaded.",
                 color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
             )

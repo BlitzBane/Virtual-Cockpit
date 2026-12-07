@@ -182,6 +182,8 @@ object ChartStore {
         val url = "$AAI_HOST/eaip/$amdt/pdf/eAIP/AD%202.1${icao.uppercase()}.pdf"
         val f = download(ctx, icao, url, null)
         prefs(ctx).edit().putString("ad2_${icao.uppercase()}", amdt).apply()
+        // Parse the runway, frequency and ILS facts on the phone for the info card and generated graphics.
+        runCatching { AipStore.parsePdf(ctx, icao, f) }
         return f
     }
 
@@ -274,16 +276,49 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
 }
 
 /** Charts pane for the MFD: pick an airport of the route, pick a chart, pinch to zoom. Works offline. */
+/** What the CHARTS pane can show for an airport. */
+sealed class ChartItem(val label: String) {
+    object Info : ChartItem("INFO")
+    object Diagram : ChartItem("DIAGRAM")
+    class Ils(val runway: String) : ChartItem("ILS $runway")
+    class Pdf(val file: File) : ChartItem(file.nameWithoutExtension)
+}
+
+/**
+ * CHARTS: per airport, the parsed AD 2 info card, the generated airport diagram, a generated ILS
+ * picture per ILS runway, then every saved PDF. All from files on the phone; works offline.
+ */
 @Composable
-fun ChartsPane(airports: List<String>, autoChart: String? = null, modifier: Modifier = Modifier) {
+fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adityaapte.virtualcockpit.flightdata.NavData? = null, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var apt by remember(airports) { mutableStateOf(airports.lastOrNull()) }
-    var files by remember { mutableStateOf<List<File>>(emptyList()) }
-    var sel by remember { mutableStateOf<File?>(null) }
+    var items by remember { mutableStateOf<List<ChartItem>>(emptyList()) }
+    var aip by remember { mutableStateOf<AipRecord?>(null) }
+    var ground by remember { mutableStateOf<GroundData?>(null) }
+    var sel by remember { mutableStateOf<ChartItem?>(null) }
     var night by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
     LaunchedEffect(apt) {
-        files = apt?.let { withContext(Dispatchers.IO) { ChartStore.list(ctx, it) } } ?: emptyList()
-        sel = files.firstOrNull { autoChart != null && it.name.contains(autoChart, true) } ?: files.firstOrNull()
+        val id = apt ?: run { items = emptyList(); sel = null; return@LaunchedEffect }
+        loading = true
+        val (rec, g, pdfs) = withContext(Dispatchers.IO) {
+            Triple(AipStore.ensure(ctx, id), GroundStore.load(ctx, id), ChartStore.list(ctx, id))
+        }
+        aip = rec; ground = g; loading = false
+        val ils = rec?.data?.ilsRunways.orEmpty()
+        items = buildList {
+            if (rec != null) add(ChartItem.Info)
+            if (rec != null || g != null) add(ChartItem.Diagram)
+            ils.forEach { add(ChartItem.Ils(it)) }
+            pdfs.forEach { add(ChartItem.Pdf(it)) }
+        }
+        // On approach: the ILS whose final course best matches our track; otherwise the diagram.
+        val trk = nav?.validTrackDeg
+        val bestIls = if (autoChart == "ILS" && rec != null) ils.mapNotNull { rw ->
+            rec.data.runway(rw)?.let { r -> rw to kotlin.math.abs(com.adityaapte.virtualcockpit.navmath.angleDiff(r.trueBearingDeg, trk ?: r.trueBearingDeg)) }
+        }.filter { it.second < 45 }.minByOrNull { it.second }?.first else null
+        sel = items.firstOrNull { it is ChartItem.Ils && it.runway == bestIls }
+            ?: items.firstOrNull { it is ChartItem.Diagram } ?: items.firstOrNull()
     }
 
     Column(modifier.fillMaxSize().background(Av.bg)) {
@@ -293,12 +328,15 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, modifier: Modi
         ) {
             airports.forEach { a -> AvButton(a, selected = a == apt) { apt = a } }
             Box(Modifier.weight(1f))
-            AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+            if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
-        if (files.isEmpty()) {
+        if (items.isEmpty()) {
             Text(
-                if (airports.isEmpty()) "Set From and To in Plan to see their charts here."
-                else "Nothing saved for ${apt ?: "this airport"}. In Plan › CHARTS tap GET AD 2 (India) or BROWSE (USA) while you have internet.",
+                when {
+                    airports.isEmpty() -> "Set From and To in Plan to see their charts here."
+                    loading -> "Reading saved data for ${apt ?: ""}…"
+                    else -> "Nothing saved for ${apt ?: "this airport"}. In Plan › CHARTS tap GET AD 2 (India) or BROWSE (USA), and TAXI MAP, while you have internet."
+                },
                 color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
             )
             return@Column
@@ -307,19 +345,30 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, modifier: Modi
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            files.forEach { f ->
+            items.forEach { it0 ->
+                val on = it0 == sel
+                val generated = it0 !is ChartItem.Pdf
                 Text(
-                    f.nameWithoutExtension, color = if (f == sel) Color.White else Av.text, fontSize = 12.sp,
+                    it0.label, color = if (on) Color.White else if (generated) Av.cyan else Av.text, fontSize = 12.sp, maxLines = 1,
                     modifier = Modifier
-                        .background(if (f == sel) Color(0xFF14263A) else Av.panel, RoundedCornerShape(6.dp))
-                        .border(1.dp, if (f == sel) Av.magenta else Av.line, RoundedCornerShape(6.dp))
-                        .clickable { sel = f }
+                        .background(if (on) Color(0xFF14263A) else Av.panel, RoundedCornerShape(6.dp))
+                        .border(1.dp, if (on) Av.magenta else Av.line, RoundedCornerShape(6.dp))
+                        .clickable { sel = it0 }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
         }
-        sel?.let { PdfView(it, night, Modifier.weight(1f).fillMaxWidth()) }
-        Text(
+        val id = apt ?: return@Column
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (val s = sel) {
+                is ChartItem.Info -> aip?.let { AirportInfoCard(it, Modifier.fillMaxSize()) }
+                is ChartItem.Diagram -> AirportDiagram(id, aip?.data, ground, nav, Modifier.fillMaxSize(), amendment = aip?.amendment)
+                is ChartItem.Ils -> aip?.let { ApproachChart(it.data, s.runway, nav, Modifier.fillMaxSize(), amendment = it.amendment) }
+                is ChartItem.Pdf -> PdfView(s.file, night, Modifier.fillMaxSize())
+                null -> {}
+            }
+        }
+        if (sel is ChartItem.Pdf) Text(
             "Reference only, not for navigation. Check the chart's AIRAC date. Own position is not drawn on plates.",
             color = Av.amber, fontSize = 11.sp, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(6.dp)
         )
