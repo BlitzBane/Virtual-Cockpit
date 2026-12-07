@@ -122,7 +122,6 @@ fun AppRoot(
                             flight = flight,
                             modifier = Modifier.fillMaxSize()
                         )
-                        )
                     }
 
                     // OFFLINE only exists when selected
