@@ -1228,59 +1228,6 @@ private fun HsiG1000(
                     .background(Color.Black.copy(alpha = 0.35f))
             )
 
-            // LEFT: ZOOM controls
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("ZOOM ${"%.1f".format(mapZoom)}", color = accent, fontSize = 13.sp)
-                Row {
-                HoldRepeatTextButton(
-                    label = "[-]",
-                    color = tick,
-                    onTap = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) },
-                    onHoldStep = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) }
-                )
-                HoldRepeatTextButton(
-                    label = "[+]",
-                    color = tick,
-                    onTap = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) },
-                    onHoldStep = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) }
-                )
-                }
-            }
-
-// RIGHT: CRS controls (tap=1°, hold=10° repeating)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("CRS ${courseDeg.roundToInt().toString().padStart(3, '0')}°", color = accent, fontSize = 13.sp)
-                Row {
-
-                HoldRepeatTextButton(
-                    label = "[-]",
-                    color = tick,
-                    onTap = onCourseMinus,
-                    onHoldStep = {
-                        repeat(10) { onCourseMinus() } // tens
-                    }
-                )
-                HoldRepeatTextButton(
-                    label = "[+]",
-                    color = tick,
-                    onTap = onCoursePlus,
-                    onHoldStep = {
-                        repeat(10) { onCoursePlus() } // tens
-                    }
-                )
-                }
-            }
-
             // 3) Compass overlay (tactical/clean)
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
@@ -1399,6 +1346,62 @@ private fun HsiG1000(
                 )
             }
         }
+
+        // Zoom and course controls below the rose: they never overlap it, whatever the pane shape.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // LEFT: ZOOM controls
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("ZOOM ${"%.1f".format(mapZoom)}", color = accent, fontSize = 13.sp)
+                Row {
+                HoldRepeatTextButton(
+                    label = "[-]",
+                    color = tick,
+                    onTap = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) },
+                    onHoldStep = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) }
+                )
+                HoldRepeatTextButton(
+                    label = "[+]",
+                    color = tick,
+                    onTap = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) },
+                    onHoldStep = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) }
+                )
+                }
+            }
+
+// RIGHT: CRS controls (tap=1°, hold=10° repeating)
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("CRS ${courseDeg.roundToInt().toString().padStart(3, '0')}°", color = accent, fontSize = 13.sp)
+                Row {
+
+                HoldRepeatTextButton(
+                    label = "[-]",
+                    color = tick,
+                    onTap = onCourseMinus,
+                    onHoldStep = {
+                        repeat(10) { onCourseMinus() } // tens
+                    }
+                )
+                HoldRepeatTextButton(
+                    label = "[+]",
+                    color = tick,
+                    onTap = onCoursePlus,
+                    onHoldStep = {
+                        repeat(10) { onCoursePlus() } // tens
+                    }
+                )
+                }
+            }
+        }
     }
 }
 @OptIn(ExperimentalComposeUiApi::class)
@@ -1421,8 +1424,8 @@ private fun HoldRepeatTextButton(
         text = label,
         color = color,
         modifier = modifier
-            .padding(horizontal = 4.dp)
-            .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+            .padding(horizontal = 2.dp)
+            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
             .pointerInteropFilter { ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {

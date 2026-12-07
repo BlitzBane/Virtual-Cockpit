@@ -316,8 +316,9 @@ fun MapScreen(
 
                 // Zoom controls
                 Column(
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    // Top-right, so it never collides with RECENTER (bottom-right) on short panes.
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(

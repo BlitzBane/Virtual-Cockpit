@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Surface
 import androidx.core.content.ContextCompat
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.navmath.AltitudeSelector
@@ -157,6 +158,30 @@ class FlightDataSource(context: Context) {
         scope.cancel()
     }
 
+    /**
+     * Current display rotation (Surface.ROTATION_*). Sensors report in the device's natural frame;
+     * the instruments must use the frame of the screen as the pilot sees it. This matters on a
+     * foldable in tabletop posture, where the screen is rotated 90 degrees from natural.
+     */
+    @Volatile private var displayRotation: Int = Surface.ROTATION_0
+
+    fun setDisplayRotation(rotation: Int) {
+        if (rotation == displayRotation) return
+        displayRotation = rotation
+        calibInv = null           // a calibration taken in another frame no longer applies
+        headingSmoother.reset()
+    }
+
+    /** World-from-device rotation matrix -> world-from-screen. */
+    private fun toScreenFrame(src: FloatArray, dst: FloatArray) {
+        when (displayRotation) {
+            Surface.ROTATION_90 -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, dst)
+            Surface.ROTATION_180 -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, dst)
+            Surface.ROTATION_270 -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, dst)
+            else -> System.arraycopy(src, 0, dst, 0, 9)
+        }
+    }
+
     fun setMountMode(mode: MountMode) {
         mountMode = mode
         prefs.edit().putString(KEY_MOUNT_MODE, mode.name).apply()
@@ -210,11 +235,13 @@ class FlightDataSource(context: Context) {
         val rot = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return
         val oneShot = object : SensorEventListener {
             private val m = FloatArray(9)
+            private val screen = FloatArray(9)
             private val mapped = FloatArray(9)
             private val inv = FloatArray(9)
             override fun onSensorChanged(event: SensorEvent) {
                 SensorManager.getRotationMatrixFromVector(m, event.values)
-                remapForMount(m, mapped, mountStyle)
+                toScreenFrame(m, screen)
+                remapForMount(screen, mapped, mountStyle)
                 invert3x3(mapped, inv)
                 calibInv = inv
                 sensorManager.unregisterListener(this)
@@ -441,7 +468,15 @@ class FlightDataSource(context: Context) {
         gravityListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 if (mountMode == MountMode.AUTO) {
-                    val gy = event.values[1].toDouble()
+                    val gx = event.values[0].toDouble()
+                    val gyDev = event.values[1].toDouble()
+                    // Screen-frame "up/down" axis for the current display rotation.
+                    val gy = when (displayRotation) {
+                        Surface.ROTATION_90 -> -gx
+                        Surface.ROTATION_180 -> -gyDev
+                        Surface.ROTATION_270 -> gx
+                        else -> gyDev
+                    }
                     val gz = event.values[2].toDouble()
                     val newStyle = if (abs(gz) > abs(gy)) MountStyle.FLAT else MountStyle.UPRIGHT
                     if (newStyle != mountStyle) {
@@ -475,6 +510,7 @@ class FlightDataSource(context: Context) {
         val rot = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return
         gameRotListener = object : SensorEventListener {
             private val rotMat = FloatArray(9)
+            private val screen = FloatArray(9)
             private val mapped = FloatArray(9)
             private val rel = FloatArray(9)
             override fun onSensorChanged(event: SensorEvent) {
@@ -482,7 +518,8 @@ class FlightDataSource(context: Context) {
                 System.arraycopy(rotMat, 0, worldFromDevice, 0, 9)
                 haveWorldMatrix = true
 
-                remapForMount(rotMat, mapped, mountStyle)
+                toScreenFrame(rotMat, screen)
+                remapForMount(screen, mapped, mountStyle)
                 val calib = calibInv
                 val use = if (calib == null) mapped else multiply3x3(calib, mapped, rel)
                 val (pitch, roll) = pitchRollFromMatrix(use, mountStyle)
@@ -504,9 +541,11 @@ class FlightDataSource(context: Context) {
         if (magRotListener != null) return
         val rot = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
         magRotListener = object : SensorEventListener {
+            private val dev = FloatArray(9)
             private val r = FloatArray(9)
             override fun onSensorChanged(event: SensorEvent) {
-                SensorManager.getRotationMatrixFromVector(r, event.values)
+                SensorManager.getRotationMatrixFromVector(dev, event.values)
+                toScreenFrame(dev, r)
                 val forward = if (mountStyle == MountStyle.FLAT) Orientation.FORWARD_FLAT else Orientation.FORWARD_UPRIGHT
                 val raw = Orientation.headingDeg(r, forward) ?: return
                 val smoothed = headingSmoother.update(raw, event.timestamp / 1e9)
