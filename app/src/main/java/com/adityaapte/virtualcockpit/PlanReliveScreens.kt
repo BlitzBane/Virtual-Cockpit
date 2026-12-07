@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +63,7 @@ fun PlanScreen(
     val repo = remember { AirportRepository.get(ctx) }
     var fetching by remember { mutableStateOf<String?>(null) }
     var chartsVersion by remember { mutableStateOf(0) }
+    val taxiStatus = remember { androidx.compose.runtime.mutableStateMapOf<String, String?>() }
 
     fetching?.let { icao ->
         ChartFetchScreen(icao = icao, onClose = { fetching = null; chartsVersion++ }, modifier = modifier)
@@ -117,6 +119,21 @@ fun PlanScreen(
                     }
                     AvButton(if (n > 0) "ADD MORE" else "GET CHARTS", enabled = src != null) { fetching = w.ident }
                 }
+                val hasTaxi = remember(w.ident, chartsVersion) { GroundStore.has(ctx, w.ident) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        taxiStatus[w.ident] ?: if (hasTaxi) "Taxi map saved (${"%.1f".format(GroundStore.sizeBytes(ctx, w.ident) / 1e6)} MB)" else "Taxi map: not saved",
+                        color = if (hasTaxi) Av.green else Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f)
+                    )
+                    AvButton(if (hasTaxi) "UPDATE TAXI" else "TAXI MAP") {
+                        taxiStatus[w.ident] = "Fetching from OpenStreetMap…"
+                        scope.launch {
+                            val r = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { GroundStore.fetch(ctx, w.ident, w.lat, w.lon) } }
+                            taxiStatus[w.ident] = r.fold({ null }, { "Taxi map failed: ${it.message}" })
+                            chartsVersion++
+                        }
+                    }
+                }
             }
             Text(
                 "Charts open from the official publisher (AAI eAIP for India, FAA for the USA) inside the app. " +
@@ -146,6 +163,7 @@ private fun PreflightCard(nav: NavData) {
             "Route map saved${routeLabel?.let { " ($it)" } ?: ""}",
         (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination charts saved",
         (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure charts saved",
+        (from != null && to != null && GroundStore.has(ctx, from) && GroundStore.has(ctx, to)) to "Taxi maps saved for both airports",
         nav.gpsValid to "GPS fix seen (sit by a window)",
         unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
         (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"

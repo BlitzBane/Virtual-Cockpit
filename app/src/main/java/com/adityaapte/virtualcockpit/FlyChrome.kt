@@ -212,7 +212,9 @@ fun <T> PaneTabs(
                     color = if (on) Av.cyan else Av.dim,
                     fontSize = 13.sp,
                     fontFamily = Av.mono,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 if (on) {
                     Box(
