@@ -290,11 +290,12 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
     // Navaids: LOC, GP/DME, VORs in view. All symbols are drawn and registered as obstacles first,
     // then labels are placed, so no label can land on another navaid's symbol.
     data class Nv(val o: Offset, val text: String, val vor: Boolean)
+    val cw = size.width; val ch = size.height // (inside buildList, `size` is the list's size)
     val nvs = buildList {
         fun addNv(p: GeoPoint?, text: String, vor: Boolean) {
             p ?: return
             val o = s(p)
-            if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return
+            if (o.x < -20 || o.y < -20 || o.x > cw + 20 || o.y > ch + 20) return
             add(Nv(o, text, vor))
         }
         addNv(a.loc, "LOC ${a.ident ?: ""}", false)
