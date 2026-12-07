@@ -1,5 +1,8 @@
 package com.adityaapte.virtualcockpit
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -376,7 +379,8 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             onDismissRequest = { full = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
-            Column(Modifier.fillMaxSize().background(Av.bg)) {
+            // Edge-to-edge dialog: keep the controls clear of the status bar, cutout and nav bar.
+            Column(Modifier.fillMaxSize().background(Av.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(
                     Modifier.fillMaxWidth().background(Av.panel).padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically

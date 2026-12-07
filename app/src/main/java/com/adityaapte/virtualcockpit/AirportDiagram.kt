@@ -346,6 +346,11 @@ private fun DrawScope.drawDiagram(
             placed += doubleArrayOf(x - half, y - half, x + half, y + half)
         }
     }
+    // Navaid symbols are occupied too, so no label lands on a VOR/LOC/GP symbol.
+    m.aids.forEach { (p, _, _) ->
+        val o = v.pt(p); val r = 6.0 * dens
+        placed += doubleArrayOf(o.x - r, o.y - r, o.x + r, o.y + r)
+    }
     // Runway ends: designator + magnetic heading outside each end, upright.
     m.strips.forEach { s ->
         listOf(Triple(s.desA, s.a, s.trueBrgA) to s.elevA, Triple(s.desB, s.b, s.trueBrgA + 180) to s.elevB).forEach { (e, elev) ->
@@ -434,8 +439,10 @@ private fun DrawScope.drawDiagram(
         val pp = paintFor(false, 9.5f * dens, pal.navaid)
         val w = pp.measureText(label) / 2
         val base = v.pt(p)
-        // Below, above, right, left of the symbol: the first spot that is free.
-        listOf(Offset(0f, 16 * dens), Offset(0f, -8 * dens), Offset(w + 10 * dens, 4 * dens), Offset(-w - 10 * dens, 4 * dens)).firstOrNull { d ->
+        // Below, above, right, left, diagonals, then further out: the first spot that is free.
+        listOf(Offset(0f, 16 * dens), Offset(0f, -8 * dens), Offset(w + 10 * dens, 4 * dens), Offset(-w - 10 * dens, 4 * dens),
+            Offset(w + 8 * dens, 16 * dens), Offset(-w - 8 * dens, 16 * dens), Offset(w + 8 * dens, -8 * dens), Offset(-w - 8 * dens, -8 * dens),
+            Offset(0f, 29 * dens), Offset(0f, -21 * dens)).firstOrNull { d ->
             val o = base + d
             free(doubleArrayOf((o.x - w).toDouble(), (o.y - 9 * dens).toDouble(), (o.x + w).toDouble(), o.y.toDouble() + 2))
         }?.let { d -> val o = base + d; nc.drawText(label, o.x, o.y, pp) }

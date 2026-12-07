@@ -287,23 +287,37 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
         }
     }
 
-    // Navaids: LOC, GP/DME, VORs in view.
-    fun navaid(p: GeoPoint?, text: String, vor: Boolean) {
-        p ?: return
-        val o = s(p)
-        if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return
-        if (vor) {
+    // Navaids: LOC, GP/DME, VORs in view. All symbols are drawn and registered as obstacles first,
+    // then labels are placed, so no label can land on another navaid's symbol.
+    data class Nv(val o: Offset, val text: String, val vor: Boolean)
+    val nvs = buildList {
+        fun addNv(p: GeoPoint?, text: String, vor: Boolean) {
+            p ?: return
+            val o = s(p)
+            if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return
+            add(Nv(o, text, vor))
+        }
+        addNv(a.loc, "LOC ${a.ident ?: ""}", false)
+        addNv(a.gp ?: a.dme, if (a.dme != null) "GP/DME" else "GP", false)
+        ad.navaids.filter { it.type.contains("VOR") && it.position != null }.forEach { v -> addNv(v.position, "${v.ident} ${v.freq?.let { "%.1f".format(it) } ?: ""}".trim(), true) }
+    }
+    for (n in nvs) {
+        val o = n.o
+        val r = (if (n.vor) 8 else 4) * d / 1.6f + 2
+        if (n.vor) {
             val hex = Path().apply { for (k in 0..5) { val an = Math.toRadians(60.0 * k); val x = o.x + 8 * d / 1.6f * cos(an).toFloat(); val y = o.y + 8 * d / 1.6f * sin(an).toFloat(); if (k == 0) moveTo(x, y) else lineTo(x, y) }; close() }
             drawPath(hex, pal.navaid, style = Stroke(2f))
         } else drawCircle(pal.navaid, 3.5f * d / 1.6f, o)
-        val tp = textPaint(false, 10 * d, pal.navaid)
-        val w = tp.measureText(text) / 2
-        label(text, tp, listOf(o + Offset(0f, 16 * d), o + Offset(0f, -9 * d), o + Offset(w + 9 * d, 4 * d), o + Offset(-w - 9 * d, 4 * d),
-            o + Offset(0f, 30 * d), o + Offset(0f, -23 * d)))
+        placed += floatArrayOf(o.x - r, o.y - r, o.x + r, o.y + r)
     }
-    navaid(a.loc, "LOC ${a.ident ?: ""}", false)
-    navaid(a.gp ?: a.dme, if (a.dme != null) "GP/DME" else "GP", false)
-    ad.navaids.filter { it.type.contains("VOR") && it.position != null }.forEach { v -> navaid(v.position, "${v.ident} ${v.freq?.let { "%.1f".format(it) } ?: ""}", true) }
+    for (n in nvs) {
+        val o = n.o
+        val tp = textPaint(false, 10 * d, pal.navaid)
+        val w = tp.measureText(n.text) / 2
+        label(n.text, tp, listOf(o + Offset(0f, 16 * d), o + Offset(0f, -9 * d), o + Offset(w + 9 * d, 4 * d), o + Offset(-w - 9 * d, 4 * d),
+            o + Offset(w + 7 * d, 16 * d), o + Offset(-w - 7 * d, 16 * d), o + Offset(w + 7 * d, -9 * d), o + Offset(-w - 7 * d, -9 * d),
+            o + Offset(0f, 30 * d), o + Offset(0f, -23 * d), o + Offset(w + 9 * d, 30 * d), o + Offset(-w - 9 * d, 30 * d)))
+    }
 
     // Own-ship.
     val la = nav?.lat; val lo = nav?.lon

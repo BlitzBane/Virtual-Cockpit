@@ -165,7 +165,10 @@ class SelectorTest {
         assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 300.0, 40.0)) // hysteresis
         assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 100.0, 40.0))
         assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, null, 40.0))
-        assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.BARO, null, 40.0))
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.BARO, null, 40.0)) // fallback
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.GPS, 120.0, null)) // fallback
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.GPS, 120.0, 40.0))
+        assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.GPS, null, null))
     }
 
     @Test fun autoHeadingUsesTrackWhenMoving() {

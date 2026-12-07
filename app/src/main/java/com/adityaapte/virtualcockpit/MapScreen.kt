@@ -124,6 +124,11 @@ fun MapScreen(
     var selectedAirportExtrasError by remember { mutableStateOf<String?>(null) }
     var selectedAirportLoading by remember { mutableStateOf(false) }
     var zoomUi by remember { mutableStateOf<Double?>(null) }
+    // Zoom the user asked for. The follow camera re-centres on every GPS fix, which used to cancel
+    // a running zoom animation part-way (taps gave 0.1-0.2 levels). Every camera move now carries
+    // this target, so an interrupted animation still ends at the requested zoom.
+    var targetZoom by remember { mutableStateOf<Double?>(null) }
+    var pinching by remember { mutableStateOf(false) }
 
 
 
@@ -151,6 +156,22 @@ fun MapScreen(
                 mapLibre = map
                 mapRef.value = map
 
+
+                // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
+                // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
+                map.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(detector: org.maplibre.android.gestures.MoveGestureDetector) { if (!pinching) follow = false }
+                    override fun onMove(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
+                    override fun onMoveEnd(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
+                })
+                map.addOnScaleListener(object : MapLibreMap.OnScaleListener {
+                    override fun onScaleBegin(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) { pinching = true }
+                    override fun onScale(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) {}
+                    override fun onScaleEnd(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) {
+                        pinching = false
+                        targetZoom = map.cameraPosition.zoom
+                    }
+                })
 
                 map.uiSettings.apply {
                     isCompassEnabled = true
@@ -276,8 +297,10 @@ fun MapScreen(
                 )
 
                 if (follow) {
+                    val tz = targetZoom
                     map.easeCamera(
-                        CameraUpdateFactory.newLatLng(LatLng(lat, lon)),
+                        if (tz != null && !pinching) CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), tz)
+                        else CameraUpdateFactory.newLatLng(LatLng(lat, lon)),
                         250
                     )
                 }
@@ -317,23 +340,32 @@ fun MapScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ControlChip(label = " − ", modifier = Modifier) {
-                            mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomOut()) }
+                            mapViewRef?.getMapAsync { map ->
+                                val z = ((targetZoom ?: map.cameraPosition.zoom) - 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
+                                targetZoom = z
+                                map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
+                            }
                         }
                         Text(
-                            text = "Z ${zoomUi?.let { String.format("%.1f", it) } ?: "--"}",
+                            text = "Z ${(targetZoom ?: zoomUi)?.let { String.format("%.1f", it) } ?: "--"}",
                             color = Color(0xFF00E676),
                             modifier = Modifier
                                 .background(Color(0xCC0B0F14))
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                         ControlChip(label = " + ", modifier = Modifier) {
-                            mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomIn()) }
+                            mapViewRef?.getMapAsync { map ->
+                                val z = ((targetZoom ?: map.cameraPosition.zoom) + 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
+                                targetZoom = z
+                                map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
+                            }
                         }
                     }
                     ControlChip(label = "RECENTER", modifier = Modifier) {
                         val mv = mapViewRef ?: return@ControlChip
                         if (lat == null || lon == null) return@ControlChip
                         follow = true
+                        targetZoom = 10.5
                         mv.getMapAsync { map ->
                             map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 10.5))
                         }

@@ -503,6 +503,8 @@ class FlightDataSource(context: Context) {
     // Location
     // =====================================================================
 
+    private val phaseDetector = com.adityaapte.virtualcockpit.navmath.FlightPhaseDetector()
+
     private fun onLocation(loc: Location, fromGnss: Boolean) {
         val nowMs = SystemClock.elapsedRealtime()
         if (fromGnss) {
@@ -524,6 +526,11 @@ class FlightDataSource(context: Context) {
             if (spd != null) {
                 val trk = if (loc.hasBearing() && spd > MIN_TRACK_SPEED_MPS * 5) loc.bearing.toDouble() else null
                 gpsAtt.onFix(loc.elapsedRealtimeNanos / 1e9, spd, trk, if (msl != null) gpsFilter.rateMps else null)
+                // Take-off / landing marks in the log (event time = start of the confirming run).
+                phaseDetector.onFix(loc.time, loc.latitude, loc.longitude, spd * 1.943844)?.let { m ->
+                    recorder.log("EVT,${FlightRecorder.nowMs()},${m.event.name.lowercase()}," +
+                        "utc=${m.utcMs};lat=${"%.6f".format(java.util.Locale.US, m.lat)};lon=${"%.6f".format(java.util.Locale.US, m.lon)}")
+                }
                 if (spd >= AUTO_REC_MPS) {
                     lastFastMs = nowMs
                     if (autoRecord && !recorder.isRecording && !_nav.value.isDemo) startRecording("auto")

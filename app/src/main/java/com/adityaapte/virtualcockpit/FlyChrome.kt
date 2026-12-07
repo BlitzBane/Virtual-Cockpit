@@ -65,9 +65,11 @@ fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
                 AnnTile("NO FIX", Av.red)
             }
 
+            val altFallback = (nav.altitudeMode == AltitudeMode.GPS && nav.altitudeSource == AltitudeSource.BARO) ||
+                (nav.altitudeMode == AltitudeMode.BARO && nav.altitudeSource == AltitudeSource.GPS)
             when (nav.altitudeSource) {
-                AltitudeSource.BARO -> AnnTile("ALT BARO", Av.green)
-                AltitudeSource.GPS -> AnnTile("ALT GPS", Av.cyan)
+                AltitudeSource.BARO -> AnnTile("ALT BARO", if (altFallback) Av.amber else Av.green)
+                AltitudeSource.GPS -> AnnTile("ALT GPS", if (altFallback) Av.amber else Av.cyan)
                 AltitudeSource.NONE -> AnnTile("ALT ---", Av.red)
             }
 

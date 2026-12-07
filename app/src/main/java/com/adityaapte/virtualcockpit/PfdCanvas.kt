@@ -356,12 +356,16 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         AltitudeSource.NONE -> "NO ALT"
     }
     val srcGps = src == AltitudeSource.GPS
-    drawRoundRect(if (srcGps) Color(0xFF0B2A1A) else Color(0xFF11161E), Offset(ax, ty - 25 * u), Size(aw, 19 * u),
+    // Fallback: a forced source (GPS or BARO) has no value, so the other one is shown, in amber.
+    val fallback = (nav.altitudeMode == AltitudeMode.GPS && src == AltitudeSource.BARO) ||
+        (nav.altitudeMode == AltitudeMode.BARO && src == AltitudeSource.GPS)
+    val shownLabel = if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
+    drawRoundRect(if (fallback) Color(0xFF2A1E05) else if (srcGps) Color(0xFF0B2A1A) else Color(0xFF11161E), Offset(ax, ty - 25 * u), Size(aw, 19 * u),
         androidx.compose.ui.geometry.CornerRadius(3 * u))
-    drawRoundRect(if (srcGps) Green else if (src == AltitudeSource.NONE) Red else Color(0xFFC9D4E2),
+    drawRoundRect(if (fallback) Amber else if (srcGps) Green else if (src == AltitudeSource.NONE) Red else Color(0xFFC9D4E2),
         Offset(ax, ty - 25 * u), Size(aw, 19 * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
-    text(paint, srcLabel, ax + aw / 2, ty - 11 * u, fs * 0.85f,
-        if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Color.White, maxWidth = aw - 6 * u)
+    text(paint, shownLabel, ax + aw / 2, ty - 11 * u, fs * 0.85f,
+        if (fallback) Amber else if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Color.White, maxWidth = aw - 6 * u)
     if (alt != null && src != AltitudeSource.NONE) {
         val ppf = th / 800f
         clipRect(ax, ty, ax + aw, ty + th) {
