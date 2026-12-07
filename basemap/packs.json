@@ -2,7 +2,7 @@
   "release": "basemap-packs",
   "packs": [
     { "id": "world-low", "name": "World overview", "bbox": "-180,-85,180,85", "maxzoom": 6 },
-    { "id": "india", "name": "India", "bbox": "67.5,5.5,98.0,37.5", "maxzoom": 12 },
+    { "id": "india", "name": "India", "bbox": "67.5,5.5,98.0,37.5", "maxzoom": 13 },
     { "id": "us-northeast", "name": "US Northeast (New York)", "bbox": "-80.5,38.5,-69.5,45.5", "maxzoom": 12 }
   ]
 }
