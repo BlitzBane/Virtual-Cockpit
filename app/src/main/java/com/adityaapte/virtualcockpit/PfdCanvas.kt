@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -64,15 +65,18 @@ fun PfdCanvas(
     val route = remember(nav) { routeInfo(nav) }
 
     Canvas(
-        modifier.pointerInput(Unit) {
-            detectTapGestures { p -> if (hits.qnh?.contains(p) == true) onQnhTap() }
+        modifier.clipToBounds().pointerInput(Unit) {
+            detectTapGestures { p -> if (hits.qnh?.contains(p - hits.origin) == true) onQnhTap() }
         }
     ) {
         drawPfd(nav, route, paint, hits)
     }
 }
 
-private class PfdHits { var qnh: Rect? = null }
+private class PfdHits {
+    var qnh: Rect? = null
+    var origin: Offset = Offset.Zero
+}
 
 private class RouteInfo(
     val ident: String,
@@ -128,7 +132,7 @@ private enum class Anchor { START, MIDDLE, END }
 
 private fun DrawScope.text(
     paint: Paint, s: String, x: Float, y: Float, size: Float, color: Color,
-    anchor: Anchor = Anchor.MIDDLE, bold: Boolean = true
+    anchor: Anchor = Anchor.MIDDLE, bold: Boolean = true, maxWidth: Float = Float.MAX_VALUE
 ) {
     paint.textSize = size
     paint.color = color.toArgb()
@@ -139,6 +143,8 @@ private fun DrawScope.text(
         Anchor.MIDDLE -> Paint.Align.CENTER
         Anchor.END -> Paint.Align.RIGHT
     }
+    val w = paint.measureText(s)
+    if (w > maxWidth) paint.textSize = size * maxWidth / w
     drawContext.canvas.nativeCanvas.drawText(s, x, y, paint)
 }
 
@@ -161,16 +167,28 @@ private fun three(d: Double): String = (((d.roundToInt() % 360) + 360) % 360).le
     .toString().padStart(3, '0')
 
 private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits) {
-    val W = size.width
-    val H = size.height
-    val u = min(W, H * 0.9f) / 400f
+    drawRect(Dark, Offset.Zero, size)
+    // Keep the instrument's proportions: a wide tabletop pane gets a centred PFD instead of a
+    // stretched one, and a very tall pane does not spread the tapes and arc apart.
+    val W = min(size.width, size.height * 1.3f)
+    val H = min(size.height, W * 1.8f)
+    val ox = (size.width - W) / 2f
+    val oy = 0f // top-aligned: the top strip sits right under the annunciators
+    hits.origin = Offset(ox, oy)
+    clipRect(ox, oy, ox + W, oy + H) {
+        translate(ox, oy) { drawPfdBox(nav, route, paint, hits, W, H) }
+    }
+}
+
+private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, W: Float, H: Float) {
+    val u = min(W, H * 1.1f) / 400f
     val fs = 13f * u
     val top = 28f * u
     val cx = W * 0.5f
     val cy = top + (H - top) * 0.40f
     val ppd = H * 0.0115f
 
-    drawRect(Dark, Offset.Zero, size)
+    drawRect(Dark, Offset.Zero, Size(W, H))
 
     // ---------------- attitude ----------------
     val pitch = nav.pitchDeg
@@ -253,7 +271,7 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
         drawRect(Yellow, Offset(cx - 4.5f * u, cy - 4.5f * u), Size(9 * u, 9 * u))
         drawRect(Color.Black, Offset(cx - 4.5f * u, cy - 4.5f * u), Size(9 * u, 9 * u), style = Stroke(1.5f * u))
     } else {
-        drawRect(Color(0xFF0A0D12), Offset.Zero, size)
+        drawRect(Color(0xFF0A0D12), Offset.Zero, Size(W, H))
         xflag(paint, cx - W * 0.22f, cy - H * 0.2f, W * 0.44f, H * 0.36f, "ATT", u)
     }
 
@@ -281,11 +299,11 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
         })
         if (nav.isDemo) append(" · DEMO")
     }
-    text(paint, mid, cx, top - 9 * u, fs * 0.85f, Muted, Anchor.MIDDLE, bold = false)
     val nfnW = 110 * u
+    text(paint, mid, cx, top - 9 * u, fs * 0.85f, Muted, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
     drawRoundRect(Amber, Offset(W - nfnW - 8 * u, 5 * u), Size(nfnW, top - 10 * u),
         androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(1.2f * u))
-    text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.78f, Amber)
+    text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.78f, Amber, maxWidth = nfnW - 6 * u)
 
     // ---------------- speed tape (GS) ----------------
     val th = H * 0.46f
@@ -343,7 +361,7 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
     drawRoundRect(if (srcGps) Green else if (src == AltitudeSource.NONE) Red else Color(0xFFC9D4E2),
         Offset(ax, ty - 25 * u), Size(aw, 19 * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
     text(paint, srcLabel, ax + aw / 2, ty - 11 * u, fs * 0.85f,
-        if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Color.White)
+        if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Color.White, maxWidth = aw - 6 * u)
     if (alt != null && src != AltitudeSource.NONE) {
         val ppf = th / 800f
         clipRect(ax, ty, ax + aw, ty + th) {
@@ -373,7 +391,7 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
         val r = Rect(ax, ty + th + 6 * u, ax + aw, ty + th + 27 * u)
         drawRoundRect(Color(0xFF0A1A24), r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u))
         drawRoundRect(Cyan, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
-        text(paint, "QNH %.0f".format(nav.qnhHpa), ax + aw / 2, ty + th + 21 * u, fs * 0.95f, Cyan)
+        text(paint, "QNH %.0f".format(nav.qnhHpa), ax + aw / 2, ty + th + 21 * u, fs * 0.95f, Cyan, maxWidth = aw - 6 * u)
         // Generous touch target around the box.
         hits.qnh = Rect(r.left, r.top - 8 * u, r.right, r.bottom + 14 * u)
     } else {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +117,8 @@ private fun RouteStatusLine(nav: NavData) {
     )
 }
 
-/** G1000-style softkeys along the bottom of the Fly screen. */
+/** Softkeys along the bottom of the Fly screen. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FlySoftkeys(
     nav: NavData,
@@ -129,23 +131,26 @@ fun FlySoftkeys(
     onLevel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier
+    // All seven keys always visible: one row when wide, two rows (4 + 3) on the cover screen.
+    BoxWithConstraints(modifier.fillMaxWidth().background(Av.panel)) {
+    val perRow = if (maxWidth < 600.dp) 4 else 7
+    FlowRow(
+        Modifier
             .fillMaxWidth()
-            .background(Av.panel)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        maxItemsInEachRow = perRow
     ) {
+        val km = Modifier.weight(1f)
         val nextAlt = when (nav.altitudeMode) {
             AltitudeMode.AUTO -> AltitudeMode.BARO
             AltitudeMode.BARO -> AltitudeMode.GPS
             AltitudeMode.GPS -> AltitudeMode.AUTO
         }
-        AvButton("ALT ${nav.altitudeMode.name}") { onAltMode(nextAlt) }
+        AvButton("ALT ${nav.altitudeMode.name}", km) { onAltMode(nextAlt) }
 
-        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", onClick = onQnh)
+        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", km, onClick = onQnh)
 
         val nextHdg = when (nav.headingMode) {
             HeadingMode.AUTO -> HeadingMode.MAG
@@ -157,7 +162,7 @@ fun FlySoftkeys(
             HeadingMode.MAG -> "HDG MAG"
             HeadingMode.TRACK -> "HDG TRK"
         }
-        AvButton(hdgLabel) { onHeadingMode(nextHdg) }
+        AvButton(hdgLabel, km) { onHeadingMode(nextHdg) }
 
         val nextAtt = when (nav.attitudeMode) {
             AttitudeMode.AUTO -> AttitudeMode.GPS
@@ -169,11 +174,12 @@ fun FlySoftkeys(
             AttitudeMode.GPS -> "ATT GPS"
             AttitudeMode.SENSORS -> "ATT SENS"
         }
-        AvButton(attLabel) { onAttitudeMode(nextAtt) }
+        AvButton(attLabel, km) { onAttitudeMode(nextAtt) }
 
-        AvButton("LEVEL", color = Av.green, onClick = onLevel)
-        AvButton(if (nav.recording) "● REC" else "REC", selected = nav.recording, color = Av.red, onClick = onRecord)
-        AvButton("LOCK", color = Av.amber, onClick = onLock)
+        AvButton("LEVEL", km, color = Av.green, onClick = onLevel)
+        AvButton(if (nav.recording) "● REC" else "REC", km, selected = nav.recording, color = Av.red, onClick = onRecord)
+        AvButton("LOCK", km, color = Av.amber, onClick = onLock)
+    }
     }
 }
 
