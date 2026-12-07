@@ -60,6 +60,13 @@ fun PlanScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { AirportRepository.get(ctx) }
+    var fetching by remember { mutableStateOf<String?>(null) }
+    var chartsVersion by remember { mutableStateOf(0) }
+
+    fetching?.let { icao ->
+        ChartFetchScreen(icao = icao, onClose = { fetching = null; chartsVersion++ }, modifier = modifier)
+        return
+    }
 
     ScreenColumn(modifier) {
         Title("PLAN")
@@ -91,15 +98,72 @@ fun PlanScreen(
         }
         RouteMapCard(dt.from, dt.to)
         Card {
-            Label("FLIGHT PACK  ·  CHARTS IN A LATER UPDATE")
+            Label("CHARTS  ·  SAVED ON THIS PHONE")
+            val apts = listOfNotNull(dt.from, dt.to).filter { it.ident != "POS" }
+            if (apts.isEmpty()) {
+                Text("Set From and To first.", color = Av.dim, fontSize = 13.sp)
+            }
+            apts.forEach { w ->
+                val n = remember(w.ident, chartsVersion) { ChartStore.list(ctx, w.ident).size }
+                val mb = remember(w.ident, chartsVersion) { ChartStore.sizeBytes(ctx, w.ident) / 1e6 }
+                val src = ChartStore.sourceFor(w.ident)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(w.ident, color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (n > 0) "$n charts · ${"%.1f".format(mb)} MB" else (src?.first ?: "No free source yet"),
+                            color = if (n > 0) Av.green else Av.dim, fontSize = 12.sp
+                        )
+                    }
+                    AvButton(if (n > 0) "ADD MORE" else "GET CHARTS", enabled = src != null) { fetching = w.ident }
+                }
+            }
             Text(
-                "Approach plates, airport diagrams and terrain will join the route map here in later updates. " +
-                    "In the air the app works from GPS and the phone's sensors only.",
-                color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp
+                "Charts open from the official publisher (AAI eAIP for India, FAA for the USA) inside the app. " +
+                    "Tap each chart PDF you want: it is saved on this phone and shows in Fly › CHARTS, even in airplane mode. " +
+                    "Charts are never shared or uploaded by the app.",
+                color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
             )
         }
+        PreflightCard(nav)
     }
 }
+
+/** Flight Pack summary: what is on the phone for this trip, and what still needs doing before airplane mode. */
+@Composable
+private fun PreflightCard(nav: NavData) {
+    val ctx = LocalContext.current
+    val dt = nav.directTo
+    val mgr = remember { OfflineDownloadManager(ctx) }
+    val routeLabel = mgr.routeDownloadLabel()
+    val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    val unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName)
+    val from = dt.from?.ident?.takeIf { it != "POS" }
+    val to = dt.to?.ident
+    val items = listOf(
+        (from != null && to != null) to "Trip set: ${from ?: "—"} → ${to ?: "—"}",
+        (routeLabel != null && from != null && to != null && routeLabel.startsWith("$from-$to")) to
+            "Route map saved${routeLabel?.let { " ($it)" } ?: ""}",
+        (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination charts saved",
+        (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure charts saved",
+        nav.gpsValid to "GPS fix seen (sit by a window)",
+        unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
+        (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"
+    )
+    Card {
+        Label("PRE-FLIGHT CHECKLIST")
+        items.forEach { (ok, t) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(t, color = if (ok) Av.text else Av.amber, fontSize = 13.sp)
+            }
+        }
+        Text("Then: airplane mode on, GPS (location) left on.", color = Av.dim, fontSize = 12.sp)
+    }
+}
+
+private fun prefsAutoRecord(ctx: android.content.Context): Boolean =
+    runCatching { (ctx.applicationContext as VirtualCockpitApp).flight.autoRecord }.getOrDefault(false)
 
 @Composable
 private fun IcaoField(

@@ -83,9 +83,9 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
 }
 
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
-private enum class CoverPane { PFD, MAP, AROUND, GNSS }
-private enum class MfdPane { MAP, AROUND, GNSS }
-private enum class TablePane { CONTROLS, MAP, AROUND, GNSS }
+private enum class CoverPane { PFD, MAP, AROUND, CHARTS, GNSS }
+private enum class MfdPane { MAP, AROUND, CHARTS, GNSS }
+private enum class TablePane { CONTROLS, MAP, AROUND, CHARTS, GNSS }
 
 @Composable
 fun AppRoot(
@@ -251,10 +251,30 @@ private fun FlyScreen(
         // In tabletop the flat half is the level reference for attitude.
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
 
+        // Charts of the route's airports; on descent near the destination the right panel
+        // switches once to its charts (approach plate first), as the flight-phase engine in the mockup.
+        val chartAirports = listOfNotNull(nav.directTo.from?.ident, nav.directTo.to?.ident).filter { it != "POS" }.distinct()
+        var switchedForApproach by rememberSaveable { mutableStateOf(false) }
+        val autoChart = if (switchedForApproach) "ILS" else null
+        val to = nav.directTo.to
+        val la = nav.lat
+        val lo = nav.lon
+        val approaching = to != null && la != null && lo != null && nav.gpsValid &&
+            (nav.vsiFpm ?: 0.0) < -500 && (nav.groundSpeedKt ?: 0.0) > 80 &&
+            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, to.lat, to.lon) < 60
+        val ctxCharts = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(approaching) {
+            if (approaching && !switchedForApproach && to != null && ChartStore.list(ctxCharts, to.ident).isNotEmpty()) {
+                switchedForApproach = true
+                if (layout == FlyLayout.SIDE_BY_SIDE) onMfdPane(MfdPane.CHARTS)
+                if (layout == FlyLayout.TABLETOP) tablePane = TablePane.CHARTS
+            }
+        }
+
         val mfd: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 PaneTabs(
-                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.AROUND to "AROUND", MfdPane.GNSS to "GNSS · SENSORS"),
+                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GNSS to "GNSS · SENSORS"),
                     selected = mfdPane,
                     onSelect = onMfdPane
                 )
@@ -262,6 +282,7 @@ private fun FlyScreen(
                     when (mfdPane) {
                         MfdPane.MAP -> map(Modifier.fillMaxSize())
                         MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                        MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
                         MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
                     }
                 }
@@ -283,7 +304,7 @@ private fun FlyScreen(
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.AROUND to "AROUND", TablePane.GNSS to "GNSS"),
+                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GNSS to "GNSS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -292,6 +313,7 @@ private fun FlyScreen(
                                     TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
                                     TablePane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                                    TablePane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
                                     TablePane.GNSS -> gnss(Modifier.fillMaxSize())
                                 }
                             }
@@ -299,7 +321,7 @@ private fun FlyScreen(
                     }
                     FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
                         PaneTabs(
-                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.AROUND to "AROUND", CoverPane.GNSS to "GNSS"),
+                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHARTS", CoverPane.GNSS to "GNSS"),
                             selected = coverPane,
                             onSelect = onCoverPane
                         )
@@ -308,6 +330,7 @@ private fun FlyScreen(
                                 CoverPane.PFD -> pfd(Modifier.fillMaxSize())
                                 CoverPane.MAP -> map(Modifier.fillMaxSize())
                                 CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                                CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, Modifier.fillMaxSize())
                                 CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
                             }
                         }

@@ -1,0 +1,304 @@
+package com.adityaapte.virtualcockpit
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+
+/**
+ * Charts saved on this phone, one folder per airport: files/charts/<ICAO>/<name>.pdf.
+ * Charts are fetched by the user's own phone from the official publisher and never re-hosted.
+ */
+object ChartStore {
+    fun root(ctx: Context) = File(ctx.filesDir, "charts").apply { mkdirs() }
+    fun dir(ctx: Context, icao: String) = File(root(ctx), icao.uppercase()).apply { mkdirs() }
+    fun list(ctx: Context, icao: String): List<File> =
+        (File(root(ctx), icao.uppercase()).listFiles { f -> f.name.endsWith(".pdf", true) } ?: emptyArray())
+            .sortedWith(compareBy({ chartRank(it.name) }, { it.name }))
+    fun sizeBytes(ctx: Context, icao: String) = list(ctx, icao).sumOf { it.length() }
+
+    /** Aerodrome chart first, then approaches, then the rest. */
+    private fun chartRank(n: String): Int {
+        val u = n.uppercase()
+        return when {
+            "ADC" in u || "AERODROME" in u || "AIRPORT DIAGRAM" in u -> 0
+            "ILS" in u || "RNP" in u || "VOR" in u || "IAC" in u || "APPROACH" in u -> 1
+            "STAR" in u -> 2
+            "SID" in u -> 3
+            else -> 4
+        }
+    }
+
+    /** Where to start looking for an airport's charts, by country prefix. Free official sources only. */
+    fun sourceFor(icao: String): Pair<String, String>? {
+        val c = icao.uppercase()
+        return when {
+            c.startsWith("V") && c.length == 4 && c[1] in "AEIO" ->
+                "AAI eAIP (India)" to "https://aim-india.aai.aero/"
+            c.startsWith("K") && c.length == 4 ->
+                "FAA d-TPP (USA)" to "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dtpp/search/results/?cycle=current&ident=${c.drop(1)}"
+            else -> null
+        }
+    }
+
+    /** Downloads a PDF with the WebView's cookies. Returns the saved file. */
+    fun download(ctx: Context, icao: String, url: String, userAgent: String?): File {
+        val raw = URLDecoder.decode(url.substringBefore('?').substringAfterLast('/'), "UTF-8")
+        val safe = raw.replace(Regex("[^A-Za-z0-9 ._()-]"), "_").ifBlank { "chart" }
+        val name = if (safe.endsWith(".pdf", true)) safe else "$safe.pdf"
+        val out = File(dir(ctx, icao), name)
+        val tmp = File(out.path + ".part")
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 20000
+            readTimeout = 60000
+            CookieManager.getInstance().getCookie(url)?.let { setRequestProperty("Cookie", it) }
+            userAgent?.let { setRequestProperty("User-Agent", it) }
+        }
+        try {
+            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+            conn.inputStream.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+        } finally { conn.disconnect() }
+        // A real PDF starts with %PDF; anything else (an error page) is discarded.
+        val head = tmp.inputStream().use { s -> ByteArray(4).also { s.read(it) } }
+        if (String(head) != "%PDF") { tmp.delete(); error("not a PDF (the site returned a web page)") }
+        tmp.renameTo(out)
+        return out
+    }
+}
+
+/**
+ * Fetch charts for an airport: the official site opens inside the app; every PDF the user taps
+ * is saved to this phone for use in airplane mode.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val src = ChartStore.sourceFor(icao)
+    var saved by remember { mutableStateOf(ChartStore.list(ctx, icao).map { it.name }) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier.fillMaxSize().background(Av.bg)) {
+        Row(
+            Modifier.fillMaxWidth().background(Av.panel).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AvButton("DONE", onClick = onClose)
+            Column(Modifier.weight(1f)) {
+                Text("$icao charts · ${src?.first ?: "no free source known"}", color = Av.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(status ?: "Open the airport (AD 2 › $icao) and tap each chart PDF you want. ${saved.size} saved.",
+                    color = if (status != null) Av.amber else Av.dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (src == null) {
+            Text(
+                "No free official chart source is set up for $icao yet. India (AAI) and the USA (FAA) are supported.",
+                color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
+            )
+            return@Column
+        }
+        AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    val ua = settings.userAgentString
+                    fun grab(url: String) {
+                        status = "Saving ${URLDecoder.decode(url.substringAfterLast('/'), "UTF-8")}…"
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { runCatching { ChartStore.download(c, icao, url, ua) } }
+                            status = r.fold({ "Saved ${it.name}" }, { "Could not save: ${it.message}" })
+                            saved = ChartStore.list(c, icao).map { it.name }
+                        }
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val u = request.url.toString()
+                            if (u.substringBefore('?').endsWith(".pdf", true)) { grab(u); return true }
+                            return false
+                        }
+                    }
+                    setDownloadListener { url, _, _, mime, _ ->
+                        if (mime == "application/pdf" || url.substringBefore('?').endsWith(".pdf", true)) grab(url)
+                    }
+                    loadUrl(src.second)
+                }
+            },
+            onRelease = { it.destroy() }
+        )
+    }
+}
+
+/** Charts pane for the MFD: pick an airport of the route, pick a chart, pinch to zoom. Works offline. */
+@Composable
+fun ChartsPane(airports: List<String>, autoChart: String? = null, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var apt by remember(airports) { mutableStateOf(airports.lastOrNull()) }
+    var files by remember { mutableStateOf<List<File>>(emptyList()) }
+    var sel by remember { mutableStateOf<File?>(null) }
+    var night by remember { mutableStateOf(true) }
+    LaunchedEffect(apt) {
+        files = apt?.let { withContext(Dispatchers.IO) { ChartStore.list(ctx, it) } } ?: emptyList()
+        sel = files.firstOrNull { autoChart != null && it.name.contains(autoChart, true) } ?: files.firstOrNull()
+    }
+
+    Column(modifier.fillMaxSize().background(Av.bg)) {
+        Row(
+            Modifier.fillMaxWidth().background(Av.panel).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            airports.forEach { a -> AvButton(a, selected = a == apt) { apt = a } }
+            Box(Modifier.weight(1f))
+            AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+        }
+        if (files.isEmpty()) {
+            Text(
+                if (airports.isEmpty()) "Set From and To in Plan to see their charts here."
+                else "No charts saved for ${apt ?: "this airport"}. In Plan, tap GET CHARTS while you have internet.",
+                color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
+            )
+            return@Column
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            files.forEach { f ->
+                Text(
+                    f.nameWithoutExtension, color = if (f == sel) Color.White else Av.text, fontSize = 12.sp,
+                    modifier = Modifier
+                        .background(if (f == sel) Color(0xFF14263A) else Av.panel, RoundedCornerShape(6.dp))
+                        .border(1.dp, if (f == sel) Av.magenta else Av.line, RoundedCornerShape(6.dp))
+                        .clickable { sel = f }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
+        sel?.let { PdfView(it, night, Modifier.weight(1f).fillMaxWidth()) }
+        Text(
+            "Reference only, not for navigation. Check the chart's AIRAC date. Own position is not drawn on plates.",
+            color = Av.amber, fontSize = 11.sp, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(6.dp)
+        )
+    }
+}
+
+@Composable
+private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
+    var page by remember(file) { mutableIntStateOf(0) }
+    var pages by remember(file) { mutableIntStateOf(1) }
+    var bmp by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var err by remember(file) { mutableStateOf<String?>(null) }
+    var scale by remember(file) { mutableStateOf(1f) }
+    var offset by remember(file) { mutableStateOf(Offset.Zero) }
+    val tState = rememberTransformableState { z, pan, _ ->
+        scale = (scale * z).coerceIn(1f, 8f)
+        offset += pan
+    }
+    LaunchedEffect(file, page) {
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { pr ->
+                        pages = pr.pageCount
+                        pr.openPage(page.coerceIn(0, pr.pageCount - 1)).use { p ->
+                            // About 2,400 px on the long side: sharp when zoomed, safe on memory.
+                            val k = 2400f / maxOf(p.width, p.height)
+                            val b = Bitmap.createBitmap((p.width * k).toInt(), (p.height * k).toInt(), Bitmap.Config.ARGB_8888)
+                            b.eraseColor(android.graphics.Color.WHITE)
+                            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            b
+                        }
+                    }
+                }
+            }
+        }
+        r.onSuccess { bmp = it; err = null }.onFailure { err = it.message }
+    }
+    Column(modifier) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) Color(0xFF0B0D10) else Color.White).transformable(tState)) {
+            val b = bmp
+            if (err != null) Text("Cannot open this PDF: $err", color = Av.red, modifier = Modifier.padding(12.dp))
+            else if (b != null) Image(
+                bitmap = b.asImageBitmap(), contentDescription = file.nameWithoutExtension,
+                contentScale = ContentScale.Fit,
+                colorFilter = if (night) androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                    androidx.compose.ui.graphics.ColorMatrix(
+                        floatArrayOf(
+                            -1f, 0f, 0f, 0f, 255f,
+                            0f, -1f, 0f, 0f, 255f,
+                            0f, 0f, -1f, 0f, 255f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                ) else null,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+                }
+            )
+        }
+        if (pages > 1) Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AvButton("‹ PAGE", enabled = page > 0) { page--; scale = 1f; offset = Offset.Zero }
+            Text("${page + 1} / $pages", color = Av.text, fontSize = 13.sp, fontFamily = Av.mono)
+            AvButton("PAGE ›", enabled = page < pages - 1) { page++; scale = 1f; offset = Offset.Zero }
+        }
+    }
+}
