@@ -298,41 +298,41 @@ fun MapScreen(
                 // Follow toggle
                 ControlChip(
                     label = if (follow) "FOLLOW: ON" else "FOLLOW: OFF",
-                    modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                 ) { follow = !follow }
 
-                // Recenter
-                ControlChip(
-                    label = "RECENTER",
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                ) {
-                    val mv = mapViewRef ?: return@ControlChip
-                    if (lat == null || lon == null) return@ControlChip
-                    follow = true
-                    mv.getMapAsync { map ->
-                        map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 10.5))
-                    }
-                }
-
-                // Zoom controls
+                // Right-hand controls in ONE column (zoom row above RECENTER), so they cannot
+                // overlap each other however short the pane is (cover screen in landscape).
                 Column(
-                    // Top-right, so it never collides with RECENTER (bottom-right) on short panes.
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.End
                 ) {
-                    Text(
-                        text = "Z ${zoomUi?.let { String.format("%.1f", it) } ?: "--"}",
-                        color = Color(0xFF00E676),
-                        modifier = Modifier
-                            .background(Color(0xCC0B0F14))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                    ControlChip(label = " + ", modifier = Modifier) {
-                        mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomIn()) }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControlChip(label = " − ", modifier = Modifier) {
+                            mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomOut()) }
+                        }
+                        Text(
+                            text = "Z ${zoomUi?.let { String.format("%.1f", it) } ?: "--"}",
+                            color = Color(0xFF00E676),
+                            modifier = Modifier
+                                .background(Color(0xCC0B0F14))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                        ControlChip(label = " + ", modifier = Modifier) {
+                            mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomIn()) }
+                        }
                     }
-                    ControlChip(label = " - ", modifier = Modifier) {
-                        mapViewRef?.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.zoomOut()) }
+                    ControlChip(label = "RECENTER", modifier = Modifier) {
+                        val mv = mapViewRef ?: return@ControlChip
+                        if (lat == null || lon == null) return@ControlChip
+                        follow = true
+                        mv.getMapAsync { map ->
+                            map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 10.5))
+                        }
                     }
                 }
 
