@@ -68,6 +68,7 @@ class Ad2LiveValidationTest {
         val (l11, g11, d11) = d.ils("11")!!
         assertEquals("ICHD", l11.ident); assertEquals(110.3, l11.freq!!, 0.0); assertEquals(3.3, g11!!.glideAngleDeg!!, 0.0); assertEquals("40X", d11!!.channel)
         assertEquals(1079.0, d11.elevationFt!!, 0.0)
+        assertTrue("LOC 11 restriction", l11.remarks.any { it.contains("200FT HAT") })
         val (l29, g29, d29) = d.ils("29")!!
         assertEquals("ICDH", l29.ident); assertEquals(111.9, l29.freq!!, 0.0); assertEquals(331.1, g29!!.freq!!, 0.0); assertEquals("56X", d29!!.channel)
         val chg = d.navaids.first { it.ident == "CHG" }

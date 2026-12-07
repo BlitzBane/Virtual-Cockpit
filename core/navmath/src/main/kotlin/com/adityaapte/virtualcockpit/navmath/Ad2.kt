@@ -50,6 +50,8 @@ data class Ad2Navaid(
     val elevationFt: Double?,
     /** Glide path angle stated in the AIP remarks, degrees. */
     val glideAngleDeg: Double?,
+    /** Operational remarks from AD 2.19 (restrictions, coverage), routine admin remarks removed. */
+    val remarks: List<String> = emptyList(),
 ) {
     val isIlsPart get() = runway != null && (type == "LOC" || type == "GP" || type == "DME")
 }
@@ -351,13 +353,17 @@ object Ad2Parser {
         }
         val elev = arrayOfNulls<Double>(pairs.size)
         val angle = arrayOfNulls<Double>(pairs.size)
+        val remarkText = Array(pairs.size) { StringBuilder() }
         var k = -1
         var next = 0
         for ((i, l) in furnitureFree.withIndex()) {
             while (next < pairs.size && pairs[next].second <= i) { k = next; next++ }
             if (k < 0) continue
             if (pairs[k].second == i) continue
-            ELEV_LINE.find(l)?.let { if (elev[k] == null) elev[k] = it.groupValues[1].toDouble() }
+            if (LAT.containsMatchIn(l) || LON.containsMatchIn(l)) continue
+            val em = ELEV_LINE.find(l)
+            em?.let { if (elev[k] == null) elev[k] = it.groupValues[1].toDouble() }
+            remarkText[k].append(' ').append(if (em != null) l.substring(em.range.last + 1) else l)
             if (l.contains("DEG", true) || l.contains("°")) {
                 GLIDE.find(l)?.groupValues?.get(1)?.toDouble()?.takeIf { it in 2.0..4.5 }?.let { if (angle[k] == null) angle[k] = it }
             }
@@ -370,8 +376,21 @@ object Ad2Parser {
                 warn += "${a.label()}: AD 2.19 position ${fmtDms(p)} is ${"%.0f".format(distanceNm(p.lat, p.lon, arp.lat, arp.lon))} NM from the aerodrome, so it looks like a typo in the AIP; not used"
                 p = null
             }
-            a.copy(position = p, elevationFt = if (a.type.contains("DME") || a.type.contains("VOR")) elev[i] else null, glideAngleDeg = if (a.type == "GP") angle[i] else null)
+            a.copy(position = p, elevationFt = if (a.type.contains("DME") || a.type.contains("VOR")) elev[i] else null, glideAngleDeg = if (a.type == "GP") angle[i] else null, remarks = cleanRemarks(remarkText[i].toString()))
         }
+    }
+
+    private val ROUTINE = Regex(
+        """(?i)controlling\s+authority|resolution\s+of|vertical\s+datum|gravity\s+model|co-?l+ocated|glide\s+angle|gp\s+angle|egm|geoid|^\d(\.\d+)?\s*deg$|^cat\s*-?\s*i+[ab]?$|^egm|^nil$|^h24$|^\W*$"""
+    )
+
+    /** Splits "1. ... 2. ..." / "i. ... ii. ..." remark text into items and drops routine admin notes. */
+    fun cleanRemarks(raw: String): List<String> {
+        val t = raw.replace(Regex("""\s+"""), " ").substringBefore("Logon address").trim()
+        if (t.isEmpty()) return emptyList()
+        return t.split(Regex("""(?:^|\s)(?:\d{1,2}|[ivx]{1,4})\.\s?(?=[A-Za-z:(])"""))
+            .map { it.trim().trimStart(':', ' ', '.').replace(Regex("""^\d{1,2}\.\s+"""), "").trim() }
+            .filter { it.length >= 4 && !ROUTINE.containsMatchIn(it) }
     }
 
     private fun Ad2Navaid.label() = listOfNotNull(type, runway?.let { "RWY $it" }, ident).joinToString(" ")

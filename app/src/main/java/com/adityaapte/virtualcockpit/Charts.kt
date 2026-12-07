@@ -298,6 +298,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
     var sel by remember { mutableStateOf<ChartItem?>(null) }
     var night by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
     LaunchedEffect(apt) {
         val id = apt ?: run { items = emptyList(); sel = null; return@LaunchedEffect }
         loading = true
@@ -329,6 +330,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             airports.forEach { a -> AvButton(a, selected = a == apt) { apt = a } }
             Box(Modifier.weight(1f))
             if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+            if (sel != null) AvButton("FULL") { full = true }
         }
         if (items.isEmpty()) {
             Text(
@@ -359,13 +361,32 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             }
         }
         val id = apt ?: return@Column
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        val body: @Composable (Modifier) -> Unit = { m ->
             when (val s = sel) {
-                is ChartItem.Info -> aip?.let { AirportInfoCard(it, Modifier.fillMaxSize()) }
-                is ChartItem.Diagram -> AirportDiagram(id, aip?.data, ground, nav, Modifier.fillMaxSize(), amendment = aip?.amendment)
-                is ChartItem.Ils -> aip?.let { ApproachChart(it.data, s.runway, nav, Modifier.fillMaxSize(), amendment = it.amendment) }
-                is ChartItem.Pdf -> PdfView(s.file, night, Modifier.fillMaxSize())
+                is ChartItem.Info -> aip?.let { AirportInfoCard(it, m) }
+                is ChartItem.Diagram -> AirportDiagram(id, aip?.data, ground, nav, m, amendment = aip?.amendment)
+                is ChartItem.Ils -> aip?.let { ApproachChart(it.data, s.runway, nav, m, amendment = it.amendment) }
+                is ChartItem.Pdf -> PdfView(s.file, night, m)
                 null -> {}
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { if (!full) body(Modifier.fillMaxSize()) }
+        // Fullscreen: the whole display for the chart (small panes such as tabletop).
+        if (full) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { full = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Column(Modifier.fillMaxSize().background(Av.bg)) {
+                Row(
+                    Modifier.fillMaxWidth().background(Av.panel).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvButton("✕ CLOSE") { full = false }
+                    Text("$id · ${sel?.label ?: ""}", color = Av.text, fontSize = 14.sp, fontFamily = Av.mono, maxLines = 1)
+                    Box(Modifier.weight(1f))
+                    if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) { body(Modifier.fillMaxSize()) }
             }
         }
         if (sel is ChartItem.Pdf) Text(

@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +64,7 @@ import kotlin.math.sin
  * generated: minima, the missed approach procedure and procedure altitudes are not in AD 2 text
  * and are never invented.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier = Modifier, amendment: String? = null, startNight: Boolean = true) {
     val year = remember { Calendar.getInstance().let { it.get(Calendar.YEAR) + it.get(Calendar.DAY_OF_YEAR) / 366.0 } }
@@ -90,7 +93,7 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 3.dp),
         )
         // Briefing strip.
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BriefBox("LOC", "${appr.ident ?: "—"}\n${appr.locFreqMhz?.let { "%.2f".format(it) } ?: "—"}", pal, Av.green)
             BriefBox("FINAL CRS", appr.finalMagDeg?.let { "%03d°M".format(wrap360(it).roundToInt().let { v -> if (v == 0) 360 else v }) } ?: "—", pal, Av.magenta,
                 sub = "%.1f°T".format(appr.finalTrueDeg))
@@ -102,6 +105,24 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             freq("APP")?.let { BriefBox("APP", it, pal, Av.cyan) }
             freq("ATIS")?.let { BriefBox("ATIS", it, pal, Av.cyan) }
             freq("SMC")?.let { BriefBox("GND", it, pal, Av.cyan) }
+        }
+        if (!appr.glideAngleStated || !appr.rdhFromGpPosition) Text(
+            "* Not stated in the AIP for this runway: " +
+                listOfNotNull(
+                    if (!appr.glideAngleStated) "glide angle (3.00° assumed)" else null,
+                    if (!appr.rdhFromGpPosition) "threshold crossing height (standard 50 ft used)" else null,
+                ).joinToString(" and ") + ". See ASSUMPTIONS below.",
+            color = Av.amber, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        // Operational restrictions published in AD 2.19 for this ILS.
+        val (locAid, gpAid, dmeAid) = ad.ils(runway)!!
+        val restrictions = listOfNotNull(locAid.let { "LOC" to it.remarks }, gpAid?.let { "GP" to it.remarks }, dmeAid?.let { "DME" to it.remarks })
+            .flatMap { (k, rs) -> rs.map { "$k: $it" } }
+        if (restrictions.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().padding(6.dp).border(1.5.dp, Av.amber).background(Color(0x22FFB52E)).padding(8.dp)
+        ) {
+            Text("AIP RESTRICTIONS (AD 2.19)", color = Av.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+            restrictions.forEach { Text("• $it", color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         }
 
         // Plan view.
@@ -201,11 +222,27 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
     fun s(x: Double, y: Double) = Offset((size.width / 2 + (x - cx) * ppm).toFloat(), (size.height / 2 - (y - cy) * ppm).toFloat())
     fun s(p: GeoPoint) = proj.toXY(p).let { s(it.first, it.second) }
     val nc = drawContext.canvas.nativeCanvas
+    val placed = ArrayList<FloatArray>()
+    fun overlaps(r: FloatArray) = r[0] < 2 || r[1] < 2 || r[2] > size.width - 2 || r[3] > size.height - 2 ||
+        placed.any { it[0] < r[2] && r[0] < it[2] && it[1] < r[3] && r[1] < it[3] }
+    /** Draws centred text at the first candidate position whose box is free. */
+    fun label(text: String, p: Paint, candidates: List<Offset>): Boolean {
+        val w = p.measureText(text) / 2; val h = p.textSize
+        for (c in candidates) {
+            val r = floatArrayOf(c.x - w - 2, c.y - h, c.x + w + 2, c.y + 3)
+            if (!overlaps(r)) { placed += r; nc.drawText(text, c.x, c.y, p); return true }
+        }
+        return false
+    }
 
     // Other runways of the airport, thin.
     runwayStrips(ad.runways).forEach { st -> drawLine(pal.dim, s(st.endA), s(st.endB), strokeWidth = max(2f, (st.widthM * ppm).toFloat())) }
     // This runway, bold.
     drawLine(pal.text, s(a.threshold), s(endPt), strokeWidth = max(4f, (45 * ppm).toFloat()))
+    run {
+        val p1 = s(a.threshold); val p2 = s(endPt)
+        for (k in 0..20) { val x = p1.x + (p2.x - p1.x) * k / 20; val y = p1.y + (p2.y - p1.y) * k / 20; placed += floatArrayOf(x - 5 * d, y - 5 * d, x + 5 * d, y + 5 * d) }
+    }
 
     // Localizer course "feather": a long arrow on the final, one half shaded.
     val brg = Math.toRadians(a.finalTrueDeg)
@@ -224,6 +261,19 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
     // Centreline to the threshold.
     drawLine(Av.magenta, s(thrXY.first, thrXY.second), s(farXY.first, farXY.second), strokeWidth = 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
 
+    // Course label on the opposite side of the feather from the distance labels; placed first.
+    val nSide = Offset(cos(back).toFloat(), sin(back).toFloat())
+    a.finalMagDeg?.let { m ->
+        val mid = proj.toXY(extendedCentrePoint(a.threshold, a.finalTrueDeg, 6.0))
+        val o = s(mid.first, mid.second) - nSide * (20 * d)
+        val ang = Math.toDegrees(brg) - 90.0
+        val up = if (ang > 90 || ang < -90) ang + 180 else ang
+        val tp = textPaint(true, 14 * d, Av.magenta)
+        val txt = "%03d°".format(wrap360(m).roundToInt().let { v -> if (v == 0) 360 else v })
+        val w = tp.measureText(txt) / 2 + 6 * d
+        placed += floatArrayOf(o.x - w, o.y - w, o.x + w, o.y + w)
+        nc.save(); nc.rotate(up.toFloat(), o.x, o.y); nc.drawText(txt, o.x, o.y + 5 * d, tp); nc.restore()
+    }
     // Distance ticks with DME readings.
     a.profile.filter { it.distThrNm >= 1.0 }.forEach { p ->
         val c = proj.toXY(p.position)
@@ -233,23 +283,12 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
         if (p.distThrNm % 2.0 == 1.0 || p.distThrNm == 10.0) {
             val lbl = p.dmeNm?.let { "D%.1f".format(it) } ?: "%.0f NM".format(p.distThrNm)
             val tp = textPaint(false, 10.5f * d, pal.text)
-            val lo = o + Offset((cos(back) * 24 * d).toFloat(), (sin(back) * 24 * d).toFloat() + 4 * d)
-            nc.drawText(lbl, lo.x, lo.y, tp)
+            label(lbl, tp, listOf(o + nSide * (24 * d) + Offset(0f, 4 * d), o + nSide * (40 * d) + Offset(0f, 4 * d)))
         }
-    }
-    // Course label along the feather.
-    a.finalMagDeg?.let { m ->
-        val mid = proj.toXY(extendedCentrePoint(a.threshold, a.finalTrueDeg, 7.0))
-        val o = s(mid.first, mid.second)
-        val ang = Math.toDegrees(brg) - 90.0
-        val up = if (ang > 90 || ang < -90) ang + 180 else ang
-        nc.save(); nc.rotate(up.toFloat(), o.x, o.y)
-        nc.drawText("%03d°".format(wrap360(m).roundToInt().let { v -> if (v == 0) 360 else v }), o.x, o.y - 12 * d, textPaint(true, 14 * d, Av.magenta))
-        nc.restore()
     }
 
     // Navaids: LOC, GP/DME, VORs in view.
-    fun navaid(p: GeoPoint?, label: String, vor: Boolean) {
+    fun navaid(p: GeoPoint?, text: String, vor: Boolean) {
         p ?: return
         val o = s(p)
         if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return
@@ -257,7 +296,10 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
             val hex = Path().apply { for (k in 0..5) { val an = Math.toRadians(60.0 * k); val x = o.x + 8 * d / 1.6f * cos(an).toFloat(); val y = o.y + 8 * d / 1.6f * sin(an).toFloat(); if (k == 0) moveTo(x, y) else lineTo(x, y) }; close() }
             drawPath(hex, pal.navaid, style = Stroke(2f))
         } else drawCircle(pal.navaid, 3.5f * d / 1.6f, o)
-        nc.drawText(label, o.x, o.y + 16 * d, textPaint(false, 10 * d, pal.navaid))
+        val tp = textPaint(false, 10 * d, pal.navaid)
+        val w = tp.measureText(text) / 2
+        label(text, tp, listOf(o + Offset(0f, 16 * d), o + Offset(0f, -9 * d), o + Offset(w + 9 * d, 4 * d), o + Offset(-w - 9 * d, 4 * d),
+            o + Offset(0f, 30 * d), o + Offset(0f, -23 * d)))
     }
     navaid(a.loc, "LOC ${a.ident ?: ""}", false)
     navaid(a.gp ?: a.dme, if (a.dme != null) "GP/DME" else "GP", false)

@@ -19,10 +19,10 @@ import java.util.concurrent.ConcurrentHashMap
  * Facts parsed from an airport's official AD 2 PDF (saved by [ChartStore]), kept as
  * files/aip/<ICAO>.json. Parsing happens on the phone; only the parsed values are stored.
  */
-class AipRecord(val data: Ad2Data, val source: String, val amendment: String?, val parsedAt: Long)
+class AipRecord(val data: Ad2Data, val source: String, val amendment: String?, val parsedAt: Long, val format: Int = 0)
 
 object AipStore {
-    private const val FORMAT = 1
+    private const val FORMAT = 2
     private val cache = ConcurrentHashMap<String, AipRecord>()
 
     private fun file(ctx: Context, icao: String) = File(File(ctx.filesDir, "aip").apply { mkdirs() }, "${icao.uppercase()}.json")
@@ -45,7 +45,7 @@ object AipStore {
     fun ensure(ctx: Context, icao: String): AipRecord? {
         val pdf = ad2Pdf(ctx, icao) ?: return load(ctx, icao)
         val f = file(ctx, icao)
-        if (f.isFile && f.lastModified() >= pdf.lastModified()) load(ctx, icao)?.let { if (it.data.runways.isNotEmpty()) return it }
+        if (f.isFile && f.lastModified() >= pdf.lastModified()) load(ctx, icao)?.let { if (it.data.runways.isNotEmpty() && it.format >= FORMAT) return it }
         return runCatching { parsePdf(ctx, icao, pdf) }.getOrNull() ?: load(ctx, icao)
     }
 
@@ -57,7 +57,7 @@ object AipStore {
         val amdt = ChartStore.aaiAmendmentOf(ctx, icao)
         val f = file(ctx, icao)
         f.writeText(toJson(data, pdf.name, amdt).toString())
-        return AipRecord(data, pdf.name, amdt, f.lastModified()).also { cache[icao.uppercase()] = it }
+        return AipRecord(data, pdf.name, amdt, f.lastModified(), FORMAT).also { cache[icao.uppercase()] = it }
     }
 
     // ---- JSON ----
@@ -86,7 +86,7 @@ object AipStore {
             d.navaids.forEach { a ->
                 put(JSONObject().put("type", a.type).putOpt2("rwy", a.runway).putOpt2("ident", a.ident).putOpt2("freq", a.freq)
                     .putOpt2("unit", a.freqUnit).putOpt2("ch", a.channel).putOpt2("cat", a.category).putOpt2("pos", pt(a.position))
-                    .putOpt2("elev", a.elevationFt).putOpt2("gs", a.glideAngleDeg))
+                    .putOpt2("elev", a.elevationFt).putOpt2("gs", a.glideAngleDeg).put("remarks", JSONArray(a.remarks)))
             }
         })
         put("warnings", JSONArray(d.warnings))
@@ -105,10 +105,12 @@ object AipStore {
             },
             (0 until fq.length()).map { fq.getJSONObject(it) }.map { Ad2Frequency(it.getString("svc"), it.getString("call"), it.getDouble("mhz")) },
             (0 until ai.length()).map { ai.getJSONObject(it) }.map { a ->
-                Ad2Navaid(a.getString("type"), a.s("rwy"), a.s("ident"), a.d("freq"), a.s("unit"), a.s("ch"), a.s("cat"), a.pt("pos"), a.d("elev"), a.d("gs"))
+                val rm = a.optJSONArray("remarks")
+                Ad2Navaid(a.getString("type"), a.s("rwy"), a.s("ident"), a.d("freq"), a.s("unit"), a.s("ch"), a.s("cat"), a.pt("pos"), a.d("elev"), a.d("gs"),
+                    rm?.let { r -> (0 until r.length()).map { r.getString(it) } } ?: emptyList())
             },
             (0 until wn.length()).map { wn.getString(it) },
         )
-        return AipRecord(data, o.optString("source"), o.s("amendment"), mtime)
+        return AipRecord(data, o.optString("source"), o.s("amendment"), mtime, o.optInt("format", 1))
     }
 }

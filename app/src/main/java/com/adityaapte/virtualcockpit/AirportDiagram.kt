@@ -116,10 +116,16 @@ fun AirportDiagram(
     var pan by remember { mutableStateOf(Offset.Zero) }
     var follow by remember { mutableStateOf(startFollow) }
     var trackUp by remember { mutableStateOf(true) }
+    // Where the view stays when a drag stops following own-ship (so it doesn't jump).
+    var frozen by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var hereNow by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val tState = rememberTransformableState { z, p, _ ->
         zoom = (zoom * z).coerceIn(0.25f, 40f)
-        pan += p
-        follow = false
+        // Pinch keeps FOLLOW; a drag pans and stops following from where the view is now.
+        if (p.getDistance() > 2f) {
+            if (follow) { frozen = hereNow; pan = Offset.Zero; follow = false }
+            pan += p
+        }
     }
     val txt = remember { DiagramText() }
     val pal = if (night) DiagramPalette.NIGHT else DiagramPalette.DAY
@@ -134,24 +140,25 @@ fun AirportDiagram(
     val here = if (la != null && lo != null && nav?.gpsValid == true) proj.toXYFast(la, lo) else null
     val onField = here != null && hypot(here.first, here.second) < 6000.0
     val moving = (nav?.groundSpeedKt ?: 0.0) > 3.0 && nav?.validTrackDeg != null
+    hereNow = here
+    val hasTaxiNames = ground?.features?.any { (it.kind == "taxiway" || it.kind == "taxilane") && !it.ref.isNullOrBlank() } == true
 
     Column(modifier.fillMaxSize().background(pal.bg)) {
         Row(
             Modifier.fillMaxWidth().background(Av.panel).horizontalScroll(rememberScrollState()).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("$icao · DIAGRAM", color = Av.text, fontSize = 14.sp, fontFamily = Av.mono, maxLines = 1)
-            AvButton("−") { zoom = (zoom / 1.6f).coerceAtLeast(0.25f) }
-            AvButton("+") { zoom = (zoom * 1.6f).coerceAtMost(40f) }
-            AvButton("FIT", selected = !follow && zoom == 1f && pan == Offset.Zero) { follow = false; zoom = 1f; pan = Offset.Zero }
-            AvButton("ME", selected = follow, enabled = onField) { follow = true; pan = Offset.Zero; if (zoom < 2.5f) zoom = 2.5f }
+            AvButton("−") { zoom = (zoom / 2f).coerceAtLeast(0.25f) }
+            AvButton("+") { zoom = (zoom * 2f).coerceAtMost(40f) }
+            AvButton("FIT", selected = !follow && zoom == 1f && pan == Offset.Zero && frozen == null) { follow = false; zoom = 1f; pan = Offset.Zero; frozen = null }
+            AvButton("ME", selected = follow, enabled = onField) { follow = true; pan = Offset.Zero; frozen = null; if (zoom < 2.5f) zoom = 2.5f }
             AvButton(if (trackUp) "TRK UP" else "N UP", selected = trackUp) { trackUp = !trackUp }
             AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Canvas(Modifier.weight(1f).fillMaxWidth().clipToBounds().transformable(tState)) {
-            val fitPpm = model.fitPpm(size.width, size.height)
+            val fitPpm = model.fitPpm(size.width, size.height, 58 * density)
             val ppm = fitPpm * zoom
-            val centre = if (follow && here != null) here else model.centre
+            val centre = if (follow && here != null) here else frozen ?: model.centre
             val rot = if (follow && moving && trackUp) -(nav?.validTrackDeg ?: 0.0) else 0.0
             val pivot = Offset(size.width / 2, size.height * (if (follow && moving && trackUp) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
@@ -160,6 +167,8 @@ fun AirportDiagram(
         Text(
             buildString {
                 if (aip != null) append("Runways: AAI eAIP AD 2${amendment?.let { " ($it)" } ?: ""}. ")
+                if (ground == null) append("Taxiways not saved: Plan › CHARTS › TAXI MAP. ")
+                else if (!hasTaxiNames) append("OpenStreetMap has no taxiway names mapped at this airport, so letters are not shown. ")
                 if (ground != null) append("Taxiways, stands, buildings: © OpenStreetMap contributors (ODbL). ")
                 append("Generated on this phone. Not an official chart; not for navigation.")
             },
@@ -201,10 +210,12 @@ private class DiagramModel(
 
     val centre get() = ((bounds[0] + bounds[2]) / 2) to ((bounds[1] + bounds[3]) / 2)
 
-    fun fitPpm(w: Float, h: Float): Float {
+    /** Pixels per metre that fit the runways in the view with [marginPx] free on every side for labels. */
+    fun fitPpm(w: Float, h: Float, marginPx: Float): Float {
         val spanX = max(bounds[2] - bounds[0], 400.0)
         val spanY = max(bounds[3] - bounds[1], 400.0)
-        return min(w / (spanX * 1.15), h / (spanY * 1.15)).toFloat()
+        val aw = max(w - 2 * marginPx, w * 0.4f); val ah = max(h - 2 * marginPx, h * 0.4f)
+        return min(aw / spanX, ah / spanY).toFloat()
     }
 
     companion object {
@@ -251,7 +262,8 @@ private fun DrawScope.drawDiagram(
     }
     val placed = ArrayList<DoubleArray>()
     fun free(r: DoubleArray): Boolean {
-        if (r[2] < 0 || r[3] < 0 || r[0] > size.width || r[1] > size.height) return false
+        // Whole label inside the view (nothing clipped at the edges), and on nothing already placed.
+        if (r[0] < 2 || r[1] < 2 || r[2] > size.width - 2 || r[3] > size.height - 2) return false
         if (placed.any { rectsOverlap(it, r) }) return false
         placed += r; return true
     }
@@ -323,6 +335,17 @@ private fun DrawScope.drawDiagram(
     }
 
     // ---- Labels, highest priority first, never overlapping ----
+    // Runway pavement counts as occupied, so no label is printed on a runway.
+    m.strips.forEach { s ->
+        val o1 = v.pt(s.a); val o2 = v.pt(s.b)
+        val len = hypot((o2.x - o1.x).toDouble(), (o2.y - o1.y).toDouble())
+        val half = max(3.0, s.widthM * ppm / 2)
+        val n = (len / 12.0).toInt().coerceIn(1, 600)
+        for (k in 0..n) {
+            val x = o1.x + (o2.x - o1.x) * k / n; val y = o1.y + (o2.y - o1.y) * k / n
+            placed += doubleArrayOf(x - half, y - half, x + half, y + half)
+        }
+    }
     // Runway ends: designator + magnetic heading outside each end, upright.
     m.strips.forEach { s ->
         listOf(Triple(s.desA, s.a, s.trueBrgA) to s.elevA, Triple(s.desB, s.b, s.trueBrgA + 180) to s.elevB).forEach { (e, elev) ->
@@ -408,10 +431,14 @@ private fun DrawScope.drawDiagram(
         if (free(doubleArrayOf((o.x - w).toDouble(), (o.y - 9 * dens).toDouble(), (o.x + w).toDouble(), o.y.toDouble() + 1))) nc.drawText(ref, o.x, o.y, pp)
     }
     m.aids.forEach { (p, _, label) ->
-        val o = v.pt(p) + Offset(0f, 15 * dens)
         val pp = paintFor(false, 9.5f * dens, pal.navaid)
         val w = pp.measureText(label) / 2
-        if (free(doubleArrayOf((o.x - w).toDouble(), (o.y - 9 * dens).toDouble(), (o.x + w).toDouble(), o.y.toDouble() + 2))) nc.drawText(label, o.x, o.y, pp)
+        val base = v.pt(p)
+        // Below, above, right, left of the symbol: the first spot that is free.
+        listOf(Offset(0f, 16 * dens), Offset(0f, -8 * dens), Offset(w + 10 * dens, 4 * dens), Offset(-w - 10 * dens, 4 * dens)).firstOrNull { d ->
+            val o = base + d
+            free(doubleArrayOf((o.x - w).toDouble(), (o.y - 9 * dens).toDouble(), (o.x + w).toDouble(), o.y.toDouble() + 2))
+        }?.let { d -> val o = base + d; nc.drawText(label, o.x, o.y, pp) }
     }
 
     // Own-ship.
@@ -510,7 +537,6 @@ private fun DrawScope.drawNorthArrow(v: DiagramView, pal: DiagramPalette, t: Dia
     }
     arrow(0.0, pal.text, "N", false)
     if (magVar != null) {
-        arrow(magVar, pal.dim, "MN", true)
         val p = t.plain.apply { textSize = 9f * dens; color = pal.dim.toArgb(); textAlign = Paint.Align.CENTER }
         drawContext.canvas.nativeCanvas.drawText("VAR %.1f°%s".format(abs(magVar), if (magVar >= 0) "E" else "W"), c.x, c.y + len + 16 * dens, p)
     }

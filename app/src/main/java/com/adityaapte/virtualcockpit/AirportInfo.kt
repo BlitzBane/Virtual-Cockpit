@@ -109,6 +109,9 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
                         color = Av.text, fontSize = 12.sp, fontFamily = Av.mono,
                     )
                 }
+                listOfNotNull(loc, gp, dme).flatMap { aid -> aid.remarks.map { "${aid.type}: $it" } }.forEach {
+                    Text("⚠ $it", color = Av.amber, fontSize = 12.sp, modifier = Modifier.padding(start = 72.dp, bottom = 2.dp))
+                }
             }
         }
 
@@ -123,6 +126,7 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
                         color = Av.text, fontSize = 12.sp, fontFamily = Av.mono,
                     )
                 }
+                a.remarks.forEach { Text("⚠ $it", color = Av.amber, fontSize = 12.sp, modifier = Modifier.padding(start = 92.dp, bottom = 2.dp)) }
             }
         }
 

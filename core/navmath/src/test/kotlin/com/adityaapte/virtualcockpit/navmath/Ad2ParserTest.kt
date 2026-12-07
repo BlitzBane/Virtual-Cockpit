@@ -164,6 +164,21 @@ VXYZ AD 2.20 LOCAL AERODROME REGULATIONS
         assertEquals(115.0, vor.elevationFt!!, 0.0)
     }
 
+    @Test fun remarks() {
+        assertEquals(listOf("LOC restricted to 26 DEG on 150 Hz side."), ad.ils("09")!!.first.remarks)
+        assertEquals(emptyList<String>(), ad.ils("09")!!.third!!.remarks)          // "Collocated with GP 09"
+        assertEquals(emptyList<String>(), ad.navaids.first { it.type == "DVOR/DME" }.remarks) // vertical datum
+        assertEquals(
+            listOf("LOC RWY 11 USAGE RESTRICTED TO 200FT HAT (HEIGHT ABOVE THRESHOLD)"),
+            Ad2Parser.cleanRemarks("1. Controlling Authority: AAI 2. : LOC RWY 11 USAGE RESTRICTED TO 200FT HAT (HEIGHT ABOVE THRESHOLD)"),
+        )
+        assertEquals(
+            listOf("Localiser restricted to 26 DEG on 150 Hz side.", "Off-course clearance on 90 Hz side is within limit."),
+            Ad2Parser.cleanRemarks("i. Localiser restricted to 26 DEG on 150 Hz side. ii.Off-course clearance on 90 Hz side is within limit."),
+        )
+        assertEquals(emptyList<String>(), Ad2Parser.cleanRemarks("Glide angle 3 DEG Elevation in EGM-08 3 DEG"))
+    }
+
     @Test fun mistypedCoordinateIsRejectedAndReported() {
         val gp27 = ad.ils("27")!!.second!!
         assertNull(gp27.position)
