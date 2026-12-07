@@ -1,30 +1,57 @@
 package com.adityaapte.virtualcockpit
 
-import com.adityaapte.virtualcockpit.flightdata.*
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.StateFlow
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Divider
-import androidx.compose.ui.platform.LocalContext
-
+import com.adityaapte.virtualcockpit.flightdata.DirectToPlan
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.flightdata.NavSource
+import com.adityaapte.virtualcockpit.flightdata.Waypoint
 
 // Offline map style constant (matches MapScreen)
 private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
-private enum class Tab { PFD, MAP, DATA, OFFLINE, ABOUT }
+private const val UI_PREFS = "ui_prefs"
+private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
+
+private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
+private enum class CoverPane { PFD, MAP, GNSS }
+private enum class MfdPane { MAP, GNSS }
 
 @Composable
 fun AppRoot(
@@ -32,134 +59,265 @@ fun AppRoot(
     hasPermission: Boolean,
     onRequestPermission: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     val nav by flight.nav.collectAsState()
-    val isDemo = nav.isDemo
-    var tab by remember { mutableStateOf(Tab.PFD) }
+
+    var section by rememberSaveable { mutableStateOf(Section.FLY) }
+    var coverPane by rememberSaveable { mutableStateOf(CoverPane.PFD) }
+    var mfdPane by rememberSaveable { mutableStateOf(MfdPane.MAP) }
+    var showQnh by remember { mutableStateOf(false) }
+    var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
 
     var navSource by remember { mutableStateOf(NavSource.HDG) }
     var directTo by remember { mutableStateOf(DirectToPlan()) }
-
-    // Map state for offline settings
-    var mapViewRef by remember { mutableStateOf<org.maplibre.android.maps.MapView?>(null) }
 
     val navUi = remember(nav, navSource, directTo) {
         nav.copy(navSource = navSource, directTo = directTo)
     }
 
+    val activateGps: () -> Unit = activate@{
+        directTo.to ?: return@activate
+        val la = nav.lat ?: return@activate
+        val lo = nav.lon ?: return@activate
+        // Direct-To starts from present position at the moment of activation.
+        directTo = directTo.copy(from = Waypoint("POS", "Present Position", la, lo), isActive = true)
+        navSource = NavSource.GPS
+    }
+    val clearPlan: () -> Unit = {
+        navSource = NavSource.HDG
+        directTo = DirectToPlan()
+    }
+
+    val pfd: @Composable (Modifier) -> Unit = { m ->
+        GlassCockpitPfdScreen(nav = navUi, modifier = m, onCalibrate = { flight.calibrateAttitude() })
+    }
+    val map: @Composable (Modifier) -> Unit = { m ->
+        MapScreen(
+            nav = navUi,
+            modifier = m,
+            isActive = true,
+            directTo = directTo,
+            navSource = navSource,
+            onSetFrom = { wp ->
+                directTo = directTo.copy(from = wp, isActive = false)
+                navSource = NavSource.HDG
+            },
+            onSetTo = { wp ->
+                directTo = directTo.copy(to = wp, isActive = false)
+                navSource = NavSource.HDG
+            },
+            onActivateGps = activateGps,
+            onUseHdg = {
+                navSource = NavSource.HDG
+                directTo = directTo.copy(isActive = false)
+            },
+            onClearPlan = clearPlan,
+            onMapViewReady = { }
+        )
+    }
+    val gnss: @Composable (Modifier) -> Unit = { m -> RawDataScreen(nav = nav, flight = flight, modifier = m) }
 
     Column(
-        modifier = Modifier
+        Modifier
             .fillMaxSize()
+            .background(Av.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .background(Color.Black)
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!hasPermission) {
-                PermissionGate(onRequestPermission = onRequestPermission)
+                PermissionGate(onRequestPermission)
             } else {
-                // Keep all tabs composed so MapView doesn't get destroyed/recreated on tab switch
-                // Keep MAP alive (so it doesn't reload), but don't keep PFD alive
-                // because MapView uses SurfaceView and can bleed through.
-                Box(Modifier.fillMaxSize()) {
-
-                    // MAP is always composed, but we will toggle its underlying View visibility
-                    MapScreen(
+                when (section) {
+                    Section.FLY -> FlyScreen(
                         nav = navUi,
-                        modifier = Modifier.fillMaxSize(),
-                        isActive = (tab == Tab.MAP),
-                        directTo = directTo,
-                        navSource = navSource,
-                        onSetFrom = { wp ->
-                            directTo = directTo.copy(from = wp, isActive = false)
-                            navSource = NavSource.HDG
-                        },
-                        onSetTo = { wp ->
-                            directTo = directTo.copy(to = wp, isActive = false)
-                            navSource = NavSource.HDG
-                        },
-                        onActivateGps = {
-                            val to = directTo.to ?: return@MapScreen
-                            val la = nav.lat ?: return@MapScreen
-                            val lo = nav.lon ?: return@MapScreen
-
-                            // Snapshot start at activation time
-                            val fromNow = Waypoint(
-                                ident = "POS",
-                                name = "Present Position",
-                                lat = la,
-                                lon = lo
-                            )
-
-                            directTo = directTo.copy(from = fromNow, isActive = true)
-                            navSource = NavSource.GPS
-                        }
-                        ,
-                        onUseHdg = {
-                            navSource = NavSource.HDG
-                            directTo = directTo.copy(isActive = false)
-                        },
-                        onClearPlan = {
-                            navSource = NavSource.HDG
-                            directTo = DirectToPlan()
-                        },
-                        onMapViewReady = { mapViewRef = it }
+                        coverPane = coverPane,
+                        onCoverPane = { coverPane = it },
+                        mfdPane = mfdPane,
+                        onMfdPane = { mfdPane = it },
+                        onQnh = { showQnh = true },
+                        flight = flight,
+                        pfd = pfd,
+                        map = map,
+                        gnss = gnss
                     )
-
-
-                    // PFD only exists when selected (prevents HSI inset MapView bleeding into MAP tab)
-                    if (tab == Tab.PFD) {
-                        GlassCockpitPfdScreen(
-                            nav = navUi,
-                            modifier = Modifier.fillMaxSize(),
-                            onCalibrate = { flight.calibrateAttitude() }
-                        )
-                    }
-
-                    // DATA only exists when selected
-                    if (tab == Tab.DATA) {
-                        RawDataScreen(
-                            nav = nav,
-                            flight = flight,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    // OFFLINE only exists when selected
-                    if (tab == Tab.OFFLINE) {
-                        OfflineSettingsScreen(
-                            modifier = Modifier.fillMaxSize(),
-                            mapViewProvider = { mapViewRef },
-                            styleUri = STYLE_URL_DARK_ASSET,
-                            onClose = { tab = Tab.MAP }
-                        )
-                    }
-
-                    // ABOUT only exists when selected
-                    if (tab == Tab.ABOUT) {
-                        AboutScreen(modifier = Modifier.fillMaxSize())
-                    }
-
+                    Section.PLAN -> PlanScreen(
+                        nav = navUi,
+                        onOpenMap = {
+                            coverPane = CoverPane.MAP
+                            mfdPane = MfdPane.MAP
+                            section = Section.FLY
+                        },
+                        onActivate = activateGps,
+                        onClear = clearPlan
+                    )
+                    Section.RELIVE -> ReliveScreen()
+                    Section.SETTINGS -> SettingsScreen(
+                        nav = nav,
+                        flight = flight,
+                        offlineStyleUri = STYLE_URL_DARK_ASSET,
+                        onOpenQnh = { showQnh = true },
+                        onShowNotice = { noticeAccepted = false }
+                    )
                 }
-
             }
 
-            // Demo badge floats over the content so it never squeezes the tab bar
-            if (isDemo) {
-                Text(
-                    "DEMO",
-                    color = Color.Black,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .background(Color(0xFFFFD400), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
+            if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
+
+            if (!noticeAccepted) {
+                SafetyNotice(onAccept = {
+                    prefs.edit().putBoolean(KEY_NOTICE_ACCEPTED, true).apply()
+                    noticeAccepted = true
+                })
             }
         }
 
-        BottomRibbon(selected = tab, onSelect = { tab = it }, isDemo = isDemo)
+        BottomNav(selected = section, onSelect = { section = it })
+    }
+}
 
+@Composable
+private fun FlyScreen(
+    nav: NavData,
+    coverPane: CoverPane,
+    onCoverPane: (CoverPane) -> Unit,
+    mfdPane: MfdPane,
+    onMfdPane: (MfdPane) -> Unit,
+    onQnh: () -> Unit,
+    flight: FlightDataSource,
+    pfd: @Composable (Modifier) -> Unit,
+    map: @Composable (Modifier) -> Unit,
+    gnss: @Composable (Modifier) -> Unit
+) {
+    val fold = rememberFoldingFeature()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = flyLayoutFor(fold, maxWidth)
+
+        val mfd: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
+                PaneTabs(
+                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.GNSS to "GNSS · SENSORS"),
+                    selected = mfdPane,
+                    onSelect = onMfdPane
+                )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (mfdPane) {
+                        MfdPane.MAP -> map(Modifier.fillMaxSize())
+                        MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            AnnunciatorStrip(nav)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (layout) {
+                    FlyLayout.SIDE_BY_SIDE -> Row(Modifier.fillMaxSize()) {
+                        pfd(Modifier.weight(1f).fillMaxHeight())
+                        Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
+                        mfd(Modifier.weight(1f).fillMaxHeight())
+                    }
+                    FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
+                        pfd(Modifier.weight(1f).fillMaxWidth())
+                        Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
+                        mfd(Modifier.weight(1f).fillMaxWidth())
+                    }
+                    FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
+                        PaneTabs(
+                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.GNSS to "GNSS"),
+                            selected = coverPane,
+                            onSelect = onCoverPane
+                        )
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when (coverPane) {
+                                CoverPane.PFD -> pfd(Modifier.fillMaxSize())
+                                CoverPane.MAP -> map(Modifier.fillMaxSize())
+                                CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+            FlySoftkeys(
+                nav = nav,
+                onAltMode = { flight.setAltitudeMode(it) },
+                onQnh = onQnh,
+                onHeadingMode = { flight.setHeadingMode(it) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomNav(selected: Section, onSelect: (Section) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(Av.panel),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Section.entries.forEach { s ->
+            val on = s == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable { onSelect(s) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    s.label,
+                    color = if (on) Av.green else Av.dim,
+                    fontSize = 13.sp,
+                    fontFamily = Av.mono,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+/** Shown on first launch (and from Settings). Must be accepted before the instruments are usable. */
+@Composable
+private fun SafetyNotice(onAccept: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xE6000000))
+            .clickable(enabled = true, onClick = {}) // block touches to the screen underneath
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 520.dp)
+                .background(Av.panel, RoundedCornerShape(12.dp))
+                .border(1.dp, Av.amber, RoundedCornerShape(12.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("NOT FOR NAVIGATION", color = Av.amber, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text(
+                "Virtual Cockpit is a recreational and educational app. It is not certified avionics and is " +
+                    "not a substitute for the aircraft's instruments, charts or the crew.",
+                color = Av.text, fontSize = 14.sp, lineHeight = 20.sp
+            )
+            Text(
+                "• Speed is GPS ground speed, not airspeed.\n" +
+                    "• Altitude is barometric (set QNH) or GPS; the display shows which.\n" +
+                    "• Attitude comes from the phone's sensors and depends on how it is held.\n" +
+                    "• GPS, sensors and map data can be wrong, late or missing.",
+                color = Av.dim, fontSize = 13.sp, lineHeight = 19.sp
+            )
+            Text(
+                "Follow the airline's rules on device use. Never use this app for navigation or any safety decision.",
+                color = Av.text, fontSize = 13.sp, lineHeight = 19.sp
+            )
+            AvButton("I UNDERSTAND", selected = true, color = Av.amber, modifier = Modifier.fillMaxWidth(), onClick = onAccept)
+        }
     }
 }
 
@@ -167,154 +325,15 @@ fun AppRoot(
 private fun PermissionGate(onRequestPermission: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Location permission is required.", color = Color.White)
+        Text("Location permission is required.", color = Av.text)
         Text(
-            "Grant it once, then you can use this offline in flight mode.",
-            color = Color(0xFFB0B0B0),
+            "Grant it once, then the app works offline in flight mode.",
+            color = Av.dim,
             fontSize = 12.sp
         )
-        Box(
-            modifier = Modifier
-                .background(Color(0xFF1E88E5), RoundedCornerShape(10.dp))
-                .clickable { onRequestPermission() }
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            Text("Grant Location Permission", color = Color.White)
-        }
+        AvButton("GRANT LOCATION PERMISSION", onClick = onRequestPermission)
     }
-}
-
-@Composable
-private fun BottomRibbon(selected: Tab, onSelect: (Tab) -> Unit, isDemo: Boolean) {
-    val bg = Color(0xFF0B0B0B)
-    val active = Color(0xFF00E676)
-    val inactive = Color(0xFFB0B0B0)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .background(bg)
-            .padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RibbonItem("PFD", selected == Tab.PFD, active, inactive) { onSelect(Tab.PFD) }
-        RibbonItem("MAP", selected == Tab.MAP, active, inactive) { onSelect(Tab.MAP) }
-        RibbonItem("DATA", selected == Tab.DATA, active, inactive) { onSelect(Tab.DATA) }
-        RibbonItem("OFFLINE", selected == Tab.OFFLINE, active, inactive) { onSelect(Tab.OFFLINE) }
-        RibbonItem("ABOUT", selected == Tab.ABOUT, active, inactive) { onSelect(Tab.ABOUT) }
-
-
-    }
-}
-
-@Composable
-private fun RibbonItem(label: String, isSelected: Boolean, active: Color, inactive: Color, onClick: () -> Unit) {
-    val c = if (isSelected) active else inactive
-    Box(
-        modifier = Modifier
-            .padding(vertical = 6.dp)
-            .clickable { onClick() }
-            .padding(horizontal = 18.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = c, fontSize = 13.sp)
-    }
-}
-
-private fun Modifier.noTouch(): Modifier =
-    this.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                awaitPointerEvent() // consumes touches when hidden
-            }
-        }
-    }
-@Composable
-private fun AboutScreen(modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    val ctx = LocalContext.current
-
-    val versionText = remember {
-        try {
-            val p = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            "Version ${p.versionName} (${p.longVersionCode})"
-        } catch (_: Exception) {
-            "Version —"
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .background(Color.Black)
-            .padding(16.dp)
-            .verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Virtual Cockpit", color = Color.White, fontSize = 20.sp)
-        Text(versionText, color = Color(0xFFB0B0B0), fontSize = 12.sp)
-
-        Divider(color = Color(0xFF222222))
-
-        SectionTitle("Safety & Disclaimer")
-        Body(
-            """
-            • This app is for recreational/educational use only.
-            • NOT certified for aviation use and NOT a substitute for aircraft instruments.
-            • Do NOT use for real-world navigation, flight planning, or safety-of-life decisions.
-            • GPS, sensors, and map data can be inaccurate, delayed, or unavailable.
-            • Use at your own risk. No warranties are provided.
-            """.trimIndent()
-        )
-
-        SectionTitle("Accuracy Notes")
-        Body(
-            """
-            • Position, track, and speed depend on device GPS quality and permissions.
-            • Attitude/turn-rate are derived from device sensors and mounting orientation.
-            • ETA is computed from distance-to-go divided by current ground speed; low speeds may show "—".
-            """.trimIndent()
-        )
-
-        SectionTitle("Privacy")
-        Body(
-            """
-            • This app can operate fully offline (flight mode) after permissions are granted.
-            • Location/sensor data is used only to render instruments and is not intended to be transmitted by the app.
-            """.trimIndent()
-        )
-
-        SectionTitle("Tech Info")
-        Body(
-            """
-            • Map engine: MapLibre (offline-capable).
-            • Sensors: GPS + IMU (accelerometer/gyro/magnetometer) + barometer (if available).
-            • Airport data: local CSV overlay (offline).
-            """.trimIndent()
-        )
-
-        SectionTitle("About the Developer")
-        Body(
-            """
-            Built by Aditya Apte (Chennai, India).
-            This is a personal passion project inspired by glass-cockpit avionics and flight simulation.
-            """.trimIndent()
-        )
-
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun SectionTitle(t: String) {
-    Text(t, color = Color(0xFF00E676), fontSize = 14.sp)
-}
-
-@Composable
-private fun Body(t: String) {
-    Text(t, color = Color(0xFFDDDDDD), fontSize = 12.sp, lineHeight = 16.sp)
 }

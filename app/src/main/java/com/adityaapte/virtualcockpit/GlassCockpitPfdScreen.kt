@@ -187,14 +187,7 @@ fun GlassCockpitPfdScreen(
                     accent = green
                 )
 
-                Text(
-                    "GS ${gsKt?.roundToInt() ?: "---"}KT",
-                    color = green,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp),
-                    textAlign = TextAlign.Center
-                )
+                // Ground speed is read from the GS tape; no overlay here (it collided with the bank scale).
 
             }
 
@@ -561,7 +554,9 @@ private fun AttitudeHorizonG1000(
         val h = size.height
         val cx = w / 2f
         val cy = h / 2f
-        val radius = min(w, h) * 0.46f
+        // The bank scale, labels and pointer reach ~1.45 x radius above centre: size the ball so they
+        // always fit inside this box (on a short, wide pane they used to run into the status bar).
+        val radius = min(w * 0.46f, h * 0.5f / 1.45f)
 
         val clipOval = Path().apply {
             addOval(

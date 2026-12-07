@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -106,5 +106,6 @@ dependencies {
 
     implementation(libs.play.services.location)
     implementation(libs.maplibre.android)
+    implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
 }

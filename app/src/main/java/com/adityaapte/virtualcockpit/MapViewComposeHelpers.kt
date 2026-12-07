@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 
 @Composable
@@ -14,7 +15,11 @@ fun rememberMapViewWithLifecycle(): MapView {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val mapView = remember { MapView(context) }
+    // Texture mode: the map draws like a normal view, so it can be clipped (HSI inset circle),
+    // covered by sheets and placed side by side without SurfaceView bleed-through.
+    val mapView = remember {
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
+    }
 
     DisposableEffect(lifecycleOwner, mapView) {
         // Catch-up: if MapView is created after Activity is already RESUMED,
@@ -40,9 +45,11 @@ fun rememberMapViewWithLifecycle(): MapView {
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            // Do NOT call onDestroy() here (keeps MapView reusable if composable toggles)
+            // The MapView is remembered by this composable, so it can never be reused after
+            // disposal: release it fully instead of leaking a GL context each time a screen closes.
             runCatching { mapView.onPause() }
             runCatching { mapView.onStop() }
+            runCatching { mapView.onDestroy() }
         }
     }
 

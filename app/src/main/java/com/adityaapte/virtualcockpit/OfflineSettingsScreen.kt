@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun OfflineSettingsScreen(
     modifier: Modifier = Modifier,
-    mapViewProvider: () -> org.maplibre.android.maps.MapView?,
     styleUri: String,
     onClose: () -> Unit
 ) {
@@ -231,7 +230,6 @@ fun OfflineSettingsScreen(
                         if (canDownload) Color(0xFF00E676) else Color(0xFF2A3A45)
                     )
                     .clickable(enabled = canDownload) {
-                        val mapView = mapViewProvider() ?: return@clickable
 
                         isDownloading = true
                         downloadError = null
@@ -245,7 +243,7 @@ fun OfflineSettingsScreen(
 
                             // Start new download
                             downloadManager.startWorldDownload(
-                                mapView = mapView,
+                                pixelRatio = context.resources.displayMetrics.density,
                                 styleUri = styleUri,
                                 maxZoom = selectedZoom,
                                 onProgress = { progress ->
@@ -295,7 +293,6 @@ fun OfflineSettingsScreen(
                         .fillMaxWidth()
                         .background(Color(0xFF3D1A1A))
                         .clickable {
-                            val mapView = mapViewProvider() ?: return@clickable
                             downloadManager.deleteExistingRegion { _ ->
                                 downloadManager.resetDownload()
                                 isComplete = false

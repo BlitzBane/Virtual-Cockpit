@@ -1,0 +1,57 @@
+package com.adityaapte.virtualcockpit
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+
+/** How the Fly screen arranges its panes. */
+enum class FlyLayout {
+    /** Cover screen or a phone: one instrument at a time. */
+    SINGLE,
+    /** Unfolded (or book posture): PFD on the left, MFD on the right. */
+    SIDE_BY_SIDE,
+    /** Tabletop: half-folded with a horizontal hinge. PFD on the upright half, MFD on the flat half. */
+    TABLETOP
+}
+
+/** The hinge state, read from Jetpack WindowManager. Null when the device has no fold. */
+@Composable
+fun rememberFoldingFeature(): FoldingFeature? {
+    val activity = LocalContext.current.findActivity() ?: return null
+    var feature by remember { mutableStateOf<FoldingFeature?>(null) }
+    LaunchedEffect(activity) {
+        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
+            feature = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+        }
+    }
+    return feature
+}
+
+fun flyLayoutFor(fold: FoldingFeature?, width: Dp): FlyLayout {
+    if (fold != null && fold.state == FoldingFeature.State.HALF_OPENED &&
+        fold.orientation == FoldingFeature.Orientation.HORIZONTAL
+    ) return FlyLayout.TABLETOP
+    // 600 dp is Android's medium-width breakpoint: the Fold's inner screen is well above it,
+    // the cover screen well below.
+    return if (width >= 600.dp) FlyLayout.SIDE_BY_SIDE else FlyLayout.SINGLE
+}
+
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
