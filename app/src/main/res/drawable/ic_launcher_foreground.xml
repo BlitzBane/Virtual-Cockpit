@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Attitude indicator: sky, ground, horizon line and yellow aircraft symbol -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0B3FA6"
+        android:pathData="M30,54 A24,24 0 1,1 78,54 A24,24 0 1,1 30,54 Z" />
+    <path android:fillColor="#6A3E1E"
+        android:pathData="M30,56 L78,52 A24,24 0 0,1 30,56 Z" />
+    <path android:strokeColor="#EFEFEF" android:strokeWidth="1.5"
+        android:pathData="M30,56 L78,52" />
+    <path android:strokeColor="#EFEFEF" android:strokeWidth="2"
+        android:pathData="M30,54 A24,24 0 1,1 78,54 A24,24 0 1,1 30,54 Z" />
+    <path android:strokeColor="#FFD400" android:strokeWidth="3"
+        android:pathData="M40,56 L50,56 M58,56 L68,56 M54,56 L54,61" />
+    <path android:strokeColor="#00E676" android:strokeWidth="2"
+        android:pathData="M54,26 L51,22 M54,26 L57,22" />
+</vector>
