@@ -52,6 +52,7 @@ jobs:
             echo "::group::$ID bbox=$BBOX maxzoom=$MZ"
             pmtiles extract "$SRC" "out/$ID.pmtiles" --bbox="$BBOX" --maxzoom="$MZ" --download-threads=8
             ls -la "out/$ID.pmtiles"
+            pmtiles show "out/$ID.pmtiles" | head -40
             echo "::endgroup::"
           done
 

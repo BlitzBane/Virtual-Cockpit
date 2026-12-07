@@ -86,7 +86,7 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             )
                         }
                         is BasemapPacks.State.Failed -> Text(st.reason, color = Av.amber, fontSize = 12.sp)
-                        else -> Text("About ${p.approxMb} MB (estimate)", color = Av.dim, fontSize = 12.sp)
+                        else -> Text("About ${p.approxMb} MB", color = Av.dim, fontSize = 12.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (st) {
