@@ -142,6 +142,20 @@ fun AppRoot(
                 }
 
             }
+
+            // Demo badge floats over the content so it never squeezes the tab bar
+            if (isDemo) {
+                Text(
+                    "DEMO",
+                    color = Color.Black,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .background(Color(0xFFFFD400), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
         }
 
         BottomRibbon(selected = tab, onSelect = { tab = it }, isDemo = isDemo)
@@ -195,9 +209,6 @@ private fun BottomRibbon(selected: Tab, onSelect: (Tab) -> Unit, isDemo: Boolean
         RibbonItem("ABOUT", selected == Tab.ABOUT, active, inactive) { onSelect(Tab.ABOUT) }
 
 
-        if (isDemo) {
-            Text("DEMO", color = Color(0xFFFFD400), fontSize = 12.sp)
-        }
     }
 }
 

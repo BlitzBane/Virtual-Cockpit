@@ -1321,24 +1321,27 @@ private fun HsiG1000(
                             }
                         )
 
-                        if (isMajor) {
-                            val label = when (d) {
-                                0 -> "N"
-                                90 -> "E"
-                                180 -> "S"
-                                270 -> "W"
-                                else -> (d / 10).toString()
-                            }
-                            val lx = cx + (r * 0.72f * cos(ang)).toFloat()
-                            val ly = cy + (r * 0.72f * sin(ang)).toFloat()
-                            drawContext.canvas.nativeCanvas.drawText(
-                                label,
-                                lx,
-                                ly + (textPaint.textSize * 0.35f),
-                                textPaint
-                            )
-                        }
                     }
+                }
+
+                // Rose labels: placed around the rotated card but drawn upright, so they read at any heading
+                for (d in 0 until 360 step 30) {
+                    val label = when (d) {
+                        0 -> "N"
+                        90 -> "E"
+                        180 -> "S"
+                        270 -> "W"
+                        else -> (d / 10).toString()
+                    }
+                    val ang = Math.toRadians((d - headingDeg - 90.0))
+                    val lx = cx + (r * 0.72f * cos(ang)).toFloat()
+                    val ly = cy + (r * 0.72f * sin(ang)).toFloat()
+                    drawContext.canvas.nativeCanvas.drawText(
+                        label,
+                        lx,
+                        ly + (textPaint.textSize * 0.35f),
+                        textPaint
+                    )
                 }
 
                 // heading bug (bigger)
@@ -1356,16 +1359,23 @@ private fun HsiG1000(
 
                 // course arrow relative to heading
                 val relCourse = ((courseDeg - headingDeg + 540f) % 360f) - 180f
+                // Course pointer, deviation dots and CDI bar all rotate together with the selected course
                 withTransform({ rotate(relCourse, pivot = Offset(cx, cy)) })  {
-                    drawLine(accent, Offset(cx, cy), Offset(cx, cy - r * 0.78f), 5f)
+                    val dotStep = r * 0.12f   // spacing of the deviation dots
+                    // arrow head (top) and tail (bottom)
+                    drawLine(accent, Offset(cx, cy - r * 0.50f), Offset(cx, cy - r * 0.78f), 5f)
                     drawLine(accent, Offset(cx, cy - r * 0.78f), Offset(cx - 12f, cy - r * 0.66f), 5f)
                     drawLine(accent, Offset(cx, cy - r * 0.78f), Offset(cx + 12f, cy - r * 0.66f), 5f)
+                    drawLine(accent, Offset(cx, cy + r * 0.50f), Offset(cx, cy + r * 0.78f), 5f)
+                    // deviation dots
+                    for (k in listOf(-2, -1, 1, 2)) {
+                        drawCircle(tick, radius = 5f, center = Offset(cx + k * dotStep, cy), style = Stroke(2f))
+                    }
+                    // CDI bar: +-5 units = +-2 dots
+                    val dots = cdiDots.coerceIn(-5f, 5f)
+                    val x = cx + dots / 2.5f * dotStep
+                    drawLine(accent, Offset(x, cy - r * 0.45f), Offset(x, cy + r * 0.45f), 5f)
                 }
-
-                // CDI needle
-                val dots = cdiDots.coerceIn(-5f, 5f)
-                val x = cx + dots * (r * 0.06f)
-                drawLine(tick, Offset(x, cy - r * 0.45f), Offset(x, cy + r * 0.45f), 5f)
 
                 // aircraft marker
                 drawLine(tick, Offset(cx - 34f, cy), Offset(cx + 34f, cy), 6f)

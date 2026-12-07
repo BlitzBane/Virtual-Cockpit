@@ -30,6 +30,14 @@ android {
     }
 
     signingConfigs {
+        // Debug-only key committed to the repo so every CI debug build has the same
+        // signature and installs over the previous one. Not used for Play releases.
+        getByName("debug") {
+            storeFile = rootProject.file("keystore/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         val storeFilePath = signingValue("storeFile", "VC_KEYSTORE_FILE")
         if (storeFilePath != null) {
             create("release") {

@@ -171,10 +171,12 @@ private fun ValueRow(label: String, value: String) {
 @Composable
 private fun Chip(label: String, onClick: () -> Unit) {
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
             .background(Color(0xAA000000))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
             .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         androidx.compose.material3.Text(label, color = Color(0xFF00E676))
     }
@@ -186,10 +188,12 @@ private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val fg = if (selected) Color.Black else Color(0xFF00E676)
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
             .background(bg)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
             .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         androidx.compose.material3.Text(label, color = fg)
     }
