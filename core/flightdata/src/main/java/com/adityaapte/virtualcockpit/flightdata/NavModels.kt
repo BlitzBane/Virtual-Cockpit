@@ -66,6 +66,10 @@ data class NavData(
     val baroAltitudeM: Double? = null,      // altitude for the current QNH
     val qnhHpa: Double = 1013.25,
     val qnhSyncedToGps: Boolean = false,
+    /** Where the QNH came from: "GPS" (auto, from averaged stationary fixes), "MANUAL", or "STORED" (last session). */
+    val qnhSource: String = "STORED",
+    /** elapsedRealtime of the last QNH change, ms; null when not set this session. */
+    val qnhSetAtMs: Long? = null,
 
     // ---- Altitude / vertical speed actually displayed (derived) ----
     val altitudeMode: AltitudeMode = AltitudeMode.AUTO,

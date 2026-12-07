@@ -86,8 +86,15 @@ class GpsAttitudeEstimator(
     private val maxDisagreeDps: Double = 3.0,
     private val staleS: Double = 3.0,
     private val biasGain: Double = 0.2,
-    private val maxBiasDps: Double = 2.0
+    private val maxBiasDps: Double = 2.0,
+    /** Below this ground speed GPS track and climb angle are noise: no GPS attitude (30 kt in, 25 kt out). */
+    private val minSpeedMps: Double = 30.0 / MPS_TO_KT,
+    private val dropSpeedMps: Double = 25.0 / MPS_TO_KT,
 ) {
+    /** True while fast enough for GPS-derived attitude to mean anything. */
+    var fastEnough: Boolean = false
+        private set
+
     private val trackRate = TrackRateEstimator()
 
     private var lastFixS: Double? = null
@@ -111,7 +118,7 @@ class GpsAttitudeEstimator(
 
     fun reset() {
         trackRate.reset()
-        lastFixS = null; gpsRateDps = null; speedMps = 0.0
+        lastFixS = null; gpsRateDps = null; speedMps = 0.0; fastEnough = false
         lastGyroS = null; gyroLpDps = null; biasDps = 0.0
         pitchLp = null; lastPitchS = null
         turnRateDps = null; gyroInUse = false
@@ -121,6 +128,10 @@ class GpsAttitudeEstimator(
     fun onFix(tS: Double, gsMps: Double, trackDeg: Double?, vsMps: Double?) {
         lastFixS = tS
         speedMps = gsMps
+        val wasFast = fastEnough
+        fastEnough = if (fastEnough) gsMps >= dropSpeedMps else gsMps >= minSpeedMps
+        if (!fastEnough) { pitchLp = null; lastPitchS = null }
+        if (fastEnough && !wasFast) trackRate.reset()
         gpsRateDps = if (trackDeg != null) trackRate.update(trackDeg, tS) else {
             trackRate.reset(); 0.0
         }
@@ -133,7 +144,7 @@ class GpsAttitudeEstimator(
         }
         if (gyro == null || !gyroAgrees()) turnRateDps = gps
 
-        if (vsMps != null && gsMps > 1.0) {
+        if (vsMps != null && fastEnough) {
             val target = flightPathAngleDeg(vsMps, gsMps) + bodyAngleDeg
             val prev = pitchLp
             val prevT = lastPitchS
@@ -172,7 +183,7 @@ class GpsAttitudeEstimator(
 
     fun isValid(nowS: Double): Boolean {
         val f = lastFixS ?: return false
-        return nowS - f <= staleS && turnRateDps != null
+        return fastEnough && nowS - f <= staleS && turnRateDps != null
     }
 
     /** Bank, degrees, + = right wing down. Null when invalid. */

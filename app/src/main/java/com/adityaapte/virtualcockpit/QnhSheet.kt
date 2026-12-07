@@ -79,8 +79,14 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                 color = Av.cyan, fontSize = 30.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold
             )
             Text(
-                "${"%.2f".format(nav.qnhHpa * HPA_TO_INHG)} inHg" +
-                    if (nav.qnhSyncedToGps) "  ·  set from GPS" else "",
+                "${"%.2f".format(nav.qnhHpa * HPA_TO_INHG)} inHg  ·  " + when (nav.qnhSource) {
+                    "GPS" -> "auto from GPS"
+                    "MANUAL" -> "set by hand"
+                    else -> "from last session"
+                } + (nav.qnhSetAtMs?.let { t ->
+                    val min = ((android.os.SystemClock.elapsedRealtime() - t) / 60000).toInt()
+                    if (min < 1) ", just now" else ", $min min ago"
+                } ?: ""),
                 color = Av.dim, fontSize = 13.sp, fontFamily = Av.mono
             )
 

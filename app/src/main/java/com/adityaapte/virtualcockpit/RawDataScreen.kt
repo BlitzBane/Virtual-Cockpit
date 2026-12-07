@@ -59,7 +59,7 @@ fun RawDataScreen(
         SectionTitle("ALTITUDE")
         ValueRow("Displayed", nav.indicatedAltitudeFt?.let { "${it.roundToInt()} ft (${nav.altitudeSource})" } ?: "— (no source)")
         ValueRow("QNH", "${"%.0f".format(nav.qnhHpa)} hPa")
-        ValueRow("QNH set from GPS", if (nav.qnhSyncedToGps) "YES" else "NO")
+        ValueRow("QNH source", nav.qnhSource + (nav.qnhSetAtMs?.let { " · ${(android.os.SystemClock.elapsedRealtime() - it) / 60000} min ago" } ?: ""))
         ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")

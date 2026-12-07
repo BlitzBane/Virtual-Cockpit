@@ -342,7 +342,8 @@ class FlightDataSource(context: Context) {
         prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
         baroFilter.reset()
         recorder.log("EVT,${FlightRecorder.nowMs()},qnh,$q")
-        publish { it.copy(qnhHpa = q, qnhSyncedToGps = false) }
+        qnhSamples.clear()
+        publish { it.copy(qnhHpa = q, qnhSyncedToGps = false, qnhSource = "MANUAL", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
     }
 
     /**
@@ -355,10 +356,15 @@ class FlightDataSource(context: Context) {
         val msl = n.mslAltitudeM ?: return false
         if (!n.gpsValid) return false
         val q = qnhFor(p, msl).coerceIn(900.0, 1100.0)
+        applyGpsQnh(q)
+        return true
+    }
+
+    private fun applyGpsQnh(q: Double) {
         prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
         baroFilter.reset()
-        publish { it.copy(qnhHpa = q, qnhSyncedToGps = true) }
-        return true
+        recorder.log("EVT,${FlightRecorder.nowMs()},qnh_gps,${"%.2f".format(java.util.Locale.US, q)}")
+        publish { it.copy(qnhHpa = q, qnhSyncedToGps = true, qnhSource = "GPS", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
     }
 
     fun calibrateAttitude() {
@@ -573,16 +579,28 @@ class FlightDataSource(context: Context) {
         recorder.log(sb.toString())
     }
 
-    /** Once per install of a QNH, on the ground with a good fix: align the barometer with GPS altitude. */
+    /**
+     * Keeps the barometer aligned with GPS altitude while standing still on the ground: QNH is the
+     * median of [AUTO_QNH_SAMPLES] stationary fixes with good vertical accuracy, re-applied whenever it
+     * drifts by more than [AUTO_QNH_RESYNC_HPA] (about 15 ft). A QNH the pilot set by hand is never
+     * overridden. A single noisy fix can no longer set it.
+     */
     private fun maybeAutoSyncQnh(loc: Location, msl: Double?, vAcc: Double?) {
         val n = _nav.value
-        if (n.qnhSyncedToGps || autoSyncDone) return
-        if (msl == null || n.pressureHpa == null) return
-        if (vAcc == null || vAcc > AUTO_QNH_MAX_VACC_M) return
-        if (loc.hasSpeed() && loc.speed > AUTO_QNH_MAX_SPEED_MPS) return
-        autoSyncDone = syncQnhToGps()
+        if (n.qnhSource == "MANUAL") return
+        val p = n.pressureHpa
+        val still = loc.hasSpeed() && loc.speed <= AUTO_QNH_MAX_SPEED_MPS
+        if (msl == null || p == null || vAcc == null || vAcc > AUTO_QNH_MAX_VACC_M || !still) {
+            if (!still) qnhSamples.clear()
+            return
+        }
+        qnhSamples.addLast(qnhFor(p, msl))
+        while (qnhSamples.size > AUTO_QNH_SAMPLES) qnhSamples.removeFirst()
+        if (qnhSamples.size < AUTO_QNH_SAMPLES) return
+        val q = qnhSamples.sorted()[qnhSamples.size / 2].coerceIn(900.0, 1100.0)
+        if (n.qnhSource != "GPS" || kotlin.math.abs(q - n.qnhHpa) >= AUTO_QNH_RESYNC_HPA) applyGpsQnh(q)
     }
-    private var autoSyncDone = false
+    private val qnhSamples = ArrayDeque<Double>()
 
     @SuppressLint("MissingPermission")
     private fun startGnssLocation() {
@@ -1076,7 +1094,9 @@ class FlightDataSource(context: Context) {
         private const val GPS_STALE_MS = 3000L
         private const val MAX_GPS_VACC_M = 50.0
         private const val MIN_TRACK_SPEED_MPS = 1.0
-        private const val AUTO_QNH_MAX_VACC_M = 10.0
-        private const val AUTO_QNH_MAX_SPEED_MPS = 3.0
+        private const val AUTO_QNH_MAX_VACC_M = 6.0
+        private const val AUTO_QNH_MAX_SPEED_MPS = 0.8
+        private const val AUTO_QNH_SAMPLES = 15
+        private const val AUTO_QNH_RESYNC_HPA = 0.5
     }
 }

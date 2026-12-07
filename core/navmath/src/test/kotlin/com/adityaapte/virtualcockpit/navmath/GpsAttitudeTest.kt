@@ -127,4 +127,20 @@ class GpsAttitudeTest {
         assertTrue(reachedAt <= 14.5, "80 % bank reached at $reachedAt s")
         assertEquals(coordinatedBankDeg(gs, 2.0), e.bankDeg(t - 0.02)!!, 1.0)
     }
+
+    @Test fun noGpsAttitudeWhenSlow() {
+        val e = GpsAttitudeEstimator()
+        // Walking: 1.4 m/s with a wandering track and noisy climb.
+        for (i in 0..20) e.onFix(i.toDouble(), 1.4, wrap360(90.0 + 40.0 * kotlin.math.sin(i.toDouble())), if (i % 2 == 0) 1.0 else -1.0)
+        assertEquals(null, e.pitchDeg(20.0)); assertEquals(null, e.bankDeg(20.0))
+        // Taxi at 20 kt: still blank. Take-off roll past 30 kt: available. Slowing to 27 kt: kept (hysteresis).
+        for (i in 21..25) e.onFix(i.toDouble(), 20.0 / MPS_TO_KT, 90.0, 0.0)
+        assertEquals(null, e.pitchDeg(25.0))
+        for (i in 26..30) e.onFix(i.toDouble(), 60.0 / MPS_TO_KT, 90.0, 0.0)
+        assertTrue(e.pitchDeg(30.0) != null)
+        e.onFix(31.0, 27.0 / MPS_TO_KT, 90.0, 0.0)
+        assertTrue(e.pitchDeg(31.0) != null)
+        e.onFix(32.0, 20.0 / MPS_TO_KT, 90.0, 0.0)
+        assertEquals(null, e.pitchDeg(32.0))
+    }
 }
