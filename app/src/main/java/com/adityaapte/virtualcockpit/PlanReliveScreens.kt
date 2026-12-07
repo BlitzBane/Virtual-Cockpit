@@ -14,7 +14,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,28 +52,35 @@ fun PlanScreen(
     onOpenMap: () -> Unit,
     onActivate: () -> Unit,
     onClear: () -> Unit,
+    onSetFrom: (Waypoint) -> Unit,
+    onSetTo: (Waypoint) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dt = nav.directTo
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { AirportRepository.get(ctx) }
+
     ScreenColumn(modifier) {
         Title("PLAN")
         Card {
-            Label("DIRECT-TO")
-            WpRow("FROM", dt.from)
-            WpRow("TO", dt.to)
+            Label("TRIP")
+            IcaoField("FROM", dt.from, onFound = onSetFrom, lookup = { code -> repo.findWaypoint(code) }, scope = scope)
+            IcaoField("TO", dt.to, onFound = onSetTo, lookup = { code -> repo.findWaypoint(code) }, scope = scope)
             val f = dt.from
             val t = dt.to
             if (f != null && t != null) {
                 val dist = distanceNm(f.lat, f.lon, t.lat, t.lon)
                 val crs = trueToMagnetic(initialBearingDeg(f.lat, f.lon, t.lat, t.lon), nav.declinationDeg ?: 0.0)
                 Text(
-                    "${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M",
+                    "${dist.roundToInt()} NM great circle  ·  initial course ${crs.roundToInt().toString().padStart(3, '0')}°M",
                     color = Av.magenta, fontSize = 14.sp, fontFamily = Av.mono
                 )
             }
             val active = dt.isActive && nav.navSource == NavSource.GPS
             Text(
-                if (active) "GPS NAV active" else "Not active",
+                if (active) "GPS NAV active: PFD shows DTK, XTK and distance to ${dt.to?.ident}"
+                else "Not active. ACTIVATE once you have a GPS fix (at the gate or after takeoff).",
                 color = if (active) Av.green else Av.dim, fontSize = 12.sp, fontFamily = Av.mono
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,15 +89,117 @@ fun PlanScreen(
                 AvButton("CLEAR", color = Av.red, enabled = dt.from != null || dt.to != null, onClick = onClear)
             }
         }
+        RouteMapCard(dt.from, dt.to)
         Card {
-            Label("FLIGHT PACK  ·  COMING IN A LATER UPDATE")
+            Label("FLIGHT PACK  ·  CHARTS IN A LATER UPDATE")
             Text(
-                "Set From and To while you still have internet, and the app will download what the flight needs: " +
-                    "route, airport diagrams, approach plates and en-route maps. In the air it then works from " +
-                    "GPS and the phone's sensors only.",
+                "Approach plates, airport diagrams and terrain will join the route map here in later updates. " +
+                    "In the air the app works from GPS and the phone's sensors only.",
                 color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp
             )
         }
+    }
+}
+
+@Composable
+private fun IcaoField(
+    label: String,
+    current: Waypoint?,
+    onFound: (Waypoint) -> Unit,
+    lookup: suspend (String) -> Waypoint?,
+    scope: kotlinx.coroutines.CoroutineScope
+) {
+    var text by remember(current?.ident) { mutableStateOf(current?.ident ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val submit: () -> Unit = {
+        val code = text.trim().uppercase()
+        if (code.length >= 3) scope.launch {
+            val wp = lookup(code)
+            if (wp != null) { error = null; text = wp.ident; onFound(wp) } else error = "$code not found"
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, color = Av.dim, fontSize = 13.sp, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 48.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(4); error = null },
+            singleLine = true,
+            placeholder = { Text("ICAO", color = Av.dim) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 18.sp, fontFamily = Av.mono),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.width(110.dp)
+        )
+        AvButton("SET", onClick = submit)
+        Text(
+            error ?: current?.name ?: "",
+            color = if (error != null) Av.red else Av.text, fontSize = 12.sp, maxLines = 2,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** Downloads the map corridor along From -> To so the moving map works in airplane mode. */
+@Composable
+private fun RouteMapCard(from: Waypoint?, to: Waypoint?) {
+    val ctx = LocalContext.current
+    val mgr = remember { OfflineDownloadManager(ctx) }
+    var zoom by remember { mutableStateOf(10) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf<OfflineDownloadManager.RouteProgress?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var doneLabel by remember { mutableStateOf(mgr.routeDownloadLabel()) }
+
+    Card {
+        Label("ROUTE MAP  ·  FOR AIRPLANE MODE")
+        if (from == null || to == null) {
+            Text("Set From and To above, then download the map along the route while you have Wi-Fi.",
+                color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp)
+            doneLabel?.let { Text("Saved on this phone: $it", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
+            return@Card
+        }
+        val label = "${from.ident}-${to.ident} z$zoom"
+        val boxes = remember(from, to) { mgr.routeBoxes(from.lat, from.lon, to.lat, to.lon) }
+        val tiles = remember(boxes, zoom) { mgr.estimateTiles(boxes, 0, zoom) }
+        Text("Detail level (zoom). Higher shows towns and roads but takes longer.", color = Av.dim, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (z in listOf(9, 10, 11)) AvButton("Z$z", selected = zoom == z, enabled = !running, onClick = { zoom = z })
+        }
+        Text(
+            "About ${"%,d".format(tiles)} tiles, roughly ${(tiles * 25 / 1024).coerceAtLeast(1)} MB or less " +
+                "(${boxes.size} segments, ±45 NM either side of the line).",
+            color = Av.text, fontSize = 12.sp, fontFamily = Av.mono
+        )
+        doneLabel?.let { Text("Saved on this phone: $it", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
+        progress?.let { p ->
+            if (!p.isComplete) {
+                LinearProgressIndicator(
+                    progress = { p.overallPercent / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Av.cyan, trackColor = Av.line
+                )
+                Text("Part ${p.segment + 1} of ${p.segments} · ${p.overallPercent}%", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+            }
+        }
+        status?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
+        AvButton(
+            if (running) "DOWNLOADING…" else if (doneLabel == label) "DOWNLOAD AGAIN" else "DOWNLOAD ROUTE MAP",
+            color = Av.cyan, enabled = !running,
+            onClick = {
+                running = true
+                status = null
+                mgr.startRouteDownload(
+                    label = label,
+                    pixelRatio = ctx.resources.displayMetrics.density,
+                    fromLat = from.lat, fromLon = from.lon, toLat = to.lat, toLon = to.lon,
+                    maxZoom = zoom,
+                    onProgress = { progress = it },
+                    onComplete = { running = false; doneLabel = label; status = null },
+                    onError = { msg -> status = msg; if (!msg.startsWith("Network hiccup")) running = false }
+                )
+            }
+        )
+        Text("Test it: turn on airplane mode and open the map along the route.", color = Av.dim, fontSize = 12.sp)
     }
 }
 

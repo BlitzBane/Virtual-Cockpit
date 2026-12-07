@@ -28,6 +28,8 @@ class OfflineDownloadManager(private val context: Context) {
         private const val KEY_DOWNLOAD_COMPLETE = "download_complete"
         private const val KEY_DOWNLOAD_ZOOM = "download_zoom"
         private const val REGION_NAME = "VC_WORLD_TILES"
+        private const val ROUTE_REGION = "VC_ROUTE"
+        private const val KEY_ROUTE_DONE = "route_done"
 
         // Zoom level configurations with estimated tile counts and sizes
         val ZOOM_CONFIGS = listOf(
@@ -292,6 +294,138 @@ class OfflineDownloadManager(private val context: Context) {
     }
 
 
+
+    // ------------------------------------------------------------------
+    // Route corridor: the map along From -> To, so the moving map works in airplane mode.
+    // ------------------------------------------------------------------
+
+    data class RouteProgress(
+        val segment: Int,
+        val segments: Int,
+        val percentOfSegment: Int,
+        val completedTiles: Long,
+        val isComplete: Boolean
+    ) {
+        val overallPercent: Int
+            get() = if (segments == 0) 0 else
+                (((segment.toDouble() + percentOfSegment / 100.0) / segments) * 100).toInt().coerceIn(0, 100)
+    }
+
+    fun routeDownloadLabel(): String? = prefs.getString(KEY_ROUTE_DONE, null)
+
+    /** Corridor boxes along the great circle, each segment <= [segNm] long, widened by [marginDeg]. */
+    fun routeBoxes(
+        fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
+        segNm: Double = 120.0, marginDeg: Double = 0.75
+    ): List<LatLngBounds> {
+        val total = com.adityaapte.virtualcockpit.navmath.distanceNm(fromLat, fromLon, toLat, toLon)
+        val n = kotlin.math.max(1, kotlin.math.ceil(total / segNm).toInt())
+        val out = ArrayList<LatLngBounds>(n)
+        var prev = fromLat to fromLon
+        for (i in 1..n) {
+            val next = com.adityaapte.virtualcockpit.navmath.intermediatePoint(fromLat, fromLon, toLat, toLon, i.toDouble() / n)
+            val s = kotlin.math.min(prev.first, next.first) - marginDeg
+            val nn = kotlin.math.max(prev.first, next.first) + marginDeg
+            val w = kotlin.math.min(prev.second, next.second) - marginDeg
+            val e = kotlin.math.max(prev.second, next.second) + marginDeg
+            out += LatLngBounds.from(nn.coerceAtMost(85.0), e.coerceAtMost(180.0), s.coerceAtLeast(-85.0), w.coerceAtLeast(-180.0))
+            prev = next
+        }
+        return out
+    }
+
+    /** Rough tile count for boxes over a zoom range (overlaps counted twice, so an upper bound). */
+    fun estimateTiles(boxes: List<LatLngBounds>, minZoom: Int, maxZoom: Int): Long {
+        fun tx(lon: Double, z: Int) = ((lon + 180.0) / 360.0 * (1 shl z)).toLong()
+        fun ty(lat: Double, z: Int): Long {
+            val r = Math.toRadians(lat)
+            return ((1.0 - kotlin.math.ln(kotlin.math.tan(r) + 1.0 / kotlin.math.cos(r)) / Math.PI) / 2.0 * (1 shl z)).toLong()
+        }
+        var total = 0L
+        for (b in boxes) for (z in minZoom..maxZoom) {
+            total += (tx(b.longitudeEast, z) - tx(b.longitudeWest, z) + 1) *
+                (ty(b.latitudeSouth, z) - ty(b.latitudeNorth, z) + 1)
+        }
+        return total
+    }
+
+    /**
+     * Downloads the corridor one segment at a time (zoom 0..maxZoom), plus a wide low-zoom box
+     * around the whole route for context. Tiles shared between segments are stored once.
+     */
+    fun startRouteDownload(
+        label: String,
+        pixelRatio: Float,
+        fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
+        maxZoom: Int,
+        onProgress: (RouteProgress) -> Unit,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val wide = routeBoxes(fromLat, fromLon, toLat, toLon, segNm = 100000.0, marginDeg = 3.0)
+        val jobs: List<Pair<LatLngBounds, Int>> =
+            wide.map { it to kotlin.math.min(7, maxZoom) } +
+                routeBoxes(fromLat, fromLon, toLat, toLon).map { it to maxZoom }
+        val style = FALLBACK_DOWNLOAD_STYLE
+        val mgr = OfflineManager.getInstance(context)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        prefs.edit().remove(KEY_ROUTE_DONE).apply()
+
+        fun runJob(i: Int) {
+            if (i >= jobs.size) {
+                prefs.edit().putString(KEY_ROUTE_DONE, label).apply()
+                onProgress(RouteProgress(jobs.size, jobs.size, 0, 0, true))
+                onComplete()
+                return
+            }
+            val (bounds, z) = jobs[i]
+            val def = OfflineTilePyramidRegionDefinition(style, bounds, 0.0, z.toDouble(), pixelRatio)
+            val meta = "${ROUTE_REGION}_${label}_$i".toByteArray(Charsets.UTF_8)
+            mgr.createOfflineRegion(def, meta, object : OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(region: OfflineRegion) {
+                    var done = false
+                    var retries = 0
+                    region.setObserver(object : OfflineRegion.OfflineRegionObserver {
+                        override fun onStatusChanged(status: OfflineRegionStatus) {
+                            val req = status.requiredResourceCount
+                            val pct = if (req > 0) ((status.completedResourceCount * 100) / req).toInt().coerceIn(0, 100) else 0
+                            onProgress(RouteProgress(i, jobs.size, pct, status.completedTileCount, false))
+                            if (status.isComplete && !done) {
+                                done = true
+                                region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                handler.post { runJob(i + 1) }
+                            }
+                        }
+
+                        override fun onError(error: OfflineRegionError) {
+                            if (done) return
+                            region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            if (retries < 20) {
+                                retries++
+                                onError("Network hiccup, retrying (${retries}/20): ${error.message}")
+                                handler.postDelayed({ if (!done) region.setDownloadState(OfflineRegion.STATE_ACTIVE) }, 2000)
+                            } else {
+                                done = true
+                                onError("Route map download failed: ${error.message}")
+                            }
+                        }
+
+                        override fun mapboxTileCountLimitExceeded(limit: Long) {
+                            done = true
+                            region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            onError("Tile limit exceeded ($limit). Try a lower detail level.")
+                        }
+                    })
+                    region.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                }
+
+                override fun onError(error: String) {
+                    onError("Could not start the route map download: $error")
+                }
+            })
+        }
+        runJob(0)
+    }
 }
 
 

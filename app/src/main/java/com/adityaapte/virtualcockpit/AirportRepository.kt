@@ -69,6 +69,14 @@ class AirportRepository private constructor(
         AirportDetails(airport, runways, freqs, navaids)
     }
 
+    /** Airport by ICAO (or IATA) code, as a route waypoint. Seeds the database first if needed. */
+    suspend fun findWaypoint(code: String): com.adityaapte.virtualcockpit.flightdata.Waypoint? = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val c = code.trim().uppercase()
+        val a = dao.airportByIcao(c) ?: (if (c.length == 3) dao.airportByIata(c) else null) ?: return@withContext null
+        com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: c, a.name, a.lat, a.lon)
+    }
+
     // ------------------ Seeding ------------------
 
     private suspend fun seedAirportsIfNeeded() {

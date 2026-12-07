@@ -49,6 +49,38 @@ private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 private const val UI_PREFS = "ui_prefs"
 private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
+private const val KEY_ROUTE_FROM = "route_from"
+private const val KEY_ROUTE_TO = "route_to"
+private const val KEY_ROUTE_ACTIVE = "route_active"
+
+private fun encodeWp(w: Waypoint?): String? =
+    w?.let { listOf(it.ident, it.name.replace('|', ' '), it.lat.toString(), it.lon.toString()).joinToString("|") }
+
+private fun decodeWp(s: String?): Waypoint? {
+    val p = s?.split('|') ?: return null
+    if (p.size != 4) return null
+    val lat = p[2].toDoubleOrNull() ?: return null
+    val lon = p[3].toDoubleOrNull() ?: return null
+    return Waypoint(p[0], p[1], lat, lon)
+}
+
+private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
+    val from = decodeWp(prefs.getString(KEY_ROUTE_FROM, null))
+    val to = decodeWp(prefs.getString(KEY_ROUTE_TO, null))
+    val active = prefs.getBoolean(KEY_ROUTE_ACTIVE, false) && from != null && to != null
+    return DirectToPlan(from = from, to = to, isActive = active)
+}
+
+private fun loadNavSource(prefs: android.content.SharedPreferences): NavSource =
+    if (loadRoute(prefs).isActive) NavSource.GPS else NavSource.HDG
+
+private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan, src: NavSource) {
+    prefs.edit()
+        .putString(KEY_ROUTE_FROM, encodeWp(dt.from))
+        .putString(KEY_ROUTE_TO, encodeWp(dt.to))
+        .putBoolean(KEY_ROUTE_ACTIVE, dt.isActive && src == NavSource.GPS)
+        .apply()
+}
 
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
 private enum class CoverPane { PFD, MAP, GNSS }
@@ -72,8 +104,10 @@ fun AppRoot(
     var locked by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
 
-    var navSource by remember { mutableStateOf(NavSource.HDG) }
-    var directTo by remember { mutableStateOf(DirectToPlan()) }
+    // The route survives an app restart mid-flight (the process can be killed in the background).
+    var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
+    var directTo by remember { mutableStateOf(loadRoute(prefs)) }
+    LaunchedEffect(directTo, navSource) { saveRoute(prefs, directTo, navSource) }
 
     val navUi = remember(nav, navSource, directTo) {
         nav.copy(navSource = navSource, directTo = directTo)
@@ -83,8 +117,15 @@ fun AppRoot(
         directTo.to ?: return@activate
         val la = nav.lat ?: return@activate
         val lo = nav.lon ?: return@activate
-        // Direct-To starts from present position at the moment of activation.
-        directTo = directTo.copy(from = Waypoint("POS", "Present Position", la, lo), isActive = true)
+        // Near the planned departure, fly the planned leg (From -> To great circle).
+        // Anywhere else, Direct-To starts from present position.
+        val planned = directTo.from
+        val keepFrom = planned != null && planned.ident != "POS" &&
+            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, planned.lat, planned.lon) < 20.0
+        directTo = directTo.copy(
+            from = if (keepFrom) planned else Waypoint("POS", "Present Position", la, lo),
+            isActive = true
+        )
         navSource = NavSource.GPS
     }
     val clearPlan: () -> Unit = {
@@ -93,7 +134,7 @@ fun AppRoot(
     }
 
     val pfd: @Composable (Modifier) -> Unit = { m ->
-        GlassCockpitPfdScreen(nav = navUi, modifier = m, onCalibrate = { flight.calibrateAttitude() })
+        PfdCanvas(nav = navUi, modifier = m, onQnhTap = { showQnh = true })
     }
     val map: @Composable (Modifier) -> Unit = { m ->
         MapScreen(
@@ -153,7 +194,15 @@ fun AppRoot(
                             section = Section.FLY
                         },
                         onActivate = activateGps,
-                        onClear = clearPlan
+                        onClear = clearPlan,
+                        onSetFrom = { wp ->
+                            directTo = directTo.copy(from = wp, isActive = false)
+                            navSource = NavSource.HDG
+                        },
+                        onSetTo = { wp ->
+                            directTo = directTo.copy(to = wp, isActive = false)
+                            navSource = NavSource.HDG
+                        }
                     )
                     Section.RELIVE -> ReliveScreen()
                     Section.SETTINGS -> SettingsScreen(

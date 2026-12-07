@@ -32,6 +32,9 @@ interface AirportDao {
     @Query("SELECT * FROM airports WHERE icao = :icao LIMIT 1")
     suspend fun airportByIcao(icao: String): AirportEntity?
 
+    @Query("SELECT * FROM airports WHERE iata = :iata LIMIT 1")
+    suspend fun airportByIata(iata: String): AirportEntity?
+
     // Runways
     @Query("SELECT COUNT(*) FROM runways")
     suspend fun countRunways(): Int
