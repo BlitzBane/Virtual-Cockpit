@@ -77,6 +77,22 @@ class AirportRepository private constructor(
         com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: c, a.name, a.lat, a.lon)
     }
 
+    /**
+     * Nearest airport to a point, preferring airports with scheduled-size types, within [radiusDeg].
+     * Returns the airport and its distance in NM, or null.
+     */
+    suspend fun nearestAirports(
+        lat: Double, lon: Double, count: Int = 5, radiusDeg: Double = 1.5,
+        types: Set<String> = setOf("large_airport", "medium_airport", "small_airport")
+    ): List<Pair<AirportEntity, Double>> = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        dao.inBounds(lat - radiusDeg, lat + radiusDeg, lon - radiusDeg * 1.2, lon + radiusDeg * 1.2, 4000)
+            .filter { it.type in types && !it.icao.isNullOrBlank() }
+            .map { it to com.adityaapte.virtualcockpit.navmath.distanceNm(lat, lon, it.lat, it.lon) }
+            .sortedBy { it.second }
+            .take(count)
+    }
+
     // ------------------ Seeding ------------------
 
     private suspend fun seedAirportsIfNeeded() {

@@ -203,22 +203,6 @@ private fun RouteMapCard(from: Waypoint?, to: Waypoint?) {
     }
 }
 
-/** Relive: replay of recorded flights. Placeholder until recording lands. */
-@Composable
-fun ReliveScreen(modifier: Modifier = Modifier) {
-    ScreenColumn(modifier) {
-        Title("RELIVE")
-        Card {
-            Label("COMING IN A LATER UPDATE")
-            Text(
-                "Every flight will be recorded on the phone (track, altitude, speed, attitude) so you can replay " +
-                    "it on the map and instruments, and export it as GPX or KML.",
-                color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp
-            )
-        }
-    }
-}
-
 @Composable
 private fun ScreenColumn(modifier: Modifier, content: @Composable () -> Unit) {
     Column(

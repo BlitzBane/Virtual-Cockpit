@@ -83,9 +83,9 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
 }
 
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
-private enum class CoverPane { PFD, MAP, GNSS }
-private enum class MfdPane { MAP, GNSS }
-private enum class TablePane { CONTROLS, MAP, GNSS }
+private enum class CoverPane { PFD, MAP, AROUND, GNSS }
+private enum class MfdPane { MAP, AROUND, GNSS }
+private enum class TablePane { CONTROLS, MAP, AROUND, GNSS }
 
 @Composable
 fun AppRoot(
@@ -204,7 +204,7 @@ fun AppRoot(
                             navSource = NavSource.HDG
                         }
                     )
-                    Section.RELIVE -> ReliveScreen()
+                    Section.RELIVE -> ReliveScreen(flight = flight)
                     Section.SETTINGS -> SettingsScreen(
                         nav = nav,
                         flight = flight,
@@ -254,13 +254,14 @@ private fun FlyScreen(
         val mfd: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 PaneTabs(
-                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.GNSS to "GNSS · SENSORS"),
+                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.AROUND to "AROUND", MfdPane.GNSS to "GNSS · SENSORS"),
                     selected = mfdPane,
                     onSelect = onMfdPane
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (mfdPane) {
                         MfdPane.MAP -> map(Modifier.fillMaxSize())
+                        MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                         MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
                     }
                 }
@@ -282,7 +283,7 @@ private fun FlyScreen(
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.GNSS to "GNSS"),
+                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.AROUND to "AROUND", TablePane.GNSS to "GNSS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -290,6 +291,7 @@ private fun FlyScreen(
                                 when (tablePane) {
                                     TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
+                                    TablePane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                                     TablePane.GNSS -> gnss(Modifier.fillMaxSize())
                                 }
                             }
@@ -297,7 +299,7 @@ private fun FlyScreen(
                     }
                     FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
                         PaneTabs(
-                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.GNSS to "GNSS"),
+                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.AROUND to "AROUND", CoverPane.GNSS to "GNSS"),
                             selected = coverPane,
                             onSelect = onCoverPane
                         )
@@ -305,6 +307,7 @@ private fun FlyScreen(
                             when (coverPane) {
                                 CoverPane.PFD -> pfd(Modifier.fillMaxSize())
                                 CoverPane.MAP -> map(Modifier.fillMaxSize())
+                                CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                                 CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
                             }
                         }

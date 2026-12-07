@@ -152,6 +152,7 @@ fun SettingsScreen(
             Section("LICENCES")
             Body(
                 "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
+                    "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                     "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                     "Map tiles: © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
                     "Android Jetpack libraries: Apache License 2.0."
