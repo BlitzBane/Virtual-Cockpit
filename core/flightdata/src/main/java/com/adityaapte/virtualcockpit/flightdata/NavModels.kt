@@ -11,6 +11,10 @@ enum class MountMode { AUTO, FLAT, UPRIGHT }
 
 enum class NavSource { HDG, GPS }
 
+/** Where the attitude (pitch/bank) comes from. */
+enum class AttitudeMode { AUTO, GPS, SENSORS }
+enum class AttitudeSource { GPS, SENSORS, NONE }
+
 data class Waypoint(
     val ident: String,   // ICAO/IATA
     val name: String,
@@ -72,8 +76,18 @@ data class NavData(
     val vsiFpm: Double? = null,
 
     // ---- Attitude ----
+    /** Displayed attitude (derived from the selected source). */
     val pitchDeg: Double? = null,
     val rollDeg: Double? = null,
+    /** Phone-sensor attitude (game rotation vector, mount-corrected). */
+    val sensorPitchDeg: Double? = null,
+    val sensorRollDeg: Double? = null,
+    /** Attitude reconstructed from the GPS flight path (airliner / hand-held). */
+    val gpsPitchDeg: Double? = null,
+    val gpsBankDeg: Double? = null,
+    val gpsTurnRateDps: Double? = null,
+    val attitudeMode: AttitudeMode = AttitudeMode.AUTO,
+    val attitudeSource: AttitudeSource = AttitudeSource.NONE,
 
     // ---- Heading ----
     val magHeadingDeg: Double? = null,      // compass, MAGNETIC
@@ -92,7 +106,17 @@ data class NavData(
     val directTo: DirectToPlan = DirectToPlan(),
 
     // ---- Turn rate ----
+    /** Displayed turn rate (derived). */
     val turnRateDps: Double? = null,        // deg/sec about world vertical, + = right
+    /** Gyro turn rate about the world vertical, smoothed. */
+    val gyroTurnRateDps: Double? = null,
+
+    // ---- GNSS rate ----
+    /** Achieved GNSS fix rate over the last few seconds, Hz. */
+    val gpsRateHz: Double? = null,
+
+    // ---- Recorder ----
+    val recording: Boolean = false,
 
     // ---- Raw IMU vectors (nerd mode) ----
     val gyroX: Double? = null,

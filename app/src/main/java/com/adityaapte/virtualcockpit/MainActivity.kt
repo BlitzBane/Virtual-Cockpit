@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
 
         MapLibre.getInstance(applicationContext, "unused", WellKnownTileServer.MapLibre)
 
-        flight = FlightDataSource(this)
+        flight = (application as VirtualCockpitApp).flight
         hasPermission = flight.hasLocationPermission()
 
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -51,10 +51,12 @@ class MainActivity : ComponentActivity() {
                         hasPermission = hasPermission,
                         onRequestPermission = {
                             requestPermissions.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
+                                buildList {
+                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    // The recording notification needs this on Android 13+.
+                                    if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                                }.toTypedArray()
                             )
                         }
                     )
@@ -87,7 +89,7 @@ class MainActivity : ComponentActivity() {
             ?.registerDisplayListener(displayListener, null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hasPermission = flight.hasLocationPermission()
-        flight.start()
+        flight.setUiVisible(true)
     }
 
     override fun onPause() {
@@ -95,11 +97,12 @@ class MainActivity : ComponentActivity() {
         getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.unregisterDisplayListener(displayListener)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        flight.stop()
+        // Sensors keep running while a flight is being recorded (foreground service).
+        flight.setUiVisible(false)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        flight.close()
+        // The FlightDataSource belongs to the process (VirtualCockpitApp), not to this activity.
     }
 }

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
+import com.adityaapte.virtualcockpit.flightdata.AttitudeSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.flightdata.NavSource
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
@@ -74,6 +76,12 @@ fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
                 HeadingSource.NONE -> AnnTile("HDG ---", Av.red)
             }
 
+            when (nav.attitudeSource) {
+                AttitudeSource.GPS -> AnnTile("ATT GPS", Av.cyan)
+                AttitudeSource.SENSORS -> AnnTile("ATT SENS", Av.green)
+                AttitudeSource.NONE -> AnnTile("ATT ---", Av.red)
+            }
+            if (nav.recording) AnnTile("● REC", Av.red, filled = true)
             if (nav.isDemo) AnnTile("DEMO", Av.amber, filled = true)
             AnnTile("NOT FOR NAV", Av.amber)
         }
@@ -115,6 +123,9 @@ fun FlySoftkeys(
     onAltMode: (AltitudeMode) -> Unit,
     onQnh: () -> Unit,
     onHeadingMode: (HeadingMode) -> Unit,
+    onAttitudeMode: (AttitudeMode) -> Unit,
+    onRecord: () -> Unit,
+    onLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -146,6 +157,21 @@ fun FlySoftkeys(
             HeadingMode.TRACK -> "HDG TRK"
         }
         AvButton(hdgLabel) { onHeadingMode(nextHdg) }
+
+        val nextAtt = when (nav.attitudeMode) {
+            AttitudeMode.AUTO -> AttitudeMode.GPS
+            AttitudeMode.GPS -> AttitudeMode.SENSORS
+            AttitudeMode.SENSORS -> AttitudeMode.AUTO
+        }
+        val attLabel = when (nav.attitudeMode) {
+            AttitudeMode.AUTO -> "ATT AUTO"
+            AttitudeMode.GPS -> "ATT GPS"
+            AttitudeMode.SENSORS -> "ATT SENS"
+        }
+        AvButton(attLabel) { onAttitudeMode(nextAtt) }
+
+        AvButton(if (nav.recording) "● REC" else "REC", selected = nav.recording, color = Av.red, onClick = onRecord)
+        AvButton("LOCK", color = Av.amber, onClick = onLock)
     }
 }
 

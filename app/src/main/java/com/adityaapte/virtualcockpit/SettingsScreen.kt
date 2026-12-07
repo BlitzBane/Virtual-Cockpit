@@ -26,12 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.MountMode
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.navmath.HeadingMode
 
-private enum class SettingsPage { MAIN, OFFLINE }
+private enum class SettingsPage { MAIN, OFFLINE, RECORDINGS }
 
 @Composable
 fun SettingsScreen(
@@ -43,6 +44,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    if (page == SettingsPage.RECORDINGS) {
+        RecordingsScreen(nav = nav, flight = flight, onClose = { page = SettingsPage.MAIN }, modifier = modifier)
+        return
+    }
     if (page == SettingsPage.OFFLINE) {
         OfflineSettingsScreen(
             modifier = modifier.fillMaxSize(),
@@ -73,6 +78,16 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("SETTINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+
+            Section("FLIGHT RECORDER")
+            LinkRow(if (nav.recording) "● Recording now · recordings, check and share" else "Recordings, check and share") { page = SettingsPage.RECORDINGS }
+
+            Section("ATTITUDE SOURCE")
+            ChoiceRow(
+                listOf(AttitudeMode.AUTO to "AUTO", AttitudeMode.GPS to "GPS", AttitudeMode.SENSORS to "SENSORS"),
+                nav.attitudeMode
+            ) { flight.setAttitudeMode(it) }
+            Hint("GPS works out bank and pitch from the flight path (turn rate and climb angle), so it does not matter how you hold the phone: use it as an airline passenger. SENSORS uses the phone's tilt and needs a fixed mount. AUTO uses GPS above 40 kt.")
 
             Section("ALTITUDE SOURCE")
             ChoiceRow(

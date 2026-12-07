@@ -83,6 +83,7 @@ fun RawDataScreen(
         } else {
             ValueRow("Satellites (used / tracking)", "0 / $tracked")
         }
+        ValueRow("GNSS fix rate", nav.gpsRateHz?.let { "%.1f Hz".format(it) } ?: "—")
         ValueRow("Fix age", nav.fixTimeMs?.let {
             val s = (android.os.SystemClock.elapsedRealtime() - it) / 1000
             if (s < 60) "$s s" else "${s / 60} min"
@@ -114,6 +115,10 @@ fun RawDataScreen(
         ValueRow("Track", nav.validTrackDeg?.let { "${fmt(it)}° T" } ?: "—")
 
         SectionTitle("ATTITUDE")
+        ValueRow("Source (mode)", "${nav.attitudeSource} (${nav.attitudeMode})")
+        ValueRow("GPS bank / pitch", "${nav.gpsBankDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.gpsPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Sensor roll / pitch", "${nav.sensorRollDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.sensorPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Turn rate GPS / gyro", "${nav.gpsTurnRateDps?.let { "%.2f".format(it) } ?: "—"} / ${nav.gyroTurnRateDps?.let { "%.2f".format(it) } ?: "—"} °/s")
         ValueRow("Pitch", nav.pitchDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Roll", nav.rollDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Turn Rate", nav.turnRateDps?.let { "${fmt(it)} °/s" } ?: "—")

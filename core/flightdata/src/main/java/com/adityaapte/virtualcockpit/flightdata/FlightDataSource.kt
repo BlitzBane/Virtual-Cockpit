@@ -23,6 +23,7 @@ import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.navmath.AltitudeSelector
 import com.adityaapte.virtualcockpit.navmath.AltitudeSource
 import com.adityaapte.virtualcockpit.navmath.AngleSmoother
+import com.adityaapte.virtualcockpit.navmath.GpsAttitudeEstimator
 import com.adityaapte.virtualcockpit.navmath.HeadingMode
 import com.adityaapte.virtualcockpit.navmath.HeadingSelector
 import com.adityaapte.virtualcockpit.navmath.HeadingSource
@@ -78,7 +79,8 @@ class FlightDataSource(context: Context) {
             qnhHpa = prefs.getFloat(KEY_QNH, STD_PRESSURE_HPA.toFloat()).toDouble(),
             altitudeMode = enumPref(KEY_ALT_MODE, AltitudeMode.AUTO),
             headingMode = enumPref(KEY_HDG_MODE, HeadingMode.AUTO),
-            mountMode = enumPref(KEY_MOUNT_MODE, MountMode.AUTO)
+            mountMode = enumPref(KEY_MOUNT_MODE, MountMode.AUTO),
+            attitudeMode = enumPref(KEY_ATT_MODE, AttitudeMode.AUTO)
         )
     )
     val nav: StateFlow<NavData> = _nav
@@ -114,6 +116,23 @@ class FlightDataSource(context: Context) {
     private val gpsFilter = VerticalFilter(timeConstantS = 2.5)
     private val headingSmoother = AngleSmoother(timeConstantS = 0.4)
     private val altitudeSelector = AltitudeSelector()
+
+    // ---- Airliner (GPS-derived) attitude ----
+    private val gpsAtt = GpsAttitudeEstimator(bodyAngleDeg = prefs.getFloat(KEY_BODY_ANGLE, 2.5f).toDouble())
+    private val gnssFixTimes = ArrayDeque<Long>()
+
+    // ---- Recorder ----
+    val recorder = FlightRecorder(app, appVersion(app))
+    /** Called (main thread) when recording starts or stops, so the app can run its foreground service. */
+    var onRecordingChanged: ((Boolean) -> Unit)? = null
+    @Volatile private var uiVisible = false
+    private var autoStarted = false
+    private var lastFastMs = 0L
+    private var lastNavLogMs = 0L
+    private var lastSatLogMs = 0L
+    var autoRecord: Boolean = prefs.getBoolean(KEY_AUTO_REC, true)
+        set(v) { field = v; prefs.edit().putBoolean(KEY_AUTO_REC, v).apply() }
+    val isRecording: Boolean get() = recorder.isRecording
     private val headingSelector = HeadingSelector()
 
     // =====================================================================
@@ -184,6 +203,43 @@ class FlightDataSource(context: Context) {
         }
     }
 
+    fun setAttitudeMode(mode: AttitudeMode) {
+        prefs.edit().putString(KEY_ATT_MODE, mode.name).apply()
+        recorder.log("EVT,${FlightRecorder.nowMs()},attitude_mode,${mode.name}")
+        publish { it.copy(attitudeMode = mode) }
+    }
+
+    /** The activity is visible (sensors must run) or not (they may stop unless recording). */
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+        if (visible) start() else if (!recorder.isRecording) stop()
+    }
+
+    fun startRecording(reason: String = "user") {
+        if (recorder.isRecording) return
+        autoStarted = reason == "auto"
+        lastFastMs = SystemClock.elapsedRealtime()
+        if (!running && !_nav.value.isDemo) start()
+        recorder.start(reason, mapOf("bodyAngleDeg" to gpsAtt.bodyAngleDeg.toString()))
+        logSettings()
+        publish { it.copy(recording = true) }
+        onRecordingChanged?.invoke(true)
+    }
+
+    fun stopRecording(reason: String = "user") {
+        if (!recorder.isRecording) return
+        recorder.stop(reason)
+        autoStarted = false
+        publish { it.copy(recording = false) }
+        onRecordingChanged?.invoke(false)
+        if (!uiVisible) stop()
+    }
+
+    private fun logSettings() {
+        val n = _nav.value
+        recorder.log("EVT,${FlightRecorder.nowMs()},settings,qnh=${n.qnhHpa};alt=${n.altitudeMode};hdg=${n.headingMode};att=${n.attitudeMode};mount=${n.mountMode};rot=$displayRotation;tabletop=$tabletop")
+    }
+
     // ---- Foldable tabletop posture -------------------------------------------------------
     // In tabletop the motion sensors sit in the upright (screen) half, which leans back from
     // vertical by (hinge - 90) degrees. The flat half rests on the tray/table and is the level
@@ -213,7 +269,10 @@ class FlightDataSource(context: Context) {
         if (hingeListener != null) return
         val s = hingeSensor() ?: return
         hingeListener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) { hingeDeg = event.values[0].toDouble() }
+            override fun onSensorChanged(event: SensorEvent) {
+                hingeDeg = event.values[0].toDouble()
+                if (recorder.isRecording) recorder.log("HNG,${event.timestamp / 1_000_000},${event.values[0]}")
+            }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
         sensorManager.registerListener(hingeListener, s, SensorManager.SENSOR_DELAY_UI)
@@ -260,6 +319,7 @@ class FlightDataSource(context: Context) {
         val q = hpa.coerceIn(900.0, 1100.0)
         prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
         baroFilter.reset()
+        recorder.log("EVT,${FlightRecorder.nowMs()},qnh,$q")
         publish { it.copy(qnhHpa = q, qnhSyncedToGps = false) }
     }
 
@@ -305,6 +365,31 @@ class FlightDataSource(context: Context) {
 
     private inline fun publish(crossinline change: (NavData) -> NavData) {
         _nav.update { derive(change(it)) }
+        if (recorder.isRecording) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastNavLogMs >= NAV_LOG_MS) {
+                lastNavLogMs = now
+                logNav(_nav.value, now)
+            }
+        }
+    }
+
+    private fun logNav(n: NavData, now: Long) {
+        fun f(v: Double?, d: Int = 2) = v?.let { "%.${d}f".format(java.util.Locale.US, it) } ?: ""
+        recorder.log(
+            "NAV,$now,${n.attitudeSource},${f(n.pitchDeg)},${f(n.rollDeg)},${f(n.sensorPitchDeg)},${f(n.sensorRollDeg)}," +
+                "${f(n.gpsPitchDeg)},${f(n.gpsBankDeg)},${f(n.turnRateDps, 3)},${f(n.gyroTurnRateDps, 3)},${f(n.gpsTurnRateDps, 3)}," +
+                "${f(n.displayHeadingMagDeg, 1)},${n.headingSource},${f(n.indicatedAltitudeFt, 0)},${n.altitudeSource},${f(n.vsiFpm, 0)}," +
+                "${f(n.groundSpeedKt, 1)},${f(n.validTrackDeg, 1)},${f(n.gpsRateHz, 1)},$displayRotation,${n.mountStyle},$tabletop"
+        )
+    }
+
+    private fun gpsRateHz(): Double? {
+        val now = SystemClock.elapsedRealtime()
+        while (gnssFixTimes.isNotEmpty() && now - gnssFixTimes.first() > 5000L) gnssFixTimes.removeFirst()
+        if (gnssFixTimes.size < 2) return null
+        val span = (gnssFixTimes.last() - gnssFixTimes.first()) / 1000.0
+        return if (span > 0) (gnssFixTimes.size - 1) / span else null
     }
 
     private fun derive(n: NavData): NavData {
@@ -333,7 +418,36 @@ class FlightDataSource(context: Context) {
             HeadingSource.NONE -> null
         }
 
+        // Attitude: GPS flight path (airliner / hand-held) or phone sensors.
+        val nowS = SystemClock.elapsedRealtimeNanos() / 1e9
+        val gpsBank = gpsAtt.bankDeg(nowS)
+        val gpsPitch = gpsAtt.pitchDeg(nowS)
+        val gpsAttOk = gpsValid && gpsBank != null
+        val attSource = when (n.attitudeMode) {
+            AttitudeMode.GPS -> if (gpsAttOk) AttitudeSource.GPS else AttitudeSource.NONE
+            AttitudeMode.SENSORS -> if (n.sensorRollDeg != null) AttitudeSource.SENSORS else AttitudeSource.NONE
+            AttitudeMode.AUTO -> when {
+                gpsAttOk && (gsKt ?: 0.0) >= AUTO_GPS_ATT_KT -> AttitudeSource.GPS
+                n.sensorRollDeg != null -> AttitudeSource.SENSORS
+                else -> AttitudeSource.NONE
+            }
+        }
+        val (pitch, roll, turn) = when (attSource) {
+            AttitudeSource.GPS -> Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
+            AttitudeSource.SENSORS -> Triple(n.sensorPitchDeg, n.sensorRollDeg, n.gyroTurnRateDps)
+            AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
+        }
+
         return n.copy(
+            pitchDeg = pitch,
+            rollDeg = roll,
+            turnRateDps = turn,
+            gpsPitchDeg = gpsPitch,
+            gpsBankDeg = gpsBank,
+            gpsTurnRateDps = gpsAtt.turnRateDps,
+            attitudeSource = attSource,
+            gpsRateHz = gpsRateHz(),
+            recording = recorder.isRecording,
             gpsValid = gpsValid,
             altitudeSource = altSource,
             indicatedAltitudeFt = indicatedFt,
@@ -350,6 +464,9 @@ class FlightDataSource(context: Context) {
             while (isActive) {
                 delay(1000)
                 publish { it }
+                if (recorder.isRecording && autoStarted &&
+                    SystemClock.elapsedRealtime() - lastFastMs > AUTO_STOP_SLOW_MS
+                ) stopRecording("auto_slow")
             }
         }
     }
@@ -372,6 +489,20 @@ class FlightDataSource(context: Context) {
         val vAcc = if (loc.hasVerticalAccuracy()) loc.verticalAccuracyMeters.toDouble() else null
 
         if (msl != null) gpsFilter.update(msl, fixTimeMs / 1000.0)
+
+        if (fromGnss) {
+            gnssFixTimes.addLast(nowMs)
+            val spd = if (loc.hasSpeed()) loc.speed.toDouble() else null
+            if (spd != null) {
+                val trk = if (loc.hasBearing() && spd > MIN_TRACK_SPEED_MPS * 5) loc.bearing.toDouble() else null
+                gpsAtt.onFix(loc.elapsedRealtimeNanos / 1e9, spd, trk, if (msl != null) gpsFilter.rateMps else null)
+                if (spd >= AUTO_REC_MPS) {
+                    lastFastMs = nowMs
+                    if (autoRecord && !recorder.isRecording && !_nav.value.isDemo) startRecording("auto")
+                }
+            }
+        }
+        if (recorder.isRecording) logFix(loc, fixTimeMs, msl, fromGnss)
 
         if (nowMs - declinationComputedAtMs > 60_000L || _nav.value.declinationDeg == null) {
             declinationComputedAtMs = nowMs
@@ -403,6 +534,23 @@ class FlightDataSource(context: Context) {
         maybeAutoSyncQnh(loc, msl, vAcc)
     }
 
+    private fun logFix(loc: Location, fixTimeMs: Long, msl: Double?, fromGnss: Boolean) {
+        val sb = StringBuilder(160)
+        sb.append("FIX,").append(fixTimeMs).append(',').append(loc.time).append(',')
+            .append(if (fromGnss) "gps" else (loc.provider ?: "fused")).append(',')
+            .append("%.7f".format(java.util.Locale.US, loc.latitude)).append(',')
+            .append("%.7f".format(java.util.Locale.US, loc.longitude)).append(',')
+            .append(if (loc.hasAltitude()) "%.1f".format(java.util.Locale.US, loc.altitude) else "").append(',')
+            .append(msl?.let { "%.1f".format(java.util.Locale.US, it) } ?: "").append(',')
+            .append(if (loc.hasAccuracy()) loc.accuracy else "").append(',')
+            .append(if (loc.hasVerticalAccuracy()) loc.verticalAccuracyMeters else "").append(',')
+            .append(if (loc.hasSpeed()) loc.speed else "").append(',')
+            .append(if (loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond else "").append(',')
+            .append(if (loc.hasBearing()) loc.bearing else "").append(',')
+            .append(if (loc.hasBearingAccuracy()) loc.bearingAccuracyDegrees else "")
+        recorder.log(sb.toString())
+    }
+
     /** Once per install of a QNH, on the ground with a good fix: align the barometer with GPS altitude. */
     private fun maybeAutoSyncQnh(loc: Location, msl: Double?, vAcc: Double?) {
         val n = _nav.value
@@ -426,7 +574,8 @@ class FlightDataSource(context: Context) {
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
         try {
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 200L, 0f, l, Looper.getMainLooper())
+            // 0 ms: as fast as the chip will deliver (often 1 Hz, some chips 5-10 Hz).
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, l, Looper.getMainLooper())
             gpsListener = l
         } catch (_: SecurityException) {
         } catch (_: IllegalArgumentException) {
@@ -484,6 +633,22 @@ class FlightDataSource(context: Context) {
                     )
                 }
                 publish { it.copy(satsInView = status.satelliteCount, satsUsed = used, satellites = sats) }
+                if (recorder.isRecording) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastSatLogMs >= 1000L) {
+                        lastSatLogMs = now
+                        val sb = StringBuilder("SAT,").append(now).append(',').append(status.satelliteCount).append(',').append(used)
+                        for (i in 0 until status.satelliteCount) {
+                            sb.append(',').append(status.getSvid(i)).append(':').append(status.getConstellationType(i))
+                                .append(':').append("%.1f".format(java.util.Locale.US, status.getCn0DbHz(i)))
+                                .append(':').append(status.getAzimuthDegrees(i).toInt())
+                                .append(':').append(status.getElevationDegrees(i).toInt())
+                                .append(':').append(if (status.usedInFix(i)) 1 else 0)
+                                .append(':').append(if (status.hasCarrierFrequencyHz(i)) status.getCarrierFrequencyHz(i).toLong() else 0L)
+                        }
+                        recorder.log(sb.toString())
+                    }
+                }
             }
         }
         try {
@@ -572,7 +737,8 @@ class FlightDataSource(context: Context) {
                 val use = if (calib == null) mapped else multiply3x3(calib, mapped, rel)
                 val (rawPitch, roll) = pitchRollFromMatrix(use, mountStyle)
                 val pitch = tabletopPitch(rawPitch)
-                publish { it.copy(pitchDeg = pitch, rollDeg = roll, mountStyle = mountStyle) }
+                if (recorder.isRecording) recorder.log(quat("GRV", event))
+                publish { it.copy(sensorPitchDeg = pitch, sensorRollDeg = roll, mountStyle = mountStyle) }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
@@ -594,6 +760,7 @@ class FlightDataSource(context: Context) {
             private val r = FloatArray(9)
             override fun onSensorChanged(event: SensorEvent) {
                 SensorManager.getRotationMatrixFromVector(dev, event.values)
+                if (recorder.isRecording) recorder.log(quat("ROT", event))
                 toScreenFrame(dev, r)
                 val forward = if (mountStyle == MountStyle.FLAT) Orientation.FORWARD_FLAT else Orientation.FORWARD_UPRIGHT
                 val raw = Orientation.headingDeg(r, forward) ?: return
@@ -619,15 +786,17 @@ class FlightDataSource(context: Context) {
                     override fun onSensorChanged(event: SensorEvent) {
                         val turn = if (haveWorldMatrix) {
                             val raw = Orientation.turnRateDps(worldFromDevice, event.values)
+                            gpsAtt.onGyro(event.timestamp / 1e9, raw)
                             smoothed = smoothed * 0.9 + raw * 0.1
                             smoothed
                         } else null
+                        if (recorder.isRecording) recorder.log(vec("GYR", event))
                         publish {
                             it.copy(
                                 gyroX = event.values[0].toDouble(),
                                 gyroY = event.values[1].toDouble(),
                                 gyroZ = event.values[2].toDouble(),
-                                turnRateDps = turn
+                                gyroTurnRateDps = turn
                             )
                         }
                     }
@@ -637,26 +806,37 @@ class FlightDataSource(context: Context) {
             }
         }
         if (accelListener == null) {
-            accelListener = vectorListener(Sensor.TYPE_ACCELEROMETER) { n, v -> n.copy(accelX = v[0], accelY = v[1], accelZ = v[2]) }
+            accelListener = vectorListener(Sensor.TYPE_ACCELEROMETER, "ACC") { n, v -> n.copy(accelX = v[0], accelY = v[1], accelZ = v[2]) }
         }
         if (linAccListener == null) {
             linAccListener = vectorListener(Sensor.TYPE_LINEAR_ACCELERATION) { n, v -> n.copy(linAccX = v[0], linAccY = v[1], linAccZ = v[2]) }
         }
         if (magListener == null) {
-            magListener = vectorListener(Sensor.TYPE_MAGNETIC_FIELD) { n, v -> n.copy(magX = v[0], magY = v[1], magZ = v[2]) }
+            magListener = vectorListener(Sensor.TYPE_MAGNETIC_FIELD, "MAG") { n, v -> n.copy(magX = v[0], magY = v[1], magZ = v[2]) }
         }
     }
 
-    private fun vectorListener(type: Int, apply: (NavData, DoubleArray) -> NavData): SensorEventListener? {
+    private fun vec(tag: String, e: SensorEvent): String =
+        "$tag,${e.timestamp / 1_000_000},${e.values[0]},${e.values[1]},${e.values[2]}"
+
+    private fun quat(tag: String, e: SensorEvent): String =
+        "$tag,${e.timestamp / 1_000_000},${e.values[0]},${e.values[1]},${e.values[2]},${if (e.values.size > 3) e.values[3] else ""}"
+
+    private fun vectorListener(type: Int, tag: String? = null, apply: (NavData, DoubleArray) -> NavData): SensorEventListener? {
         val s = sensorManager.getDefaultSensor(type) ?: return null
         val l = object : SensorEventListener {
+            private var lastLogMs = 0L
             override fun onSensorChanged(event: SensorEvent) {
+                if (tag != null && recorder.isRecording) {
+                    val t = event.timestamp / 1_000_000
+                    if (t - lastLogMs >= 40) { lastLogMs = t; recorder.log(vec(tag, event)) }
+                }
                 val v = doubleArrayOf(event.values[0].toDouble(), event.values[1].toDouble(), event.values[2].toDouble())
                 publish { apply(it, v) }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
-        sensorManager.registerListener(l, s, SensorManager.SENSOR_DELAY_UI)
+        sensorManager.registerListener(l, s, if (tag != null) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_UI)
         return l
     }
 
@@ -677,6 +857,7 @@ class FlightDataSource(context: Context) {
         pressureListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val hpa = event.values[0].toDouble()
+                if (recorder.isRecording) recorder.log("PRS,${event.timestamp / 1_000_000},${event.values[0]}")
                 val altM = baroAltitudeM(hpa, _nav.value.qnhHpa)
                 baroFilter.update(altM, event.timestamp / 1e9)
                 publish {
@@ -702,42 +883,84 @@ class FlightDataSource(context: Context) {
     // Demo mode: a circuit around Chennai, no sensors needed
     // =====================================================================
 
+    /**
+     * Demo: an airliner-like flight near Chennai at 250 kt with coordinated turns, a climb and a
+     * descent. GPS fixes arrive at 1 Hz (like most phones) and the gyro at 30 Hz, so the
+     * GPS-derived attitude behaves as it would in the air.
+     */
     fun startDemo() {
         stop()
         demoJob?.cancel()
-        val centerLat = 13.0827
-        val centerLon = 80.2707
+        gpsAtt.reset()
+        val gs = 250 * 0.514444
+        val g = 9.80665
+        fun rateFor(bankDeg: Double) = Math.toDegrees(g * kotlin.math.tan(Math.toRadians(bankDeg)) / gs)
+        // (start s, end s, bank at end) - bank ramps linearly between segments (3 s roll in/out)
+        data class Seg(val t0: Double, val t1: Double, val bank0: Double, val bank1: Double, val vsFpm: Double)
+        val plan = listOf(
+            Seg(0.0, 20.0, 0.0, 0.0, 0.0),
+            Seg(20.0, 24.0, 0.0, 25.0, 0.0),
+            Seg(24.0, 54.0, 25.0, 25.0, 0.0),
+            Seg(54.0, 58.0, 25.0, 0.0, 0.0),
+            Seg(58.0, 80.0, 0.0, 0.0, 1800.0),
+            Seg(80.0, 83.0, 0.0, -15.0, 1800.0),
+            Seg(83.0, 110.0, -15.0, -15.0, 0.0),
+            Seg(110.0, 113.0, -15.0, 0.0, 0.0),
+            Seg(113.0, 140.0, 0.0, 0.0, -1200.0)
+        )
+        val cycle = plan.last().t1
         demoJob = scope.launch {
-            val start = SystemClock.elapsedRealtime()
+            val startMs = SystemClock.elapsedRealtime()
+            var lastT = 0.0
+            var lat = 13.0827
+            var lon = 80.2707
+            var track = 40.0
+            var altM = 3000.0
+            var lastFixS = -1.0
             while (isActive) {
-                val t = (SystemClock.elapsedRealtime() - start) / 1000.0
-                val r = 0.08
-                val lat = centerLat + r * cos(t * 0.06)
-                val lon = centerLon + r * sin(t * 0.06)
-                val dLat = -r * sin(t * 0.06) * 0.06
-                val dLon = r * cos(t * 0.06) * 0.06
-                val bearing = (Math.toDegrees(atan2(dLon, dLat)) + 360.0) % 360.0
-                val altM = 600.0 + 60.0 * sin(t * 0.1)
-                val vsi = 60.0 * 0.1 * cos(t * 0.1) * 196.85
+                val nowMs = SystemClock.elapsedRealtime()
+                val t = (nowMs - startMs) / 1000.0
+                val dt = (t - lastT).coerceIn(0.0, 0.2)
+                lastT = t
+                val tc = t % cycle
+                val seg = plan.first { tc >= it.t0 && tc < it.t1 }
+                val f = (tc - seg.t0) / (seg.t1 - seg.t0)
+                val bank = seg.bank0 + (seg.bank1 - seg.bank0) * f
+                val rate = rateFor(bank)
+                val vs = seg.vsFpm * 0.00508
+                track = (track + rate * dt + 360.0) % 360.0
+                altM += vs * dt
+                val dist = gs * dt
+                lat += dist * cos(Math.toRadians(track)) / 111_320.0
+                lon += dist * sin(Math.toRadians(track)) / (111_320.0 * cos(Math.toRadians(lat)))
+                val pitch = Math.toDegrees(atan2(vs, gs)) + 2.5
+
+                gpsAtt.onGyro(nowMs / 1000.0, rate + 0.05 * sin(t * 13.0))
+                val fixDue = t - lastFixS >= 1.0
+                if (fixDue) {
+                    lastFixS = t
+                    gnssFixTimes.addLast(nowMs)
+                    gpsAtt.onFix(nowMs / 1000.0, gs, track, vs)
+                }
                 publish {
                     it.copy(
                         isDemo = true,
-                        pitchDeg = 5.0 * sin(t),
-                        rollDeg = 20.0 * sin(t * 0.7),
-                        turnRateDps = 3.0 * sin(t * 0.7),
+                        sensorPitchDeg = pitch,
+                        sensorRollDeg = bank,
+                        gyroTurnRateDps = rate,
                         lat = lat, lon = lon,
-                        trackDeg = bearing,
-                        speedMps = 55.0,
+                        trackDeg = track,
+                        speedMps = gs,
                         gpsAltitudeM = altM - 90.0,
                         mslAltitudeM = altM,
                         verticalAccuracyM = 3.0,
                         accuracyM = 5.0,
                         provider = "demo",
-                        fixTimeMs = SystemClock.elapsedRealtime(),
-                        gpsVsiFpm = vsi,
+                        fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
+                        gpsVsiFpm = seg.vsFpm,
                         baroAltitudeM = null,
                         baroVsiFpm = null,
-                        magHeadingDeg = bearing,
+                        magHeadingDeg = track + 1.0,
                         declinationDeg = -1.0,
                         satsInView = 18,
                         satsUsed = 12
@@ -811,6 +1034,19 @@ class FlightDataSource(context: Context) {
         private const val KEY_ALT_MODE = "altitude_mode"
         private const val KEY_HDG_MODE = "heading_mode"
         private const val KEY_MOUNT_MODE = "mount_mode"
+        private const val KEY_ATT_MODE = "attitude_mode"
+        private const val KEY_BODY_ANGLE = "airliner_body_angle_deg"
+        private const val KEY_AUTO_REC = "auto_record"
+        private const val AUTO_GPS_ATT_KT = 40.0
+        private const val AIRLINER_BODY_FALLBACK = 2.5
+        private const val AUTO_REC_MPS = 15.4          // 30 kt
+        private const val AUTO_STOP_SLOW_MS = 15 * 60_000L
+        private const val NAV_LOG_MS = 200L
+
+        private fun appVersion(c: Context): String = runCatching {
+            val p = c.packageManager.getPackageInfo(c.packageName, 0)
+            "${p.versionName} (${if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else 0})"
+        }.getOrDefault("?")
 
         private const val GPS_STALE_MS = 3000L
         private const val MAX_GPS_VACC_M = 50.0

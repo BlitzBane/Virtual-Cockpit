@@ -69,6 +69,7 @@ fun AppRoot(
     var coverPane by rememberSaveable { mutableStateOf(CoverPane.PFD) }
     var mfdPane by rememberSaveable { mutableStateOf(MfdPane.MAP) }
     var showQnh by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
 
     var navSource by remember { mutableStateOf(NavSource.HDG) }
@@ -138,6 +139,7 @@ fun AppRoot(
                         mfdPane = mfdPane,
                         onMfdPane = { mfdPane = it },
                         onQnh = { showQnh = true },
+                        onLock = { locked = true },
                         flight = flight,
                         pfd = pfd,
                         map = map,
@@ -165,6 +167,7 @@ fun AppRoot(
             }
 
             if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
+            if (locked) LockOverlay(onUnlock = { locked = false })
 
             if (!noticeAccepted) {
                 SafetyNotice(onAccept = {
@@ -174,7 +177,7 @@ fun AppRoot(
             }
         }
 
-        BottomNav(selected = section, onSelect = { section = it })
+        BottomNav(selected = section, onSelect = { if (!locked) section = it })
     }
 }
 
@@ -186,6 +189,7 @@ private fun FlyScreen(
     mfdPane: MfdPane,
     onMfdPane: (MfdPane) -> Unit,
     onQnh: () -> Unit,
+    onLock: () -> Unit,
     flight: FlightDataSource,
     pfd: @Composable (Modifier) -> Unit,
     map: @Composable (Modifier) -> Unit,
@@ -263,7 +267,10 @@ private fun FlyScreen(
                     nav = nav,
                     onAltMode = { flight.setAltitudeMode(it) },
                     onQnh = onQnh,
-                    onHeadingMode = { flight.setHeadingMode(it) }
+                    onHeadingMode = { flight.setHeadingMode(it) },
+                    onAttitudeMode = { flight.setAttitudeMode(it) },
+                    onRecord = { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") },
+                    onLock = onLock
                 )
             }
         }
