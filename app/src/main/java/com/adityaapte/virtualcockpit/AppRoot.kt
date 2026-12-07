@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -194,6 +195,8 @@ private fun FlyScreen(
     var tablePane by rememberSaveable { mutableStateOf(TablePane.CONTROLS) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = flyLayoutFor(fold, maxWidth)
+        // In tabletop the flat half is the level reference for attitude.
+        LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
 
         val mfd: @Composable (Modifier) -> Unit = { m ->
             Column(m) {

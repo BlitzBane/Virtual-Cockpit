@@ -130,6 +130,7 @@ class FlightDataSource(context: Context) {
         running = true
         startGravityAutoDetect()
         startAttitude()
+        startHinge()
         startMagneticHeading()
         startGnssLocation()
         startFusedLocation()
@@ -147,6 +148,7 @@ class FlightDataSource(context: Context) {
         stopImuStreams()
         stopBarometer()
         stopAttitude()
+        stopHinge()
         stopMagneticHeading()
         stopGravityAutoDetect()
         tickerJob?.cancel(); tickerJob = null
@@ -180,6 +182,52 @@ class FlightDataSource(context: Context) {
             Surface.ROTATION_270 -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, dst)
             else -> System.arraycopy(src, 0, dst, 0, 9)
         }
+    }
+
+    // ---- Foldable tabletop posture -------------------------------------------------------
+    // In tabletop the motion sensors sit in the upright (screen) half, which leans back from
+    // vertical by (hinge - 90) degrees. The flat half rests on the tray/table and is the level
+    // reference, so pitch is corrected by the hinge angle. Without a hinge sensor we fall back
+    // to a one-off "level now" when the phone enters tabletop.
+    @Volatile private var tabletop = false
+    @Volatile private var hingeDeg: Double? = null
+    private var hingeListener: SensorEventListener? = null
+    private var autoCalibrated = false
+
+    fun setTabletop(on: Boolean) {
+        if (on == tabletop) return
+        tabletop = on
+        if (on && hingeSensor() == null) {
+            calibrateAttitude()
+            autoCalibrated = true
+        } else if (!on && autoCalibrated) {
+            calibInv = null
+            autoCalibrated = false
+        }
+    }
+
+    private fun hingeSensor(): Sensor? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) sensorManager.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) else null
+
+    private fun startHinge() {
+        if (hingeListener != null) return
+        val s = hingeSensor() ?: return
+        hingeListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) { hingeDeg = event.values[0].toDouble() }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        sensorManager.registerListener(hingeListener, s, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun stopHinge() {
+        hingeListener?.let { sensorManager.unregisterListener(it) }
+        hingeListener = null
+    }
+
+    /** Pitch of the flat half when in tabletop, else the sensor pitch unchanged. */
+    private fun tabletopPitch(sensorPitch: Double): Double {
+        val h = hingeDeg
+        return if (tabletop && h != null && h in 30.0..170.0) sensorPitch + (h - 90.0) else sensorPitch
     }
 
     fun setMountMode(mode: MountMode) {
@@ -522,7 +570,8 @@ class FlightDataSource(context: Context) {
                 remapForMount(screen, mapped, mountStyle)
                 val calib = calibInv
                 val use = if (calib == null) mapped else multiply3x3(calib, mapped, rel)
-                val (pitch, roll) = pitchRollFromMatrix(use, mountStyle)
+                val (rawPitch, roll) = pitchRollFromMatrix(use, mountStyle)
+                val pitch = tabletopPitch(rawPitch)
                 publish { it.copy(pitchDeg = pitch, rollDeg = roll, mountStyle = mountStyle) }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
