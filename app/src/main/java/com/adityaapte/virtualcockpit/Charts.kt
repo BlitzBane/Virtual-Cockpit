@@ -114,7 +114,28 @@ object ChartStore {
         val head = tmp.inputStream().use { s -> ByteArray(4).also { s.read(it) } }
         if (String(head) != "%PDF") { tmp.delete(); error("not a PDF (the site returned a web page)") }
         tmp.renameTo(out)
+        learnTemplate(ctx, icao, url)
         return out
+    }
+
+    // ---- Direct fetch: once one airport's AD 2 PDF has been saved from the official site, the
+    // same URL with another ICAO code fetches that airport's PDF without browsing. ----
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("charts", Context.MODE_PRIVATE)
+
+    private fun learnTemplate(ctx: Context, icao: String, url: String) {
+        val code = icao.uppercase()
+        if (!url.contains(code)) return
+        val prefix = sourceFor(code)?.first ?: return
+        prefs(ctx).edit().putString("tpl_$prefix", url.replace(code, "{ICAO}")).apply()
+    }
+
+    fun directTemplate(ctx: Context, icao: String): String? =
+        sourceFor(icao)?.first?.let { prefs(ctx).getString("tpl_$it", null) }
+
+    fun fetchDirect(ctx: Context, icao: String): File {
+        val tpl = directTemplate(ctx, icao) ?: error("Save one airport's AD 2 PDF from the site first")
+        return download(ctx, icao, tpl.replace("{ICAO}", icao.uppercase()), null)
     }
 }
 
@@ -138,6 +159,16 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AvButton("DONE", onClick = onClose)
+            if (ChartStore.directTemplate(ctx, icao) != null) {
+                AvButton("FETCH AD 2 PDF") {
+                    status = "Fetching $icao AD 2 PDF…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { ChartStore.fetchDirect(ctx, icao) } }
+                        status = r.fold({ "Saved ${it.name}" }, { "Direct fetch failed: ${it.message}. Browse to it instead." })
+                        saved = ChartStore.list(ctx, icao).map { it.name }
+                    }
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text("$icao charts · ${src?.first ?: "no free source known"}", color = Av.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(status ?: "Open the airport (AD 2 › $icao) and tap each chart PDF you want. ${saved.size} saved.",
@@ -161,6 +192,11 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                     settings.displayZoomControls = false
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
+                    // The eAIP uses frames and pop-up windows; allow them so its index is not blank.
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.setSupportMultipleWindows(false)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     val ua = settings.userAgentString
                     fun grab(url: String) {
                         status = "Saving ${URLDecoder.decode(url.substringAfterLast('/'), "UTF-8")}…"
@@ -296,9 +332,15 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
             )
         }
         if (pages > 1) Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AvButton("‹ PAGE", enabled = page > 0) { page--; scale = 1f; offset = Offset.Zero }
-            Text("${page + 1} / $pages", color = Av.text, fontSize = 13.sp, fontFamily = Av.mono)
-            AvButton("PAGE ›", enabled = page < pages - 1) { page++; scale = 1f; offset = Offset.Zero }
+            AvButton("‹", enabled = page > 0) { page--; scale = 1f; offset = Offset.Zero }
+            Text("${page + 1}/$pages", color = Av.text, fontSize = 13.sp, fontFamily = Av.mono)
+            AvButton("›", enabled = page < pages - 1) { page++; scale = 1f; offset = Offset.Zero }
+            // Long AD 2 PDFs keep their charts near the end: the slider jumps there quickly.
+            androidx.compose.material3.Slider(
+                value = page.toFloat(), valueRange = 0f..(pages - 1).toFloat(), steps = 0,
+                onValueChange = { page = it.toInt(); scale = 1f; offset = Offset.Zero },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
