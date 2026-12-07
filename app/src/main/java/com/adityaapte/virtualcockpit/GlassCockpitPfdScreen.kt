@@ -136,13 +136,14 @@ fun GlassCockpitPfdScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().background(bg)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(bg)) {
+        // Wide, short pane (tabletop top half, landscape): attitude block and HSI side by side,
+        // so neither is squashed. Tall pane (cover screen, unfolded half): stacked.
+        val wide = maxWidth > maxHeight * 1.25f
 
+        val attitudeBlock: @Composable (Modifier) -> Unit = { m ->
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(8.dp),
+            modifier = m.padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SpeedTapeG1000(
@@ -187,14 +188,7 @@ fun GlassCockpitPfdScreen(
                     accent = green
                 )
 
-                Text(
-                    "GS ${gsKt?.roundToInt() ?: "---"}KT",
-                    color = green,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 4.dp),
-                    textAlign = TextAlign.Center
-                )
+                // Ground speed is read from the GS tape; no overlay here (it collided with the bank scale).
 
             }
 
@@ -209,6 +203,7 @@ fun GlassCockpitPfdScreen(
                 tick = white,
                 accent = green
             )
+        }
         }
 
         // ---- GPS NAV (Direct-To) support ----
@@ -246,6 +241,7 @@ fun GlassCockpitPfdScreen(
             cdiFromCourseAndTrack(courseDeg.toDouble(), hdg) // current turn-cue behavior
         }
 
+        val hsiBlock: @Composable (Modifier) -> Unit = { m ->
         HsiG1000(
             headingDeg = hdg.toFloat(),
             mapBearingDeg = hdgTrue.toFloat(),
@@ -264,14 +260,24 @@ fun GlassCockpitPfdScreen(
             directTo = nav.directTo,
             navSource = nav.navSource,
             groundSpeedKt = gsKt,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(8.dp),
+            modifier = m.padding(8.dp),
             bg = bg,
             tick = white,
             accent = green
         )
+        }
+
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                attitudeBlock(Modifier.weight(0.6f).fillMaxHeight())
+                hsiBlock(Modifier.weight(0.4f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                attitudeBlock(Modifier.weight(1f).fillMaxWidth())
+                hsiBlock(Modifier.weight(1f).fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -561,7 +567,9 @@ private fun AttitudeHorizonG1000(
         val h = size.height
         val cx = w / 2f
         val cy = h / 2f
-        val radius = min(w, h) * 0.46f
+        // The bank scale, labels and pointer reach ~1.45 x radius above centre: size the ball so they
+        // always fit inside this box (on a short, wide pane they used to run into the status bar).
+        val radius = min(w * 0.46f, h * 0.5f / 1.45f)
 
         val clipOval = Path().apply {
             addOval(
@@ -576,9 +584,11 @@ private fun AttitudeHorizonG1000(
                 rotate(-rollDeg.toFloat(), pivot = Offset(cx, cy))
                 translate(0f, (pitchDeg * pixelsPerDeg).toFloat())
             }) {
-                drawRect(sky, Offset(0f, -h), Size(w, h + cy))
-                drawRect(ground, Offset(0f, cy), Size(w, h))
-                drawLine(tick, Offset(0f, cy), Offset(w, cy), 5f)
+                // Oversized so the ball never shows black at large pitch (pitch * 8 px can exceed h).
+                val big = 4000f
+                drawRect(sky, Offset(-big, cy - big), Size(w + 2 * big, big))
+                drawRect(ground, Offset(-big, cy), Size(w + 2 * big, big))
+                drawLine(tick, Offset(-w, cy), Offset(2 * w, cy), 5f)
 
                 // --- Pitch ladder (numbers + major/minor ticks) ---
                 val pitchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1160,6 +1170,11 @@ private fun HsiG1000(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("HSI", color = tick)
+            Text(
+                text = headingLabel,
+                color = if (headingValid) accent else Color(0xFFFF3B30),
+                fontSize = 16.sp
+            )
 
             val show = (navSource == NavSource.GPS) &&
                     directTo.isActive &&
@@ -1191,14 +1206,6 @@ private fun HsiG1000(
             val minDim = minOf(this.maxWidth, this.maxHeight)
             val insetDiameter = minDim * 0.84f
 
-            Text(
-                text = headingLabel,
-                color = if (headingValid) accent else Color(0xFFFF3B30),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 2.dp)
-                    .offset(y = -10.dp)
-            )
 
             // 1) Map underlay (moving map) - pass zoom level
             HsiMovingMapInset(
@@ -1220,57 +1227,6 @@ private fun HsiG1000(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.35f))
             )
-
-            // LEFT: ZOOM controls
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 6.dp)
-                    .offset(y = 130.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Z =${mapZoom.roundToInt()}", color = accent)
-                HoldRepeatTextButton(
-                    label = "[-]",
-                    color = tick,
-                    onTap = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) },
-                    onHoldStep = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) }
-                )
-                HoldRepeatTextButton(
-                    label = "[+]",
-                    color = tick,
-                    onTap = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) },
-                    onHoldStep = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) }
-                )
-            }
-
-// RIGHT: CRS controls (tap=1°, hold=10° repeating)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 6.dp)
-                    .offset(y = 130.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("CRS ${courseDeg.roundToInt()}°", color = accent)
-
-                HoldRepeatTextButton(
-                    label = "[-]",
-                    color = tick,
-                    onTap = onCourseMinus,
-                    onHoldStep = {
-                        repeat(10) { onCourseMinus() } // tens
-                    }
-                )
-                HoldRepeatTextButton(
-                    label = "[+]",
-                    color = tick,
-                    onTap = onCoursePlus,
-                    onHoldStep = {
-                        repeat(10) { onCoursePlus() } // tens
-                    }
-                )
-            }
 
             // 3) Compass overlay (tactical/clean)
             Canvas(Modifier.fillMaxSize()) {
@@ -1390,6 +1346,62 @@ private fun HsiG1000(
                 )
             }
         }
+
+        // Zoom and course controls below the rose: they never overlap it, whatever the pane shape.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // LEFT: ZOOM controls
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("ZOOM ${"%.1f".format(mapZoom)}", color = accent, fontSize = 13.sp)
+                Row {
+                HoldRepeatTextButton(
+                    label = "[-]",
+                    color = tick,
+                    onTap = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) },
+                    onHoldStep = { mapZoom = (mapZoom - 0.5f).coerceIn(6.0f, 16.0f) }
+                )
+                HoldRepeatTextButton(
+                    label = "[+]",
+                    color = tick,
+                    onTap = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) },
+                    onHoldStep = { mapZoom = (mapZoom + 0.5f).coerceIn(6.0f, 16.0f) }
+                )
+                }
+            }
+
+// RIGHT: CRS controls (tap=1°, hold=10° repeating)
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("CRS ${courseDeg.roundToInt().toString().padStart(3, '0')}°", color = accent, fontSize = 13.sp)
+                Row {
+
+                HoldRepeatTextButton(
+                    label = "[-]",
+                    color = tick,
+                    onTap = onCourseMinus,
+                    onHoldStep = {
+                        repeat(10) { onCourseMinus() } // tens
+                    }
+                )
+                HoldRepeatTextButton(
+                    label = "[+]",
+                    color = tick,
+                    onTap = onCoursePlus,
+                    onHoldStep = {
+                        repeat(10) { onCoursePlus() } // tens
+                    }
+                )
+                }
+            }
+        }
     }
 }
 @OptIn(ExperimentalComposeUiApi::class)
@@ -1412,7 +1424,8 @@ private fun HoldRepeatTextButton(
         text = label,
         color = color,
         modifier = modifier
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 2.dp)
+            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
             .pointerInteropFilter { ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -1443,6 +1456,7 @@ private fun HoldRepeatTextButton(
                     else -> false
                 }
             }
+            .wrapContentSize(Alignment.Center)
     )
 }
 

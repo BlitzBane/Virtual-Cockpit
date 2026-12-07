@@ -1,0 +1,195 @@
+package com.adityaapte.virtualcockpit
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.flightdata.NavSource
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.AltitudeSource
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
+import com.adityaapte.virtualcockpit.navmath.HeadingSource
+import com.adityaapte.virtualcockpit.navmath.distanceNm
+import com.adityaapte.virtualcockpit.navmath.formatEta
+import kotlin.math.roundToInt
+
+/**
+ * Top of the Fly screen: annunciators on the first line, route status on the second.
+ * Every tile reports where a value comes from, so the pilot never has to guess.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(Av.panel)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Wraps to a second line on the narrow cover screen instead of cutting tiles off.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // A PACK tile joins here once flight packs exist (later stage).
+
+            if (nav.gpsValid) {
+                val dim = if (nav.mslAltitudeM != null || nav.gpsAltitudeM != null) "3D" else "2D"
+                AnnTile("GPS $dim·${nav.satsUsed ?: 0}", Av.green)
+            } else {
+                AnnTile("NO FIX", Av.red)
+            }
+
+            when (nav.altitudeSource) {
+                AltitudeSource.BARO -> AnnTile("ALT BARO", Av.green)
+                AltitudeSource.GPS -> AnnTile("ALT GPS", Av.cyan)
+                AltitudeSource.NONE -> AnnTile("ALT ---", Av.red)
+            }
+
+            when (nav.headingSource) {
+                HeadingSource.MAG -> AnnTile("HDG MAG", Av.green)
+                HeadingSource.TRACK -> AnnTile("TRK GPS", Av.cyan)
+                HeadingSource.NONE -> AnnTile("HDG ---", Av.red)
+            }
+
+            if (nav.isDemo) AnnTile("DEMO", Av.amber, filled = true)
+            AnnTile("NOT FOR NAV", Av.amber)
+        }
+
+        RouteStatusLine(nav)
+    }
+}
+
+@Composable
+private fun RouteStatusLine(nav: NavData) {
+    val dt = nav.directTo
+    val to = dt.to
+    val lat = nav.lat
+    val lon = nav.lon
+    val (text, color) = when {
+        to != null && dt.isActive && nav.navSource == NavSource.GPS -> {
+            val dtg = if (lat != null && lon != null) distanceNm(lat, lon, to.lat, to.lon) else null
+            val eta = dtg?.let { formatEta(it, nav.groundSpeedKt) }
+            val dtgText = dtg?.let { "${it.roundToInt()} NM" } ?: "--- NM"
+            "D→ ${to.ident}   $dtgText   ETA ${eta ?: "---"}" to Av.magenta
+        }
+        to != null -> "TO ${to.ident} set · activate GPS NAV on the map" to Av.dim
+        else -> "NO ACTIVE ROUTE · tap an airport on the map to set From / To" to Av.dim
+    }
+    Text(
+        text,
+        color = color,
+        fontSize = 12.sp,
+        fontFamily = Av.mono,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/** G1000-style softkeys along the bottom of the Fly screen. */
+@Composable
+fun FlySoftkeys(
+    nav: NavData,
+    onAltMode: (AltitudeMode) -> Unit,
+    onQnh: () -> Unit,
+    onHeadingMode: (HeadingMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(Av.panel)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val nextAlt = when (nav.altitudeMode) {
+            AltitudeMode.AUTO -> AltitudeMode.BARO
+            AltitudeMode.BARO -> AltitudeMode.GPS
+            AltitudeMode.GPS -> AltitudeMode.AUTO
+        }
+        AvButton("ALT ${nav.altitudeMode.name}") { onAltMode(nextAlt) }
+
+        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", onClick = onQnh)
+
+        val nextHdg = when (nav.headingMode) {
+            HeadingMode.AUTO -> HeadingMode.MAG
+            HeadingMode.MAG -> HeadingMode.TRACK
+            HeadingMode.TRACK -> HeadingMode.AUTO
+        }
+        val hdgLabel = when (nav.headingMode) {
+            HeadingMode.AUTO -> "HDG AUTO"
+            HeadingMode.MAG -> "HDG MAG"
+            HeadingMode.TRACK -> "HDG TRK"
+        }
+        AvButton(hdgLabel) { onHeadingMode(nextHdg) }
+    }
+}
+
+/** Row of pane tabs (PFD / MAP / GNSS on the cover screen, MAP / GNSS on the MFD). */
+@Composable
+fun <T> PaneTabs(
+    tabs: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(Av.panel)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tabs.forEach { (key, label) ->
+            val on = key == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clickable { onSelect(key) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (on) Av.cyan else Av.dim,
+                    fontSize = 13.sp,
+                    fontFamily = Av.mono,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                )
+                if (on) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .width(36.dp)
+                            .height(2.dp)
+                            .background(Av.cyan)
+                    )
+                }
+            }
+        }
+    }
+}

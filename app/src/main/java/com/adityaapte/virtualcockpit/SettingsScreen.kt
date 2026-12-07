@@ -1,0 +1,185 @@
+package com.adityaapte.virtualcockpit
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.MountMode
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
+
+private enum class SettingsPage { MAIN, OFFLINE }
+
+@Composable
+fun SettingsScreen(
+    nav: NavData,
+    flight: FlightDataSource,
+    offlineStyleUri: String,
+    onOpenQnh: () -> Unit,
+    onShowNotice: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    if (page == SettingsPage.OFFLINE) {
+        OfflineSettingsScreen(
+            modifier = modifier.fillMaxSize(),
+            styleUri = offlineStyleUri,
+            onClose = { page = SettingsPage.MAIN }
+        )
+        return
+    }
+
+    val ctx = LocalContext.current
+    val versionText = remember {
+        runCatching {
+            val p = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            "Version ${p.versionName} (${p.longVersionCode})"
+        }.getOrDefault("Version —")
+    }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Av.bg)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("SETTINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+
+            Section("ALTITUDE SOURCE")
+            ChoiceRow(
+                listOf(AltitudeMode.AUTO to "AUTO", AltitudeMode.BARO to "BARO", AltitudeMode.GPS to "GPS"),
+                nav.altitudeMode
+            ) { flight.setAltitudeMode(it) }
+            Hint("AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.")
+
+            Section("ALTIMETER (QNH)")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${"%.0f".format(nav.qnhHpa)} hPa", color = Av.cyan, fontSize = 16.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
+                AvButton("SET QNH", onClick = onOpenQnh)
+            }
+
+            Section("HEADING REFERENCE")
+            ChoiceRow(
+                listOf(HeadingMode.AUTO to "AUTO", HeadingMode.MAG to "COMPASS", HeadingMode.TRACK to "GPS TRK"),
+                nav.headingMode
+            ) { flight.setHeadingMode(it) }
+            Hint("AUTO uses the phone's compass when slow and GPS track above 30 kt. In an airliner the compass is disturbed by the airframe, so GPS track is more reliable in flight.")
+
+            Section("MOUNT")
+            ChoiceRow(
+                listOf(MountMode.AUTO to "AUTO", MountMode.FLAT to "FLAT", MountMode.UPRIGHT to "UPRIGHT"),
+                nav.mountMode
+            ) { flight.setMountMode(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AvButton("CALIBRATE ATTITUDE") { flight.calibrateAttitude() }
+                Text("Hold the phone in its flying position, wings level, then tap.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+
+            Section("DEMO")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AvButton(if (nav.isDemo) "DEMO ON" else "DEMO OFF", selected = nav.isDemo, color = Av.amber) {
+                    if (nav.isDemo) flight.stopDemo() else flight.startDemo()
+                }
+                Text("Simulated flight data for trying the app on the ground.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+
+            Section("OFFLINE MAPS")
+            LinkRow("Download map tiles for offline use") { page = SettingsPage.OFFLINE }
+            Hint("This will be replaced by a built-in India map in a coming update.")
+
+            Section("SAFETY")
+            Body(
+                "Virtual Cockpit is for recreational and educational use only. It is not certified, " +
+                    "not a substitute for aircraft instruments, and must not be used for navigation " +
+                    "or any safety-of-life decision. GPS, sensors and map data can be wrong, late or missing."
+            )
+            LinkRow("Show the safety notice again", onClick = onShowNotice)
+
+            Section("ACCURACY")
+            Body(
+                "Speed is GPS ground speed: a phone cannot measure airspeed. Altitude is barometric " +
+                    "(set QNH) or GPS above mean sea level, and the PFD always shows which. " +
+                    "Attitude and turn rate come from the phone's motion sensors and depend on how it is mounted."
+            )
+
+            Section("PRIVACY")
+            Body("Works fully offline in flight mode. Location and sensor data are used only on this device to draw the instruments, and are not sent anywhere.")
+
+            Section("LICENCES")
+            Body(
+                "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
+                    "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
+                    "Map tiles: © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
+                    "Android Jetpack libraries: Apache License 2.0."
+            )
+
+            Section("ABOUT")
+            Body("Virtual Cockpit · $versionText\nBuilt by Aditya Apte, Chennai. A personal project inspired by glass-cockpit avionics and flight simulation.")
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            AvButton(label, selected = value == selected) { onSelect(value) }
+        }
+    }
+}
+
+@Composable
+private fun Section(t: String) {
+    Text(t, color = Av.green, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun Hint(t: String) = Text(t, color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp)
+
+@Composable
+private fun Body(t: String) = Text(t, color = Av.text, fontSize = 13.sp, lineHeight = 18.sp)
+
+@Composable
+private fun LinkRow(t: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Av.raised)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+    ) {
+        Text(t, color = Av.cyan, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text("›", color = Av.cyan, fontSize = 16.sp)
+    }
+}

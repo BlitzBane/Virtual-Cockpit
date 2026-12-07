@@ -152,7 +152,7 @@ class OfflineDownloadManager(private val context: Context) {
      * Start downloading world tiles at the specified zoom level
      */
     fun startWorldDownload(
-        mapView: MapView,
+        pixelRatio: Float,
         styleUri: String,
         maxZoom: Int,
         onProgress: (DownloadProgress) -> Unit,
@@ -172,7 +172,7 @@ class OfflineDownloadManager(private val context: Context) {
             bounds,
             0.0,
             maxZoom.toDouble(),
-            mapView.resources.displayMetrics.density
+            pixelRatio
         )
 
 

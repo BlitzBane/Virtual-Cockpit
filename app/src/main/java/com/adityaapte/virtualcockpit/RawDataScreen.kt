@@ -51,45 +51,14 @@ fun RawDataScreen(
             .verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
-        ) {
-            SelectChip("DEMO", nav.isDemo) {
-                if (nav.isDemo) flight.stopDemo() else flight.startDemo()
-            }
-            Chip("CALIBRATE") { flight.calibrateAttitude() }
-        }
-
+        // Readings only: every control (mount, altitude source, QNH, heading, demo, calibrate)
+        // lives in Settings and on the Fly softkeys.
         SectionTitle("MOUNT")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SelectChip("AUTO", nav.mountMode == MountMode.AUTO) { flight.setMountMode(MountMode.AUTO) }
-            SelectChip("FLAT", nav.mountMode == MountMode.FLAT) { flight.setMountMode(MountMode.FLAT) }
-            SelectChip("UPRIGHT", nav.mountMode == MountMode.UPRIGHT) { flight.setMountMode(MountMode.UPRIGHT) }
-        }
-        ValueRow("Active Style", nav.mountStyle.name)
+        ValueRow("Mode / active", "${nav.mountMode.name} / ${nav.mountStyle.name}")
 
         SectionTitle("ALTITUDE")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SelectChip("AUTO", nav.altitudeMode == AltitudeMode.AUTO) { flight.setAltitudeMode(AltitudeMode.AUTO) }
-            SelectChip("BARO", nav.altitudeMode == AltitudeMode.BARO) { flight.setAltitudeMode(AltitudeMode.BARO) }
-            SelectChip("GPS", nav.altitudeMode == AltitudeMode.GPS) { flight.setAltitudeMode(AltitudeMode.GPS) }
-        }
-        Text(
-            "AUTO uses the barometer while it agrees with GPS, and switches to GPS in a pressurised cabin.",
-            color = Color(0xFF9AA4AE), fontSize = 12.sp
-        )
         ValueRow("Displayed", nav.indicatedAltitudeFt?.let { "${it.roundToInt()} ft (${nav.altitudeSource})" } ?: "— (no source)")
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("QNH ${"%.0f".format(nav.qnhHpa)} hPa", color = Color.White, modifier = Modifier.weight(1f))
-            Chip("−") { flight.adjustQnh(-1.0) }
-            Chip("+") { flight.adjustQnh(+1.0) }
-            Chip("SYNC GPS") { flight.syncQnhToGps() }
-        }
+        ValueRow("QNH", "${"%.0f".format(nav.qnhHpa)} hPa")
         ValueRow("QNH set from GPS", if (nav.qnhSyncedToGps) "YES" else "NO")
         ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
@@ -99,15 +68,6 @@ fun RawDataScreen(
         ValueRow("Pressure", nav.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "—")
 
         SectionTitle("HEADING")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SelectChip("AUTO", nav.headingMode == HeadingMode.AUTO) { flight.setHeadingMode(HeadingMode.AUTO) }
-            SelectChip("COMPASS", nav.headingMode == HeadingMode.MAG) { flight.setHeadingMode(HeadingMode.MAG) }
-            SelectChip("GPS TRK", nav.headingMode == HeadingMode.TRACK) { flight.setHeadingMode(HeadingMode.TRACK) }
-        }
-        Text(
-            "AUTO uses the compass when slow and GPS track above 30 kt.",
-            color = Color(0xFF9AA4AE), fontSize = 12.sp
-        )
         ValueRow("Displayed", nav.displayHeadingMagDeg?.let { "${it.roundToInt()}° M (${nav.headingSource})" } ?: "—")
         ValueRow("Compass", nav.magHeadingDeg?.let { "${it.roundToInt()}° M" } ?: "—")
         ValueRow("GPS Track", nav.validTrackDeg?.let { "${it.roundToInt()}° T" } ?: "—")
@@ -115,11 +75,22 @@ fun RawDataScreen(
 
         SectionTitle("GPS / NAV")
         ValueRow("Fix", if (nav.gpsValid) "VALID (${nav.provider ?: "?"})" else "NO FIX")
-        ValueRow("Satellites (Used/In View)", "${nav.satsUsed ?: "—"} / ${nav.satsInView ?: "—"}")
+        // The chipset can keep flagging satellites as "used" after the fix has gone stale.
+        // Without a valid fix nothing is used, so show what is being tracked instead.
+        val tracked = nav.satellites.count { it.cn0DbHz > 0f }
+        if (nav.gpsValid) {
+            ValueRow("Satellites (used / in view)", "${nav.satsUsed ?: "—"} / ${nav.satsInView ?: "—"}")
+        } else {
+            ValueRow("Satellites (used / tracking)", "0 / $tracked")
+        }
+        ValueRow("Fix age", nav.fixTimeMs?.let {
+            val s = (android.os.SystemClock.elapsedRealtime() - it) / 1000
+            if (s < 60) "$s s" else "${s / 60} min"
+        } ?: "—")
         ValueRow("Horizontal accuracy", nav.accuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
         SectionTitle("SATELLITES")
         SatelliteSkyPlot(
-            sats = nav.satellites,
+            sats = if (nav.gpsValid) nav.satellites else nav.satellites.map { it.copy(usedInFix = false) },
             onSelect = { selectedSat = it },
             modifier = Modifier
                 .fillMaxWidth()

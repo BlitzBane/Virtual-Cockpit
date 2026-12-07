@@ -63,8 +63,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Rotation 90 <-> 270 does not raise a configuration change, so listen to the display itself.
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) = pushDisplayRotation()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pushDisplayRotation() {
+        flight.setDisplayRotation(windowManager.defaultDisplay.rotation)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        pushDisplayRotation()
+    }
+
     override fun onResume() {
         super.onResume()
+        pushDisplayRotation()
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.registerDisplayListener(displayListener, null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hasPermission = flight.hasLocationPermission()
         flight.start()
@@ -72,6 +92,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.unregisterDisplayListener(displayListener)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         flight.stop()
     }
