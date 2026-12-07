@@ -48,6 +48,10 @@ import com.adityaapte.virtualcockpit.flightdata.Waypoint
 private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 private const val UI_PREFS = "ui_prefs"
+
+/** Settings › Panels: whether Fly may switch panels by itself on flight-phase changes (default on). */
+fun autoSwitchPanes(ctx: Context): Boolean = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getBoolean("auto_switch", true)
+fun setAutoSwitchPanes(ctx: Context, on: Boolean) = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto_switch", on).apply()
 private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
 private const val KEY_ROUTE_FROM = "route_from"
 private const val KEY_ROUTE_TO = "route_to"
@@ -273,26 +277,44 @@ private fun FlyScreen(
         val nearRouteAirport = la != null && lo != null && groundAirports.any { (id, p) ->
             com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.first, p.second) < 4.0 && (GroundStore.has(ctxCharts, id) || AipStore.has(ctxCharts, id))
         }
-        val onGround = gsKt != null && gsKt < 40.0 && nearRouteAirport
-        val airborne = gsKt != null && gsKt > 60.0
-        LaunchedEffect(onGround, airborne) {
-            if (onGround) {
-                when (layout) {
-                    FlyLayout.SIDE_BY_SIDE -> if (mfdPane == MfdPane.MAP) onMfdPane(MfdPane.GROUND)
-                    FlyLayout.TABLETOP -> if (tablePane == TablePane.MAP) tablePane = TablePane.GROUND
-                    FlyLayout.SINGLE -> if (coverPane == CoverPane.MAP || coverPane == CoverPane.PFD) onCoverPane(CoverPane.GROUND)
+        // Flight phase with debounce: a phase only changes after its condition has held for 10 s,
+        // so GPS jitter near the limits never flips it back and forth. Panels switch only on the
+        // phase EDGE (Ground -> Air, Air -> Ground), once; the first phase after start-up is taken
+        // silently, and a panel the user picked stays until the next real transition.
+        val rawPhase = when {
+            gsKt != null && gsKt > 60.0 -> "AIR"
+            gsKt != null && gsKt < 40.0 && nearRouteAirport -> "GROUND"
+            else -> null
+        }
+        var phase by rememberSaveable { mutableStateOf<String?>(null) }
+        // Current panel choices, read after the debounce (not the values when the timer started).
+        val panesNow by androidx.compose.runtime.rememberUpdatedState(Triple(mfdPane, tablePane, coverPane))
+        val layoutNow by androidx.compose.runtime.rememberUpdatedState(layout)
+        LaunchedEffect(rawPhase) {
+            if (rawPhase == null || rawPhase == phase) return@LaunchedEffect
+            kotlinx.coroutines.delay(10_000)
+            val prev = phase
+            phase = rawPhase
+            if (prev == null || !autoSwitchPanes(ctxCharts)) return@LaunchedEffect
+            val (mNow, tNow, cNow) = panesNow
+            if (rawPhase == "GROUND") {
+                when (layoutNow) {
+                    FlyLayout.SIDE_BY_SIDE -> if (mNow == MfdPane.MAP) onMfdPane(MfdPane.GROUND)
+                    FlyLayout.TABLETOP -> if (tNow == TablePane.MAP) tablePane = TablePane.GROUND
+                    FlyLayout.SINGLE -> if (cNow == CoverPane.MAP) onCoverPane(CoverPane.GROUND)
                 }
-            } else if (airborne) {
-                if (mfdPane == MfdPane.GROUND) onMfdPane(MfdPane.MAP)
-                if (tablePane == TablePane.GROUND) tablePane = TablePane.MAP
-                if (coverPane == CoverPane.GROUND) onCoverPane(CoverPane.PFD)
+            } else {
+                if (mNow == MfdPane.GROUND) onMfdPane(MfdPane.MAP)
+                if (tNow == TablePane.GROUND) tablePane = TablePane.MAP
+                if (cNow == CoverPane.GROUND) onCoverPane(CoverPane.PFD)
             }
         }
         LaunchedEffect(approaching) {
             if (approaching && !switchedForApproach && to != null && ChartStore.list(ctxCharts, to.ident).isNotEmpty()) {
                 switchedForApproach = true
-                if (layout == FlyLayout.SIDE_BY_SIDE) onMfdPane(MfdPane.CHARTS)
-                if (layout == FlyLayout.TABLETOP) tablePane = TablePane.CHARTS
+                if (!autoSwitchPanes(ctxCharts)) return@LaunchedEffect
+                if (layout == FlyLayout.SIDE_BY_SIDE && mfdPane == MfdPane.MAP) onMfdPane(MfdPane.CHARTS)
+                if (layout == FlyLayout.TABLETOP && tablePane == TablePane.MAP) tablePane = TablePane.CHARTS
             }
         }
 

@@ -92,6 +92,11 @@ fun SettingsScreen(
             ) { flight.setAltitudeMode(it) }
             Hint("AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.")
 
+            Section("PANEL AUTO-SWITCH")
+            var autoSw by remember { mutableStateOf(autoSwitchPanes(ctx)) }
+            ChoiceRow(listOf(true to "ON", false to "OFF"), autoSw) { autoSw = it; setAutoSwitchPanes(ctx, it) }
+            Hint("ON: after landing near a route airport the map panel changes to TAXI, after take-off back to MAP, and on descent near the destination to CHARTS. It happens once per change of flight phase and only from the MAP panel, never while you are reading another panel.")
+
             Section("ALTIMETER (QNH)")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${"%.0f".format(nav.qnhHpa)} hPa", color = Av.cyan, fontSize = 16.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
