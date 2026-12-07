@@ -38,11 +38,13 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val states = remember { mutableStateMapOf<String, BasemapPacks.State>() }
     var tick by remember { mutableStateOf(0) }
     var enabled by remember { mutableStateOf(BasemapPacks.enabled(ctx)) }
+    var freeBytes by remember { mutableStateOf(BasemapPacks.freeBytes(ctx)) }
 
     LaunchedEffect(tick) {
         while (true) {
             val s = withContext(Dispatchers.IO) { BasemapPacks.PACKS.associate { it.id to BasemapPacks.state(ctx, it) } }
             states.putAll(s)
+            freeBytes = withContext(Dispatchers.IO) { BasemapPacks.freeBytes(ctx) }
             delay(if (s.values.any { it is BasemapPacks.State.Downloading }) 1000 else 4000)
         }
     }
@@ -86,7 +88,14 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             )
                         }
                         is BasemapPacks.State.Failed -> Text(st.reason, color = Av.amber, fontSize = 12.sp)
-                        else -> Text("About ${p.approxMb} MB", color = Av.dim, fontSize = 12.sp)
+                        else -> {
+                            val needed = p.approxMb * 1_000_000L + 300_000_000L
+                            Text(
+                                "Size ${"%,d".format(p.approxMb)} MB · free on phone ${"%.1f".format(freeBytes / 1e9)} GB" +
+                                    if (freeBytes < needed) " · not enough space" else "",
+                                color = if (freeBytes < needed) Av.red else Av.dim, fontSize = 12.sp
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (st) {
@@ -97,8 +106,14 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                                 AvButton("DELETE", color = Av.red) { BasemapPacks.delete(ctx, p); tick++ }
                             }
                             else -> {
-                                AvButton("DOWNLOAD (WI-FI)") { BasemapPacks.startDownload(ctx, p, wifiOnly = true); tick++ }
-                                AvButton("USE MOBILE DATA", color = Av.amber) { BasemapPacks.startDownload(ctx, p, wifiOnly = false); tick++ }
+                                // Room for the pack plus a margin, so the phone is never filled to the brim.
+                                val needed = p.approxMb * 1_000_000L + 300_000_000L
+                                val enough = freeBytes >= needed
+                                AvButton("DOWNLOAD (WI-FI)", enabled = enough) { BasemapPacks.startDownload(ctx, p, wifiOnly = true); tick++ }
+                                // Mobile data only for the small overview pack.
+                                if (p.approxMb < 100) AvButton("USE MOBILE DATA", color = Av.amber, enabled = enough) {
+                                    BasemapPacks.startDownload(ctx, p, wifiOnly = false); tick++
+                                }
                             }
                         }
                     }

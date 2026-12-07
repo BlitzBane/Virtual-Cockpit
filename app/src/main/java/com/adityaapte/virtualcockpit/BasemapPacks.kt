@@ -25,9 +25,12 @@ object BasemapPacks {
     /** Order matters: later packs draw on top (detail over the world overview). */
     val PACKS = listOf(
         Pack("world-low", "World overview (zoom 0-6)", 45, -180.0, -85.0, 180.0, 85.0),
-        Pack("india", "India (zoom 0-12)", 705, 67.5, 5.5, 98.0, 37.5),
+        Pack("india", "India (zoom 0-13)", 1420, 67.5, 5.5, 98.0, 37.5),
         Pack("us-northeast", "US Northeast · New York (zoom 0-12)", 287, -80.5, 38.5, -69.5, 45.5)
     )
+
+    /** Free space where packs are stored, bytes. */
+    fun freeBytes(ctx: Context): Long = runCatching { android.os.StatFs(dir(ctx).absolutePath).availableBytes }.getOrDefault(0L)
 
     fun dir(ctx: Context): File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "basemaps").apply { mkdirs() }
     fun file(ctx: Context, p: Pack) = File(dir(ctx), "${p.id}.pmtiles")
