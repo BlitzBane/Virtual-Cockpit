@@ -16,6 +16,7 @@
     <application
         android:name=".VirtualCockpitApp"
         android:allowBackup="true"
+        android:hasFragileUserData="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"

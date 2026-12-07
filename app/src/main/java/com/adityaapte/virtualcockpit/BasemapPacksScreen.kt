@@ -27,7 +27,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -39,6 +43,26 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     var tick by remember { mutableStateOf(0) }
     var enabled by remember { mutableStateOf(BasemapPacks.enabled(ctx)) }
     var freeBytes by remember { mutableStateOf(BasemapPacks.freeBytes(ctx)) }
+    val scope = rememberCoroutineScope()
+    var importMsg by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        importing = true
+        importMsg = "Checking the file…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    BasemapPacks.importFrom(ctx, uri) { done, total ->
+                        importMsg = "Copying ${"%,d".format(done / 1_000_000)}" + (if (total > 0) " of ${"%,d".format(total / 1_000_000)}" else "") + " MB…"
+                    }
+                }
+            }
+            importing = false
+            importMsg = r.fold({ "Installed ${it.name} from the file (verified)." }, { "Import failed: ${it.message}" })
+            tick++
+        }
+    }
 
     LaunchedEffect(tick) {
         while (true) {
@@ -63,6 +87,27 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     "Each pack is a single file on this phone. Install World overview too, so the map is never blank outside a region.",
                 color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp
             )
+            Column(
+                Modifier.fillMaxWidth().background(Av.panel, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("INSTALL FROM A FILE (NO DOWNLOAD)", color = Av.cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+                Text(
+                    "Already have a pack file (india.pmtiles, world-low.pmtiles, us-northeast.pmtiles), e.g. copied from a PC to Download? " +
+                        "Pick it here: it is checked, copied in and verified in about a minute.",
+                    color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
+                )
+                AvButton(if (importing) "IMPORTING…" else "IMPORT PACK FILE", enabled = !importing) { picker.launch(arrayOf("*/*")) }
+                importMsg?.let { Text(it, color = if (it.startsWith("Import failed")) Av.amber else Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
+                Text(
+                    "From a PC with adb, copy straight into place (no import step):\nadb push india.pmtiles ${BasemapPacks.dir(ctx).absolutePath.replace("/storage/emulated/0", "/sdcard")}/",
+                    color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, lineHeight = 15.sp
+                )
+                Text(
+                    "Packs stay on the phone through app updates. A pack that is present and complete is never downloaded again.",
+                    color = Av.dim, fontSize = 11.sp, lineHeight = 15.sp
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Use offline basemap", color = Av.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 AvButton(if (enabled) "ON" else "OFF", selected = enabled) {
@@ -77,7 +122,7 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                 ) {
                     Text(p.name, color = Av.cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     when (st) {
-                        is BasemapPacks.State.Installed -> Text("Installed · ${"%,d".format(st.bytes / 1_000_000)} MB", color = Av.green, fontSize = 13.sp)
+                        is BasemapPacks.State.Installed -> Text("Installed · verified complete · ${"%,d".format(st.bytes / 1_000_000)} MB", color = Av.green, fontSize = 13.sp)
                         is BasemapPacks.State.Downloading -> {
                             val frac = if (st.total > 0) st.done.toFloat() / st.total else 0f
                             LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth(), color = Av.cyan, trackColor = Av.line)

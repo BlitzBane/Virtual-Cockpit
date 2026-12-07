@@ -36,12 +36,90 @@ object BasemapPacks {
     fun file(ctx: Context, p: Pack) = File(dir(ctx), "${p.id}.pmtiles")
     private fun partFile(ctx: Context, p: Pack) = File(dir(ctx), "${p.id}.pmtiles.download")
 
-    /** A complete PMTiles v3 file starts with the bytes "PMTiles". */
-    fun isInstalled(ctx: Context, p: Pack): Boolean {
-        val f = file(ctx, p)
-        if (!f.isFile || f.length() < 127) return false
-        val head = runCatching { f.inputStream().use { s -> ByteArray(7).also { s.read(it) } } }.getOrNull() ?: return false
-        return String(head) == "PMTiles"
+    /** Installed = present and complete (see [verify]); a present, verified pack is never downloaded again. */
+    fun isInstalled(ctx: Context, p: Pack): Boolean = verify(file(ctx, p)) == null
+
+    private const val HEADER = 127
+
+    private fun u64(b: ByteArray, at: Int): Long {
+        var v = 0L
+        for (i in 7 downTo 0) v = (v shl 8) or (b[at + i].toLong() and 0xFF)
+        return v
+    }
+
+    private fun i32(b: ByteArray, at: Int): Int =
+        (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8) or ((b[at + 2].toInt() and 0xFF) shl 16) or (b[at + 3].toInt() shl 24)
+
+    /**
+     * Checks a PMTiles v3 header against the file length: every section the header declares
+     * (directories, metadata, tile data) must lie inside the file. Catches truncated or partial
+     * copies in microseconds without hashing 1.4 GB. Returns null when complete, else the reason.
+     */
+    fun verifyHeader(head: ByteArray, length: Long): String? {
+        if (head.size < HEADER) return "file too short"
+        if (String(head, 0, 7, Charsets.US_ASCII) != "PMTiles") return "not a PMTiles file"
+        if (head[7].toInt() != 3) return "unsupported PMTiles version ${head[7]}"
+        val end = listOf(8, 24, 40, 56).maxOf { u64(head, it) + u64(head, it + 8) }
+        if (end <= HEADER) return "damaged header"
+        if (length < end) return "incomplete: ${"%,d".format(length / 1_000_000)} of ${"%,d".format(end / 1_000_000)} MB"
+        return null
+    }
+
+    fun verify(f: File): String? {
+        if (!f.isFile) return "missing"
+        val head = runCatching { f.inputStream().use { s -> ByteArray(HEADER).also { b -> var n = 0; while (n < HEADER) { val r = s.read(b, n, HEADER - n); if (r < 0) break; n += r } } } }
+            .getOrNull() ?: return "unreadable"
+        return verifyHeader(head, f.length())
+    }
+
+    /** Which pack a file is: by its name ("india.pmtiles", "india (1).pmtiles"), else by the bounds in its header. */
+    fun packFor(name: String?, head: ByteArray): Pack? {
+        val n = name?.lowercase().orEmpty()
+        PACKS.firstOrNull { n.startsWith(it.id) }?.let { return it }
+        if (head.size < HEADER) return null
+        val w = i32(head, 102) / 1e7; val so = i32(head, 106) / 1e7; val e = i32(head, 110) / 1e7; val no = i32(head, 114) / 1e7
+        return PACKS.minByOrNull { p -> kotlin.math.abs(p.west - w) + kotlin.math.abs(p.south - so) + kotlin.math.abs(p.east - e) + kotlin.math.abs(p.north - no) }
+            ?.takeIf { p -> kotlin.math.abs(p.west - w) + kotlin.math.abs(p.south - so) + kotlin.math.abs(p.east - e) + kotlin.math.abs(p.north - no) < 8.0 }
+    }
+
+    /**
+     * Installs a pack from a file the user picked (e.g. copied from a PC to Download/): checks the
+     * header, copies it into the pack folder, verifies the copy, then swaps it in. Takes about a
+     * minute for India instead of a 30-minute download. Call off the main thread.
+     */
+    fun importFrom(ctx: Context, uri: Uri, progress: (done: Long, total: Long) -> Unit): Pack {
+        val cr = ctx.contentResolver
+        var name: String? = null
+        var size = -1L
+        cr.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) }
+                c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+            }
+        }
+        val head = cr.openInputStream(uri)?.use { s -> ByteArray(HEADER).also { b -> var n = 0; while (n < HEADER) { val r = s.read(b, n, HEADER - n); if (r < 0) break; n += r } } }
+            ?: error("cannot open the file")
+        val p = packFor(name, head) ?: error("${name ?: "this file"} is not one of this app's map packs")
+        if (size > 0) verifyHeader(head, size)?.let { error("${name ?: "file"}: $it") }
+        if (size > 0 && freeBytes(ctx) < size + 200_000_000L) error("not enough free space for ${"%,d".format(size / 1_000_000)} MB")
+        cancel(ctx, p)
+        val part = partFile(ctx, p)
+        cr.openInputStream(uri)?.use { input ->
+            part.outputStream().use { out ->
+                val buf = ByteArray(1 shl 20)
+                var done = 0L
+                while (true) {
+                    val r = input.read(buf)
+                    if (r < 0) break
+                    out.write(buf, 0, r); done += r
+                    progress(done, size)
+                }
+            }
+        } ?: error("cannot read the file")
+        verify(part)?.let { part.delete(); error("copy check failed: $it") }
+        file(ctx, p).delete()
+        if (!part.renameTo(file(ctx, p))) { part.delete(); error("could not move the pack into place") }
+        return p
     }
 
     fun installed(ctx: Context) = PACKS.filter { isInstalled(ctx, it) }
@@ -101,7 +179,7 @@ object BasemapPacks {
                     val part = partFile(ctx, p)
                     val head = runCatching { part.inputStream().use { s -> ByteArray(7).also { b -> s.read(b) } } }.getOrNull()
                     prefs.edit().remove(idKey(p)).apply()
-                    if (head != null && String(head) == "PMTiles") {
+                    if (head != null && String(head) == "PMTiles" && verify(part) == null) {
                         file(ctx, p).delete()
                         part.renameTo(file(ctx, p))
                         State.Installed(file(ctx, p).length())
