@@ -13,6 +13,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -33,3 +35,17 @@ jobs:
           name: virtual-cockpit-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Publish the debug APK as a pre-release (one per build) so it can be
+      # downloaded without a GitHub sign-in. Skipped for pull_request events.
+      - name: Publish debug pre-release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk virtual-cockpit-debug.apk
+          gh release create "debug-build-${{ github.run_number }}" virtual-cockpit-debug.apk \
+            --prerelease \
+            --target "${{ github.sha }}" \
+            --title "Debug build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
+            --notes "Debug APK built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Installs as a separate app (package suffix .debug) next to the Play version. Not for Play upload."
