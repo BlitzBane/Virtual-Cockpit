@@ -126,6 +126,7 @@ fun FlySoftkeys(
     onAttitudeMode: (AttitudeMode) -> Unit,
     onRecord: () -> Unit,
     onLock: () -> Unit,
+    onLevel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -170,6 +171,7 @@ fun FlySoftkeys(
         }
         AvButton(attLabel) { onAttitudeMode(nextAtt) }
 
+        AvButton("LEVEL", color = Av.green, onClick = onLevel)
         AvButton(if (nav.recording) "● REC" else "REC", selected = nav.recording, color = Av.red, onClick = onRecord)
         AvButton("LOCK", color = Av.amber, onClick = onLock)
     }

@@ -90,6 +90,20 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hasPermission = flight.hasLocationPermission()
         flight.setUiVisible(true)
+        askNotificationPermissionOnce()
+    }
+
+    private var askedNotifications = false
+    private val requestNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** The recording notification (and with it the Stop action) is hidden on Android 13+ until granted. */
+    private fun askNotificationPermissionOnce() {
+        if (askedNotifications || android.os.Build.VERSION.SDK_INT < 33 || !hasPermission) return
+        askedNotifications = true
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     override fun onPause() {

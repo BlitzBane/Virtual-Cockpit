@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.flightdata.NavSource
@@ -40,6 +41,7 @@ fun TabletopControls(
     nav: NavData,
     flight: FlightDataSource,
     onOpenQnh: () -> Unit,
+    onLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -94,7 +96,19 @@ fun TabletopControls(
                 HeadingMode.TRACK -> "GPS TRK"
             }
             BigKey("HDG REF\n$hdgMode", Modifier.weight(1f), Av.cyan) { flight.setHeadingMode(nextHdg) }
-            BigKey("CAL\nATTITUDE", Modifier.weight(1f), Av.green) { flight.calibrateAttitude() }
+            val nextAtt = when (nav.attitudeMode) {
+                AttitudeMode.AUTO -> AttitudeMode.GPS
+                AttitudeMode.GPS -> AttitudeMode.SENSORS
+                AttitudeMode.SENSORS -> AttitudeMode.AUTO
+            }
+            BigKey("ATT\n${nav.attitudeMode.name}", Modifier.weight(1f), Av.cyan) { flight.setAttitudeMode(nextAtt) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigKey("LEVEL", Modifier.weight(1f), Av.green) { flight.levelNow() }
+            BigKey(if (nav.recording) "● REC\nSTOP" else "REC", Modifier.weight(1f), Av.red) {
+                if (nav.recording) flight.stopRecording("user") else flight.startRecording("user")
+            }
+            BigKey("LOCK", Modifier.weight(1f), Av.amber, onLock)
         }
     }
 }

@@ -239,7 +239,7 @@ private fun FlyScreen(
                             )
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 when (tablePane) {
-                                    TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh)
+                                    TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
                                     TablePane.GNSS -> gnss(Modifier.fillMaxSize())
                                 }
@@ -270,7 +270,8 @@ private fun FlyScreen(
                     onHeadingMode = { flight.setHeadingMode(it) },
                     onAttitudeMode = { flight.setAttitudeMode(it) },
                     onRecord = { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") },
-                    onLock = onLock
+                    onLock = onLock,
+                    onLevel = { flight.levelNow() }
                 )
             }
         }

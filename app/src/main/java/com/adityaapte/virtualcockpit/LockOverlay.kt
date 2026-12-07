@@ -59,7 +59,8 @@ fun LockOverlay(onUnlock: () -> Unit) {
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
+                // Sit above the softkey row so the keys stay visible (they are locked anyway).
+                .padding(bottom = 72.dp)
                 .size(width = 240.dp, height = 52.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(Av.panel)

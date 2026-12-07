@@ -89,6 +89,18 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                 color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
             )
             Text(
+                "Before the flight: set this app's battery use to Unrestricted, so the phone never pauses the recorder.",
+                color = Av.amber, fontSize = 12.sp, lineHeight = 16.sp
+            )
+            AvButton("OPEN APP BATTERY SETTINGS", color = Av.amber) {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.fromParts("package", ctx.packageName, null))
+                    )
+                }
+            }
+            Text(
                 "Stored in: Android/data/${ctx.packageName}/files/flights/",
                 color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono
             )

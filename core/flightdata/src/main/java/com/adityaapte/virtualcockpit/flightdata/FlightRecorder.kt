@@ -69,6 +69,7 @@ class FlightRecorder(context: Context, private val appVersion: String) {
         sessionDir = dir
         dropped.set(0)
         queue.clear()
+        segIndex = 0 // numbering restarts in every session folder
 
         manifest = JSONObject().apply {
             put("format", FORMAT_VERSION)

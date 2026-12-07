@@ -240,38 +240,66 @@ class FlightDataSource(context: Context) {
         recorder.log("EVT,${FlightRecorder.nowMs()},settings,qnh=${n.qnhHpa};alt=${n.altitudeMode};hdg=${n.headingMode};att=${n.attitudeMode};mount=${n.mountMode};rot=$displayRotation;tabletop=$tabletop")
     }
 
-    // ---- Foldable tabletop posture -------------------------------------------------------
-    // In tabletop the motion sensors sit in the upright (screen) half, which leans back from
-    // vertical by (hinge - 90) degrees. The flat half rests on the tray/table and is the level
-    // reference, so pitch is corrected by the hinge angle. Without a hinge sensor we fall back
-    // to a one-off "level now" when the phone enters tabletop.
+    // ---- Foldable tabletop posture ----------------------------------------------------------
+    // In tabletop the sensors sit in the upright screen half, which leans back by an unknown
+    // amount (the Fold's hinge sensor only reports 0/90/180). So the attitude is re-levelled
+    // automatically once the phone has been still for a few seconds after entering tabletop or
+    // after the hinge moves (assumes the flat half rests on something level), and LEVEL does it
+    // on demand.
     @Volatile private var tabletop = false
-    @Volatile private var hingeDeg: Double? = null
     private var hingeListener: SensorEventListener? = null
     private var autoCalibrated = false
+    @Volatile private var levelOnSettle = false
+    private var stillSinceNs = 0L
 
     fun setTabletop(on: Boolean) {
         if (on == tabletop) return
         tabletop = on
-        if (on && hingeSensor() == null) {
-            calibrateAttitude()
+        recorder.log("EVT,${FlightRecorder.nowMs()},tabletop,$on")
+        if (on) {
+            levelOnSettle = true
+            stillSinceNs = 0L
+        } else {
+            levelOnSettle = false
+            if (autoCalibrated) {
+                calibInv = null
+                autoCalibrated = false
+            }
+        }
+    }
+
+    /** Level the attitude now (phone held or resting in its flying position, wings level). */
+    fun levelNow() {
+        recorder.log("EVT,${FlightRecorder.nowMs()},level,manual")
+        calibrateAttitude()
+    }
+
+    /** Called from the gyro stream: re-level after the phone has been still for [SETTLE_NS]. */
+    private fun checkSettle(event: SensorEvent) {
+        if (!levelOnSettle) return
+        val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+        val still = x * x + y * y + z * z < STILL_RAD2
+        if (!still) { stillSinceNs = 0L; return }
+        if (stillSinceNs == 0L) { stillSinceNs = event.timestamp; return }
+        if (event.timestamp - stillSinceNs >= SETTLE_NS) {
+            levelOnSettle = false
             autoCalibrated = true
-        } else if (!on && autoCalibrated) {
-            calibInv = null
-            autoCalibrated = false
+            recorder.log("EVT,${FlightRecorder.nowMs()},level,auto_settle")
+            calibrateAttitude()
         }
     }
 
     private fun hingeSensor(): Sensor? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) sensorManager.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) else null
 
+    /** Hinge angle is logged only (for analysis) and re-arms level-on-settle when it changes. */
     private fun startHinge() {
         if (hingeListener != null) return
         val s = hingeSensor() ?: return
         hingeListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                hingeDeg = event.values[0].toDouble()
                 if (recorder.isRecording) recorder.log("HNG,${event.timestamp / 1_000_000},${event.values[0]}")
+                if (tabletop) { levelOnSettle = true; stillSinceNs = 0L }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
@@ -281,12 +309,6 @@ class FlightDataSource(context: Context) {
     private fun stopHinge() {
         hingeListener?.let { sensorManager.unregisterListener(it) }
         hingeListener = null
-    }
-
-    /** Pitch of the flat half when in tabletop, else the sensor pitch unchanged. */
-    private fun tabletopPitch(sensorPitch: Double): Double {
-        val h = hingeDeg
-        return if (tabletop && h != null && h in 30.0..170.0) sensorPitch + (h - 90.0) else sensorPitch
     }
 
     fun setMountMode(mode: MountMode) {
@@ -736,7 +758,7 @@ class FlightDataSource(context: Context) {
                 val calib = calibInv
                 val use = if (calib == null) mapped else multiply3x3(calib, mapped, rel)
                 val (rawPitch, roll) = pitchRollFromMatrix(use, mountStyle)
-                val pitch = tabletopPitch(rawPitch)
+                val pitch = rawPitch
                 if (recorder.isRecording) recorder.log(quat("GRV", event))
                 publish { it.copy(sensorPitchDeg = pitch, sensorRollDeg = roll, mountStyle = mountStyle) }
             }
@@ -791,6 +813,7 @@ class FlightDataSource(context: Context) {
                             smoothed
                         } else null
                         if (recorder.isRecording) recorder.log(vec("GYR", event))
+                        checkSettle(event)
                         publish {
                             it.copy(
                                 gyroX = event.values[0].toDouble(),
@@ -1042,6 +1065,8 @@ class FlightDataSource(context: Context) {
         private const val AUTO_REC_MPS = 15.4          // 30 kt
         private const val AUTO_STOP_SLOW_MS = 15 * 60_000L
         private const val NAV_LOG_MS = 200L
+        private const val SETTLE_NS = 3_000_000_000L
+        private const val STILL_RAD2 = 0.03f * 0.03f
 
         private fun appVersion(c: Context): String = runCatching {
             val p = c.packageManager.getPackageInfo(c.packageName, 0)
