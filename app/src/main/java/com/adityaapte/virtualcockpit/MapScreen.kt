@@ -373,6 +373,7 @@ fun MapScreen(
                             mapViewRef?.getMapAsync { map ->
                                 val z = ((targetZoom ?: map.cameraPosition.zoom) - 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
                                 targetZoom = z
+                                ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putFloat("map_zoom", z.toFloat()).apply()
                                 map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
                             }
                         }
@@ -387,6 +388,7 @@ fun MapScreen(
                             mapViewRef?.getMapAsync { map ->
                                 val z = ((targetZoom ?: map.cameraPosition.zoom) + 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
                                 targetZoom = z
+                                ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putFloat("map_zoom", z.toFloat()).apply()
                                 map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
                             }
                         }

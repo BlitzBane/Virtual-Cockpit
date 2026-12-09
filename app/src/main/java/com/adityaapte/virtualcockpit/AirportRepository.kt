@@ -3,6 +3,7 @@ package com.adityaapte.virtualcockpit
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlin.math.roundToInt
@@ -30,11 +31,29 @@ class AirportRepository private constructor(
             }
     }
 
+    private val seedLock = kotlinx.coroutines.sync.Mutex()
+    private val prefs = context.getSharedPreferences("airport_db", Context.MODE_PRIVATE)
+    /** Marker written only after every table is fully seeded; tied to the DB schema version. */
+    private val seedKey = "seed_complete_v${AirportDatabase.VERSION}"
+    @Volatile private var seeded = prefs.getBoolean(seedKey, false)
+
+    /**
+     * Builds the airport database from the bundled CSVs. A seed cut short (app killed, phone call)
+     * leaves no "complete" marker, so the next call wipes the partial tables and seeds again;
+     * callers wait for the seed rather than reading half a table.
+     */
     suspend fun ensureSeededFromAssets() = withContext(Dispatchers.IO) {
-        seedAirportsIfNeeded()
-        seedRunwaysIfNeeded()
-        seedFrequenciesIfNeeded()
-        seedNavaidsIfNeeded()
+        if (seeded) return@withContext
+        seedLock.withLock {
+            if (seeded) return@withLock
+            AirportDatabase.get(context).clearAllTables()
+            seedAirportsIfNeeded()
+            seedRunwaysIfNeeded()
+            seedFrequenciesIfNeeded()
+            seedNavaidsIfNeeded()
+            prefs.edit().putBoolean(seedKey, true).commit()
+            seeded = true
+        }
     }
 
     suspend fun queryVisible(
