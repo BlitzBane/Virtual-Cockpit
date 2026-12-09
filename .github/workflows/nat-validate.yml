@@ -24,21 +24,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Fetch NAT message
         run: |
-          # FAA moved the public NAT feed in 2026 (nms.aim.faa.gov); the old page is the fallback.
-          curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://nms.aim.faa.gov/nat \
-            || curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://www.notams.faa.gov/common/nat.html
+          # FAA moved the public NAT feed in 2026: nms.aim.faa.gov is a web app that reads a JSON file.
+          for u in https://nms.aim.faa.gov/datanat/nat.json https://nms.aim.faa.gov/data/nat/nat.json; do
+            code=$(curl -s -A "VirtualCockpit-CI" -o /tmp/nat.json -w '%{http_code} %{content_type}' "$u"); echo "$u: $code"
+            case "$code" in 200*json*) cp /tmp/nat.json /tmp/nat.html; break;; esac
+          done
           ls -la /tmp/nat.html
-          file /tmp/nat.html
-          # nms.aim.faa.gov is a single-page app: list the script bundles and the API paths they call.
-          for js in $(grep -o 'src="[^"]*\.js"' /tmp/nat.html | sed 's/src="//; s/"$//'); do
-            echo "bundle: $js"
-            curl -sfL "https://nms.aim.faa.gov/$js" -o /tmp/b.js || continue
-            grep -oE '"(https?://[^"]{0,80}|/[a-zA-Z0-9_/.-]{0,80})(nat|NAT|track|Track|api|notam)[a-zA-Z0-9_/.?=&-]{0,80}"' /tmp/b.js | sort -u | head -60
-            grep -oE '.{60}[Nn]at[A-Z][a-zA-Z]*.{60}' /tmp/b.js | head -20
-          done
-          for u in https://nms.aim.faa.gov/api/nat https://nms.aim.faa.gov/nmsapi/nat https://nms.aim.faa.gov/api/v1/nat https://nms.aim.faa.gov/nat/tracks; do
-            echo "probe $u: $(curl -s -o /tmp/p.out -w '%{http_code} %{content_type}' "$u")"; head -c 300 /tmp/p.out; echo
-          done
+          # Public NOTAM data: print its shape so the parser can be checked against it.
+          head -c 2500 /tmp/nat.html; echo
+          python3 -c "import json;d=json.load(open('/tmp/nat.html'));print(type(d).__name__, list(d)[:20] if isinstance(d,dict) else (len(d), d[0] if d else None))" || true
+
       - name: Parse
         env:
           NAT_HTML: /tmp/nat.html
