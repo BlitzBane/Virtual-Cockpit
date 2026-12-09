@@ -173,10 +173,20 @@ def simplify(pts, max_pts=FLIGHT_PTS):
     return out
 
 
+def same_flight_across_gap(a, b):
+    """Oceanic and remote legs have hours without feeder coverage: a gap still belongs to one flight
+    when both sides are at cruise (>= 15,000 ft) and the implied ground speed is airliner-like."""
+    dt = b[0] - a[0]
+    if dt > 14 * 3600 or a[3] is None or b[3] is None or a[3] < 15000 or b[3] < 15000:
+        return False
+    kt = dist_nm(a[1], a[2], b[1], b[2]) / (dt / 3600.0)
+    return 250 <= kt <= 700
+
+
 def split_flights(points):
     flights, cur = [], []
     for p in points:
-        if cur and (p[0] - cur[-1][0] > 1200):
+        if cur and (p[0] - cur[-1][0] > 1200) and not same_flight_across_gap(cur[-1], p):
             flights.append(cur); cur = []
         cur.append(p)
     if cur:
