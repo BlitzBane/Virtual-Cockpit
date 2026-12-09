@@ -54,6 +54,14 @@ jobs:
           head -c 7 "$d/world-low.pmtiles" | grep -q PMTiles
           ls -la "$d"
 
+      - name: Fetch flight-number routes (VRS standing data, CC0)
+        run: |
+          set -e
+          curl -sfL --retry 5 -o /tmp/sd.tgz https://codeload.github.com/vradarserver/standing-data/tar.gz/refs/heads/main
+          mkdir -p /tmp/sd && tar -xzf /tmp/sd.tgz -C /tmp/sd --strip-components=1
+          python3 -I tools/routes/build_routes.py /tmp/sd app/src/main/assets/routes
+          ls -la app/src/main/assets/routes
+
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 

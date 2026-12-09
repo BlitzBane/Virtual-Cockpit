@@ -192,19 +192,50 @@ private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: F
 
 @Composable
 private fun NewFlight(onSave: (FlightPlan) -> Unit) {
+    val ctx = LocalContext.current
     var from by remember { mutableStateOf<Waypoint?>(null) }
     var to by remember { mutableStateOf<Waypoint?>(null) }
     var flight by remember { mutableStateOf("") }
+    var lookup by remember { mutableStateOf<FlightRoutes.Result?>(null) }
+    LaunchedEffect(flight) {
+        lookup = null
+        if (com.adityaapte.virtualcockpit.navmath.FlightNumbers.parse(flight) == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val r = FlightRoutes.lookup(ctx, flight)
+        lookup = r
+        // Fill an empty form straight away when the flight has a single leg.
+        if (r is FlightRoutes.Result.Found && r.legs.size == 1 && from == null && to == null) {
+            from = r.legs[0].from; to = r.legs[0].to
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AirportSearchField("FROM", from) { from = it }
-        AirportSearchField("TO", to) { to = it }
         OutlinedTextField(
             value = flight, onValueChange = { flight = it.uppercase().take(8) }, singleLine = true,
-            placeholder = { Text("Flight no. (optional)", color = Av.dim, fontSize = 13.sp) },
+            placeholder = { Text("Flight no., e.g. 6E 2098 (optional)", color = Av.dim, fontSize = 13.sp) },
             textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth()
         )
+        when (val r = lookup) {
+            is FlightRoutes.Result.Found -> {
+                r.legs.forEach { leg ->
+                    val picked = from?.ident == leg.from.ident && to?.ident == leg.to.ident
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${leg.from.ident} → ${leg.to.ident}", color = if (picked) Av.green else Av.magenta,
+                            fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        Text(leg.to.name, color = Av.dim, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (!picked) AvChip("USE") { from = leg.from; to = leg.to } else Text("✓", color = Av.green, fontSize = 14.sp)
+                    }
+                }
+                Text("Route from crowd-sourced data, may be out of date. Check your ticket.", color = Av.dim, fontSize = 11.sp)
+            }
+            is FlightRoutes.Result.Unresolved -> Text("${r.callsign}: ${r.codes.joinToString(" → ")} (airport not in the database, pick below)", color = Av.amber, fontSize = 12.sp)
+            FlightRoutes.Result.NotFound -> Text("No route known for this flight. Pick the airports below.", color = Av.dim, fontSize = 12.sp)
+            FlightRoutes.Result.NoData -> Text("Flight lookup data isn't in this build.", color = Av.dim, fontSize = 12.sp)
+            else -> {}
+        }
+        AirportSearchField("FROM", from) { from = it }
+        AirportSearchField("TO", to) { to = it }
         AvButton("SAVE FLIGHT", color = Av.green, enabled = from != null && to != null && from?.ident != to?.ident) {
             onSave(FlightPlan(FlightPlanStore.newId(), from!!, to!!, flight = flight.trim().ifBlank { null }))
         }

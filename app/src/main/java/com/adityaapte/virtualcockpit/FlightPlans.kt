@@ -141,7 +141,11 @@ object FlightPackDownloader {
     fun start(ctx: Context, plan: FlightPlan, force: Boolean = false) {
         if (isRunning(plan.id)) return
         val app = ctx.applicationContext
-        val initial = steps(app, plan)
+        // Anything already on the phone (from this flight or another one sharing an airport)
+        // is ticked before the run starts, so the count never drops and only gaps download.
+        val initial = steps(app, plan).map { s ->
+            if (!force && alreadyDone(app, plan, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+        }
         publish(PackState(plan.id, initial, true))
         jobs[plan.id] = scope.launch {
             var cur = initial
@@ -150,6 +154,8 @@ object FlightPackDownloader {
                 publish(PackState(plan.id, cur, true))
             }
             for (s in initial) {
+                if (s.st == St.DONE) continue
+                // Another flight's download may have fetched this airport since we started.
                 if (!force && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
                 var attempt = 0
                 while (true) {
