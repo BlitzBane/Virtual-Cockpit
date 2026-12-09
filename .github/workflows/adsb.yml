@@ -1,0 +1,101 @@
+name: adsb.lol India data
+
+# Builds two products from the adsb.lol globe history (ODbL 1.0) and publishes them as assets of
+# the "adsb-india" release, where the app's Flight Pack and Relive download them:
+#   traffic-india-YYYY-MM-DD.bin  every aircraft over India that day, 30 s points (Relive traffic replay)
+#   fragments-YYYY-MM-DD.json.gz  departure/arrival paths near Indian airports (input to the next file)
+#   india-typical.json.gz         typical as-flown departure/arrival tracks per airport, runway, direction
+# The cloud workspace that writes this app cannot reach adsb.lol; GitHub's runners can.
+on:
+  push:
+    paths:
+      - "tools/adsb/**"
+      - ".github/workflows/adsb.yml"
+  schedule:
+    - cron: "40 7 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many recent days to (re)process"
+        default: "3"
+
+concurrency:
+  group: adsb-india
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: adsb-india
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Release and reference data
+        run: |
+          gh release view "$REL" > /dev/null 2>&1 || gh release create "$REL" --prerelease --title "adsb.lol India data (ODbL)" \
+            --notes "Derived from the adsb.lol globe history (https://www.adsb.lol), licensed ODbL 1.0. Typical tracks are as-flown paths, not published procedures. Not for navigation."
+          mkdir -p ref
+          curl -sfL --retry 5 -o ref/airports.csv https://davidmegginson.github.io/ourairports-data/airports.csv
+          curl -sfL --retry 5 -o ref/runways.csv https://davidmegginson.github.io/ourairports-data/runways.csv
+          wc -l ref/*.csv
+          gh release view "$REL" --json assets --jq '.assets[].name' | sort > have.txt || true
+          echo "Assets already published: $(wc -l < have.txt)"
+
+      - name: Pick days
+        id: days
+        run: |
+          N="${{ github.event.inputs.days }}"
+          if [ -z "$N" ]; then if [ "${{ github.event_name }}" = "schedule" ]; then N=2; else N=3; fi; fi
+          : > tags.txt
+          for Y in $(date -u +%Y) $(date -u -d '-20 day' +%Y); do
+            gh api "repos/adsblol/globe_history_$Y/releases?per_page=40" --jq '.[] | select(.tag_name | test("planes-readsb-prod-0$")) | .tag_name' >> tags.txt 2>/dev/null || echo "no repo globe_history_$Y"
+          done
+          sort -u -r tags.txt | head -n "$N" > pick.txt
+          echo "Latest prod-0 days:"; cat pick.txt
+          test -s pick.txt
+
+      - name: Process days
+        run: |
+          mkdir -p out
+          while read -r TAG; do
+            D=$(echo "$TAG" | sed -E 's/^v([0-9]{4})\.([0-9]{2})\.([0-9]{2}).*/\1-\2-\3/')
+            Y=${D:0:4}
+            if grep -qx "traffic-india-$D.bin" have.txt && grep -qx "fragments-$D.json.gz" have.txt && [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "$D already published"; continue
+            fi
+            echo "::group::$TAG ($D)"
+            rm -rf dl ex; mkdir -p dl ex
+            REPO=adsblol/globe_history_$Y
+            gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+            gh release download "$TAG" --repo "$REPO" --pattern '*.tar*' --dir dl
+            du -sh dl
+            cat $(ls dl/* | sort) | tar -x -C ex --wildcards '*traces/*'
+            rm -rf dl
+            find ex -name 'trace_full_*' | wc -l
+            python3 -I tools/adsb/adsb_india.py ex ref/airports.csv ref/runways.csv "$D" out
+            rm -rf ex
+            ls -la out
+            gh release upload "$REL" "out/traffic-india-$D.bin" "out/fragments-$D.json.gz" --clobber
+            rm -f out/traffic-india-$D.bin
+            echo "::endgroup::"
+          done < pick.txt
+
+      - name: Typical tracks from all published days (last 30)
+        run: |
+          mkdir -p frag
+          gh release view "$REL" --json assets --jq '.assets[].name' | grep '^fragments-' | sort -r | head -n 30 > frags.txt
+          cat frags.txt
+          while read -r F; do gh release download "$REL" --pattern "$F" --dir frag --clobber; done < frags.txt
+          python3 -I tools/adsb/typical_tracks.py out/india-typical.json.gz frag/*.json.gz
+          ls -la out/india-typical.json.gz
+          gh release upload "$REL" out/india-typical.json.gz --clobber
