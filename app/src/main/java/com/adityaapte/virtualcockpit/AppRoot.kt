@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -232,7 +233,7 @@ fun AppRoot(
 
         // Hidden while typing, so the keyboard leaves room for airport suggestions.
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        val imeOpen = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        val imeOpen = WindowInsets.isImeVisible
         if (!imeOpen) BottomNav(selected = section, onSelect = { if (!locked) section = it })
     }
 }
