@@ -23,27 +23,31 @@ object FlightRoutes {
 
     @Volatile private var airlines: Map<String, List<String>>? = null
 
+    /** Gzip ".bin" asset; falls back to a plain copy (older builds' asset merger un-gzipped "*.gz"). */
     private fun lines(ctx: Context, name: String): Sequence<String>? = runCatching {
         GZIPInputStream(ctx.assets.open("routes/$name"), 64 * 1024).bufferedReader().lineSequence()
+    }.getOrNull() ?: runCatching {
+        ctx.assets.open("routes/" + name.removeSuffix(".bin")).bufferedReader().lineSequence()
     }.getOrNull()
 
     private fun icaoForIata(ctx: Context): Map<String, List<String>> = airlines ?: run {
         val m = HashMap<String, MutableList<String>>()
-        lines(ctx, "airlines.csv.gz")?.forEach { l ->
+        lines(ctx, "airlines.csv.bin")?.forEach { l ->
             val p = l.split(',')
             if (p.size >= 2 && p[1].isNotBlank()) m.getOrPut(p[1]) { mutableListOf() }.add(p[0])
         }
         m.also { airlines = it }
     }
 
-    fun available(ctx: Context): Boolean = runCatching { ctx.assets.open("routes/routes.csv.gz").close(); true }.getOrDefault(false)
+    fun available(ctx: Context): Boolean = listOf("routes.csv.bin", "routes.csv").any { n ->
+        runCatching { ctx.assets.open("routes/$n").close(); true }.getOrDefault(false) }
 
     suspend fun lookup(ctx: Context, flight: String): Result = withContext(Dispatchers.IO) {
         val parsed = FlightNumbers.parse(flight) ?: return@withContext Result.Invalid
         if (!available(ctx)) return@withContext Result.NoData
         val map = icaoForIata(ctx)
         val wanted = FlightNumbers.callsigns(parsed) { map[it].orEmpty() }
-        val seq = lines(ctx, "routes.csv.gz") ?: return@withContext Result.NoData
+        val seq = lines(ctx, "routes.csv.bin") ?: return@withContext Result.NoData
         val hits = FlightNumbers.lookup(seq, wanted)
         if (hits.isEmpty()) return@withContext Result.NotFound
         val repo = AirportRepository.get(ctx)
