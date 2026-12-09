@@ -122,6 +122,18 @@ fun PlanScreen(
         if (ok) handleScan(photoUri)
         else scanMsg = false to "Couldn't read the pass: no photo was taken. Fill the frame with the barcode, hold steady, and confirm the photo."
     }
+    // The app declares CAMERA (camera horizon), so Android requires it to be granted before the camera intent too.
+    val camPerm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." }
+        else scanMsg = false to "Camera permission is needed to scan. PASS FROM FILE works without it."
+    }
+    fun scanPass() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." }
+        else camPerm.launch(android.Manifest.permission.CAMERA)
+    }
 
     fetching?.let { icao ->
         ChartFetchScreen(icao = icao, onClose = { fetching = null; refresh++ }, modifier = modifier)
@@ -144,7 +156,7 @@ fun PlanScreen(
                     })
             } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AvButton("SCAN PASS", enabled = !scanning) { runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." } }
+                AvButton("SCAN PASS", enabled = !scanning) { scanPass() }
                 AvButton("PASS FROM FILE", enabled = !scanning) { pickFile.launch(arrayOf("image/*", "application/pdf")) }
                 AvButton(if (adding) "CANCEL" else "+ ADD", color = Av.green) { adding = !adding }
             }
@@ -379,7 +391,7 @@ private fun SelectedFlight(
         }
         // LiveATC: opens the airport's page on liveatc.net (their player, their terms). India has no feeds.
         val atc = listOf(p.from, p.to).filter { !ChartStore.isIndian(it.ident) }.distinctBy { it.ident }
-        if (atc.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (atc.isNotEmpty() && featureOn(AppFeature.LIVEATC)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             atc.forEach { w ->
                 AvChip("🎧 ${w.ident} ATC") {
                     runCatching {

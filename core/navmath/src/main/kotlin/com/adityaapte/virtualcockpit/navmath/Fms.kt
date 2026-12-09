@@ -76,6 +76,32 @@ object Fms {
         return Math.toDegrees(asin(sin(la) * sin(dec) + cos(la) * cos(dec) * cos(ha)))
     }
 
+    /** Solar azimuth (deg true, 0 = north, clockwise) at a time and place. */
+    fun sunAzimuthDeg(epochMs: Long, lat: Double, lon: Double): Double {
+        val jd = epochMs / 86_400_000.0 + 2440587.5
+        val n = jd - 2451545.0
+        val l = Math.toRadians((280.460 + 0.9856474 * n) % 360.0)
+        val g = Math.toRadians((357.528 + 0.9856003 * n) % 360.0)
+        val lambda = l + Math.toRadians(1.915) * sin(g) + Math.toRadians(0.020) * sin(2 * g)
+        val eps = Math.toRadians(23.439 - 0.0000004 * n)
+        val dec = asin(sin(eps) * sin(lambda))
+        val ra = atan2(cos(eps) * sin(lambda), cos(lambda))
+        val gmst = (18.697374558 + 24.06570982441908 * n) % 24.0
+        val ha = Math.toRadians(gmst * 15.0 + lon) - ra
+        val la = Math.toRadians(lat)
+        val az = Math.toDegrees(atan2(-sin(ha), kotlin.math.tan(dec) * cos(la) - sin(la) * cos(ha)))
+        return (az + 360.0) % 360.0
+    }
+
+    /** Where the sun is relative to the nose: clock position (1-12) and side ("LEFT"/"RIGHT"/"AHEAD"/"BEHIND"). */
+    fun sunClock(sunAzDeg: Double, trackDeg: Double): Pair<Int, String> {
+        val rel = ((sunAzDeg - trackDeg) % 360.0 + 360.0) % 360.0
+        val clock = ((rel / 30.0).roundToIntSafe().let { if (it == 0) 12 else it })
+        val side = when { rel < 15 || rel > 345 -> "AHEAD"; rel in 165.0..195.0 -> "BEHIND"; rel < 180 -> "RIGHT"; else -> "LEFT" }
+        return clock to side
+    }
+    private fun Double.roundToIntSafe(): Int = kotlin.math.round(this).toInt() % 12
+
     /** Apparent horizon dip (deg) seen from [altFt] (with standard refraction). */
     fun horizonDipDeg(altFt: Double): Double = 0.0293 * sqrt((altFt * 0.3048).coerceAtLeast(0.0))
 

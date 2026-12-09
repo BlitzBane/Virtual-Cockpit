@@ -294,12 +294,15 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val hz = nav.gpsRateHz
     // GPS status lives here (dot + rate); sources are on the instruments themselves.
     val mid = buildString {
-        append(if (nav.gpsValid) "● GPS" else "● NO GPS")
+        val cab = CabinSensors.state.value
+        val dr = cab.drSinceS
+        append(if (nav.gpsValid) "● GPS" else if (dr != null) "● ${cab.drSource ?: "DR"} %d:%02d".format(dr / 60, dr % 60) else "● NO GPS")
         if (nav.gpsValid && hz != null && hz > 0.05) append(" %.0f Hz".format(hz))
+        if (cab.interference != null) append(" · ⚠ GNSS")
         if (nav.isDemo) append(" · DEMO")
     }
     val nfnW = 96 * u
-    text(paint, mid, cx, top - 9 * u, fs * 0.85f, if (nav.gpsValid) Green else Red, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
+    text(paint, mid, cx, top - 9 * u, fs * 0.85f, if (nav.gpsValid) Green else if (CabinSensors.state.value.drSinceS != null) Amber else Red, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
     // Faint watermark, not a warning box: the safety notice is shown on first launch and in Settings.
     text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.7f, Muted.copy(alpha = 0.55f), bold = false, maxWidth = nfnW)
 

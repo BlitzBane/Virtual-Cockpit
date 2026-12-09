@@ -67,7 +67,14 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
     Column(modifier.fillMaxSize().background(Av.bg).padding(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FmsPage.entries.forEach { p -> AvChip(p.label, selected = page == p) { page = p } }
+            val off by Features.off.collectAsState()
+            FmsPage.entries.filter { p -> when (p) {
+                FmsPage.VSD -> AppFeature.TERRAIN.name !in off
+                FmsPage.AIR -> AppFeature.WINDS.name !in off
+                FmsPage.ATC -> AppFeature.FIR.name !in off
+                FmsPage.PROC -> AppFeature.PROCEDURES.name !in off
+                else -> true
+            } }.forEach { p -> AvChip(p.label, selected = page == p) { page = p } }
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             when (page) {
@@ -263,15 +270,10 @@ private fun SunPage(nav: NavData, tick: Int) {
 private fun sunSide(nav: NavData, now: Long): String {
     val lat = nav.lat ?: return "—"; val lon = nav.lon ?: return "—"
     val trk = nav.trackDeg ?: return "unknown (no track yet)"
-    // Sun azimuth: the direction (5 deg steps) in which the sun stands highest 60 NM away.
-    var best = 0.0; var az = 0.0
-    for (a in 0 until 360 step 5) {
-        val p = com.adityaapte.virtualcockpit.navmath.destinationPoint(lat, lon, a.toDouble(), 111_120.0)
-        val e = Fms.sunElevationDeg(now, p.lat, p.lon)
-        if (a == 0 || e > best) { best = e; az = a.toDouble() }
-    }
-    val rel = ((az - trk + 540) % 360) - 180
-    return when { kotlin.math.abs(rel) < 20 -> "ahead"; kotlin.math.abs(rel) > 160 -> "behind"; rel > 0 -> "on the RIGHT"; else -> "on the LEFT" }
+    val az = Fms.sunAzimuthDeg(now, lat, lon)
+    val (clock, side) = Fms.sunClock(az, trk)
+    val where = when (side) { "AHEAD" -> "ahead"; "BEHIND" -> "behind"; "RIGHT" -> "on the RIGHT"; else -> "on the LEFT" }
+    return if (Features.isOn(AppFeature.SUN_COMPASS)) "$where ($clock o'clock, azimuth ${az.roundToInt()}°)" else where
 }
 
 @Composable

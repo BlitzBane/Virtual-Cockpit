@@ -188,7 +188,7 @@ fun AppRoot(
         )
     }
     val gnss: @Composable (Modifier) -> Unit = { m -> NerdsPane(nav = nav, flight = flight, modifier = m) }
-    LaunchedEffect(Unit) { CabinSensors.start(ctx) }
+    LaunchedEffect(Unit) { Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx) }
 
     Column(
         Modifier

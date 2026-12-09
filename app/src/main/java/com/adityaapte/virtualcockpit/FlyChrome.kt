@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +46,12 @@ fun StatusLine(nav: NavData, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, fontSize = 11.sp, fontFamily = Av.mono)
+        val cab by CabinSensors.state.collectAsState()
+        val dr = cab.drSinceS
+        if (!nav.gpsValid && dr != null)
+            Text("● ${cab.drSource ?: "DR"} %d:%02d ±%.0f NM".format(dr / 60, dr % 60, cab.drUncNm ?: 0.0), color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
+        else Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, fontSize = 11.sp, fontFamily = Av.mono)
+        if (cab.interference != null) Text("⚠ GNSS", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
         if (nav.recording) Text("● REC", color = Av.red, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
         if (nav.isDemo) Text("DEMO", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
         Box(Modifier.weight(1f)) { RouteStatusLine(nav) }

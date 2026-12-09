@@ -94,8 +94,11 @@ fun MapScreen(
 
     val repo = remember { AirportRepository.get(ctx) }
 
-    val lat = nav.lat
-    val lon = nav.lon
+    // Dead reckoning (or the in-flight Wi-Fi portal) moves the aircraft while GPS is lost.
+    val cabin by CabinSensors.state.collectAsState()
+    val drOn = !nav.gpsValid && cabin.drLat != null && cabin.drLon != null
+    val lat = if (drOn) cabin.drLat else nav.lat
+    val lon = if (drOn) cabin.drLon else nav.lon
     // Aircraft symbol points along the displayed heading (compass or GPS track), converted to TRUE for the north-up map.
     val track = (nav.displayHeadingMagDeg?.let { magneticToTrue(it, nav.declinationDeg ?: 0.0) }
         ?: nav.trackDeg ?: 0.0).toFloat()
@@ -349,11 +352,23 @@ fun MapScreen(
         // Day/night terminator: night side shaded, refreshed every minute.
         var nightTick by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); nightTick++ } }
-        LaunchedEffect(nightTick, styleReady) {
+        val featOff by Features.off.collectAsState()
+        val nightOn = com.adityaapte.virtualcockpit.AppFeature.NIGHT_MAP.name !in featOff
+        val firOn = com.adityaapte.virtualcockpit.AppFeature.FIR.name !in featOff
+        val procOn = com.adityaapte.virtualcockpit.AppFeature.PROCEDURES.name !in featOff
+        LaunchedEffect(firOn, styleReady) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val vis = org.maplibre.android.style.layers.PropertyFactory.visibility(
+                if (firOn) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE)
+            listOf("fir_line", "fir_label").forEach { style.getLayer(it)?.setProperties(vis) }
+        }
+        LaunchedEffect(nightTick, styleReady, nightOn) {
             val style = mapRef.value?.style ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect
             val ring = com.adityaapte.virtualcockpit.navmath.Fms.nightPolygon(System.currentTimeMillis()).map { Point.fromLngLat(it.first, it.second) }
-            val fc = FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring)))))
+            val fc = if (!nightOn) FeatureCollection.fromFeatures(emptyArray<Feature>())
+                else FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring)))))
             val src = style.getSourceAs<GeoJsonSource>("night_src")
             if (src != null) src.setGeoJson(fc) else {
                 style.addSource(GeoJsonSource("night_src", fc))
@@ -365,11 +380,11 @@ fun MapScreen(
 
         // FAA procedure picked on FMS › PROC: cyan line through its fixes, labels with altitude constraints.
         val proc by CifpStore.selected.collectAsState()
-        LaunchedEffect(proc, styleReady) {
+        LaunchedEffect(proc, styleReady, procOn) {
             val style = mapRef.value?.style ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect
             val feats = mutableListOf<Feature>()
-            proc?.let { (p, fixes) ->
+            proc?.takeIf { procOn }?.let { (p, fixes) ->
                 val pts = p.legs.mapNotNull { l -> l.fix?.let { fixes[it] }?.let { f -> Triple(f, l, Point.fromLngLat(f.lon, f.lat)) } }
                 if (pts.size >= 2) feats += Feature.fromGeometry(LineString.fromLngLats(pts.map { it.third }))
                 pts.forEach { (f, l, pt) ->

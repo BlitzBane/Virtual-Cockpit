@@ -11,9 +11,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Optional sound-level meter on Stats for nerds (dB only; audio is never recorded or stored). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- The boarding-pass photo is taken by the system camera app, so the app itself never needs
-         CAMERA. Declaring it (even via a library) would make that camera intent fail if not granted. -->
-    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <!-- Camera horizon on Stats for nerds (frames analysed and discarded, never stored). Because CAMERA
+         is declared, the boarding-pass camera intent asks for it first. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- In-flight Wi-Fi: network name for the airline guess. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Android 11+ package visibility: find a camera app for the boarding-pass photo. -->
     <queries>
@@ -34,6 +37,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.VirtualCockpit">
 
         <!-- configChanges: folding/unfolding or rotating keeps the same Activity,

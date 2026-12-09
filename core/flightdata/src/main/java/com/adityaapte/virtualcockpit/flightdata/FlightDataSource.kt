@@ -203,6 +203,21 @@ class FlightDataSource(context: Context) {
         }
     }
 
+    /**
+     * Inputs the user switched off on the Stats for nerds control panel ([DataSources] ids).
+     * A switched-off source never feeds a derived value; the fallback takes over.
+     */
+    @Volatile var disabledSources: Set<String> = emptySet()
+        private set
+
+    fun setDisabledSources(ids: Set<String>) {
+        if (ids == disabledSources) return
+        disabledSources = ids
+        recorder.log("EVT,${FlightRecorder.nowMs()},sources_off,${ids.sorted().joinToString(";")}")
+        if (DataSources.AUTO_QNH in ids) qnhSamples.clear()
+        publish { it }
+    }
+
     fun setAttitudeMode(mode: AttitudeMode) {
         prefs.edit().putString(KEY_ATT_MODE, mode.name).apply()
         recorder.log("EVT,${FlightRecorder.nowMs()},attitude_mode,${mode.name}")
@@ -429,7 +444,8 @@ class FlightDataSource(context: Context) {
         val gpsAltFt = if (gpsValid && (n.verticalAccuracyM ?: 0.0) <= MAX_GPS_VACC_M) {
             n.mslAltitudeM?.let { it * M_TO_FT }
         } else null
-        val baroFt = n.baroAltitudeM?.let { it * M_TO_FT }
+        val off = disabledSources
+        val baroFt = if (DataSources.BARO in off) null else n.baroAltitudeM?.let { it * M_TO_FT }
 
         val altSource = altitudeSelector.select(n.altitudeMode, baroFt, gpsAltFt)
         val (indicatedFt, vsi) = when (altSource) {
@@ -441,7 +457,8 @@ class FlightDataSource(context: Context) {
         val track = if (gpsValid) n.trackDeg else null
         val gsKt = if (gpsValid) n.speedMps?.let { it * MPS_TO_KT } else null
         val decl = n.declinationDeg ?: 0.0
-        val hdgSource = headingSelector.select(n.headingMode, n.magHeadingDeg != null, track != null, gsKt)
+        val magOk = n.magHeadingDeg != null && DataSources.COMPASS !in off
+        val hdgSource = headingSelector.select(n.headingMode, magOk, track != null, gsKt)
         val displayHdg = when (hdgSource) {
             HeadingSource.MAG -> n.magHeadingDeg
             HeadingSource.TRACK -> track?.let { trueToMagnetic(it, decl) }
@@ -452,13 +469,14 @@ class FlightDataSource(context: Context) {
         val nowS = SystemClock.elapsedRealtimeNanos() / 1e9
         val gpsBank = gpsAtt.bankDeg(nowS)
         val gpsPitch = gpsAtt.pitchDeg(nowS)
-        val gpsAttOk = gpsValid && gpsBank != null
+        val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
+        val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off
         val attSource = when (n.attitudeMode) {
             AttitudeMode.GPS -> if (gpsAttOk) AttitudeSource.GPS else AttitudeSource.NONE
-            AttitudeMode.SENSORS -> if (n.sensorRollDeg != null) AttitudeSource.SENSORS else AttitudeSource.NONE
+            AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
             AttitudeMode.AUTO -> when {
-                gpsAttOk && (gsKt ?: 0.0) >= AUTO_GPS_ATT_KT -> AttitudeSource.GPS
-                n.sensorRollDeg != null -> AttitudeSource.SENSORS
+                gpsAttOk && ((gsKt ?: 0.0) >= AUTO_GPS_ATT_KT || !sensorAttOk) -> AttitudeSource.GPS
+                sensorAttOk -> AttitudeSource.SENSORS
                 else -> AttitudeSource.NONE
             }
         }
@@ -596,7 +614,7 @@ class FlightDataSource(context: Context) {
      */
     private fun maybeAutoSyncQnh(loc: Location, msl: Double?, vAcc: Double?) {
         val n = _nav.value
-        if (n.qnhSource == "MANUAL") return
+        if (n.qnhSource == "MANUAL" || DataSources.AUTO_QNH in disabledSources || DataSources.BARO in disabledSources) return
         val p = n.pressureHpa
         val still = loc.hasSpeed() && loc.speed <= AUTO_QNH_MAX_SPEED_MPS
         if (msl == null || p == null || vAcc == null || vAcc > AUTO_QNH_MAX_VACC_M || !still) {
