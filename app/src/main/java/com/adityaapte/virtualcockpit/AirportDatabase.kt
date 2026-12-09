@@ -12,7 +12,7 @@ import androidx.room.RoomDatabase
         AirportFrequencyEntity::class,
         NavaidEntity::class
     ],
-    version = 2,
+    version = 3, // 3: airports.municipality (search by city)
     exportSchema = false
 )
 abstract class AirportDatabase : RoomDatabase() {

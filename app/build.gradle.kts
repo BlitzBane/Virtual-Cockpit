@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 26
-        versionName = "2.0.5"
+        versionCode = 27
+        versionName = "2.1.0"
     }
 
     signingConfigs {
@@ -110,4 +110,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Text of the AAI AD 2 PDFs, parsed on the phone (core:navmath Ad2Parser).
     implementation(libs.pdfbox.android)
+    // On-device (bundled) barcode model for boarding passes: works offline, nothing leaves the phone.
+    implementation(libs.mlkit.barcode)
 }

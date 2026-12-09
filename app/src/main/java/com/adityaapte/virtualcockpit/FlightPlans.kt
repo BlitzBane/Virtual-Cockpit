@@ -1,0 +1,236 @@
+package com.adityaapte.virtualcockpit
+
+import android.content.Context
+import com.adityaapte.virtualcockpit.flightdata.Waypoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** One saved trip. Flight number, date and seat come from a boarding pass or are typed in. */
+data class FlightPlan(
+    val id: String,
+    val from: Waypoint,
+    val to: Waypoint,
+    val flight: String? = null,
+    val date: String? = null,      // yyyy-MM-dd, local date of departure
+    val seat: String? = null,
+    val passenger: String? = null,
+    val createdMs: Long = System.currentTimeMillis(),
+    val routeMapDone: Boolean = false,
+) {
+    val title: String get() = "${from.ident} → ${to.ident}"
+}
+
+/** Saved trips in files/plans.json (small, kept on the phone only). */
+object FlightPlanStore {
+    private val lock = Any()
+    private val _plans = MutableStateFlow<List<FlightPlan>?>(null)
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "plans.json")
+
+    fun plans(ctx: Context): StateFlow<List<FlightPlan>?> {
+        if (_plans.value == null) synchronized(lock) { if (_plans.value == null) _plans.value = read(ctx) }
+        return _plans.asStateFlow()
+    }
+
+    fun all(ctx: Context): List<FlightPlan> = plans(ctx).value.orEmpty()
+    fun get(ctx: Context, id: String): FlightPlan? = all(ctx).firstOrNull { it.id == id }
+
+    /** Adds a plan, or returns the existing one for the same route and date (no duplicates). */
+    fun add(ctx: Context, p: FlightPlan): FlightPlan = synchronized(lock) {
+        val list = all(ctx)
+        list.firstOrNull { it.from.ident == p.from.ident && it.to.ident == p.to.ident && it.date == p.date && it.flight == p.flight }
+            ?.let { old ->
+                // Keep what is already known, fill in what the new one adds (e.g. seat from a boarding pass).
+                val merged = old.copy(seat = p.seat ?: old.seat, passenger = p.passenger ?: old.passenger)
+                write(ctx, list.map { if (it.id == old.id) merged else it }); return merged
+            }
+        write(ctx, listOf(p) + list); p
+    }
+
+    fun update(ctx: Context, p: FlightPlan) = synchronized(lock) { write(ctx, all(ctx).map { if (it.id == p.id) p else it }) }
+    fun delete(ctx: Context, id: String) = synchronized(lock) { write(ctx, all(ctx).filterNot { it.id == id }) }
+
+    private fun write(ctx: Context, list: List<FlightPlan>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id); put("from", wpJson(p.from)); put("to", wpJson(p.to))
+                p.flight?.let { put("flight", it) }; p.date?.let { put("date", it) }
+                p.seat?.let { put("seat", it) }; p.passenger?.let { put("passenger", it) }
+                put("created", p.createdMs); put("routeMap", p.routeMapDone)
+            })
+        }
+        val f = file(ctx)
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(f)
+        _plans.value = list
+    }
+
+    private fun read(ctx: Context): List<FlightPlan> = runCatching {
+        val f = file(ctx)
+        if (!f.isFile) return emptyList()
+        val arr = JSONArray(f.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            FlightPlan(
+                id = o.getString("id"),
+                from = wpFrom(o.getJSONObject("from")) ?: return@mapNotNull null,
+                to = wpFrom(o.getJSONObject("to")) ?: return@mapNotNull null,
+                flight = o.optString("flight").ifBlank { null },
+                date = o.optString("date").ifBlank { null },
+                seat = o.optString("seat").ifBlank { null },
+                passenger = o.optString("passenger").ifBlank { null },
+                createdMs = o.optLong("created", 0L),
+                routeMapDone = o.optBoolean("routeMap", false),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun wpJson(w: Waypoint) = JSONObject().put("ident", w.ident).put("name", w.name).put("lat", w.lat).put("lon", w.lon)
+    private fun wpFrom(o: JSONObject): Waypoint? = runCatching {
+        Waypoint(o.getString("ident"), o.optString("name"), o.getDouble("lat"), o.getDouble("lon"))
+    }.getOrNull()
+
+    fun newId(): String = java.util.UUID.randomUUID().toString().take(8)
+}
+
+/**
+ * One tap downloads everything a trip needs for airplane mode: AAI AD 2 (India), OSM taxi maps for
+ * both airports, and the route map (unless an offline basemap pack already covers the route).
+ * Runs in an app-wide scope, so it carries on when the user leaves the screen. Each step is
+ * retried with back-off; anything already on the phone is skipped.
+ */
+object FlightPackDownloader {
+    enum class St { WAITING, RUNNING, DONE, SKIPPED, FAILED }
+    data class Step(val key: String, val title: String, val st: St = St.WAITING, val detail: String? = null)
+    data class PackState(val planId: String, val steps: List<Step>, val running: Boolean) {
+        val failed get() = steps.count { it.st == St.FAILED }
+        val done get() = steps.count { it.st == St.DONE || it.st == St.SKIPPED }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs = HashMap<String, Job>()
+    private val _state = MutableStateFlow<Map<String, PackState>>(emptyMap())
+    val state: StateFlow<Map<String, PackState>> = _state.asStateFlow()
+
+    /** Back-off between attempts: 3 s, 10 s, 30 s (4 attempts in all). */
+    private val BACKOFF_MS = longArrayOf(3_000, 10_000, 30_000)
+
+    fun isRunning(planId: String) = jobs[planId]?.isActive == true
+
+    /** What is already on the phone for this plan, without downloading anything. */
+    fun status(ctx: Context, p: FlightPlan): PackState = PackState(p.id, steps(ctx, p).map { s ->
+        if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+    }, false)
+
+    fun start(ctx: Context, plan: FlightPlan, force: Boolean = false) {
+        if (isRunning(plan.id)) return
+        val app = ctx.applicationContext
+        val initial = steps(app, plan)
+        publish(PackState(plan.id, initial, true))
+        jobs[plan.id] = scope.launch {
+            var cur = initial
+            fun set(key: String, st: St, detail: String?) {
+                cur = cur.map { if (it.key == key) it.copy(st = st, detail = detail) else it }
+                publish(PackState(plan.id, cur, true))
+            }
+            for (s in initial) {
+                if (!force && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
+                var attempt = 0
+                while (true) {
+                    set(s.key, St.RUNNING, if (attempt == 0) null else "Retry $attempt of ${BACKOFF_MS.size}")
+                    val r = runCatching { runStep(app, plan, s.key) { msg -> set(s.key, St.RUNNING, msg) } }
+                    if (r.isSuccess) { val (st, d) = r.getOrThrow(); set(s.key, st, d); break }
+                    val err = r.exceptionOrNull()?.message ?: "failed"
+                    if (attempt >= BACKOFF_MS.size) { set(s.key, St.FAILED, err); break }
+                    set(s.key, St.RUNNING, "Failed ($err). Retrying in ${BACKOFF_MS[attempt] / 1000} s")
+                    delay(BACKOFF_MS[attempt])
+                    attempt++
+                }
+            }
+            publish(PackState(plan.id, cur, false))
+        }
+    }
+
+    private fun publish(s: PackState) { _state.value = _state.value + (s.planId to s) }
+
+    private fun steps(ctx: Context, p: FlightPlan): List<Step> = buildList {
+        for (w in listOf(p.from, p.to).distinctBy { it.ident }) {
+            if (ChartStore.isIndian(w.ident)) add(Step("ad2:${w.ident}", "${w.ident} AD 2 (AAI eAIP)"))
+            add(Step("taxi:${w.ident}", "${w.ident} taxi map (OpenStreetMap)"))
+        }
+        add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
+    }
+
+    private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
+        .any { it.covers(p.from.lat, p.from.lon) && it.covers(p.to.lat, p.to.lon) }
+
+    private fun alreadyDone(ctx: Context, p: FlightPlan, key: String): Boolean {
+        val icao = key.substringAfter(':')
+        return when {
+            key.startsWith("ad2:") -> AipStore.has(ctx, icao) && ChartStore.list(ctx, icao).isNotEmpty()
+            key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
+            key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
+            else -> false
+        }
+    }
+
+    private suspend fun runStep(ctx: Context, p: FlightPlan, key: String, progress: (String) -> Unit): Pair<St, String?> {
+        val icao = key.substringAfter(':')
+        return when {
+            key.startsWith("ad2:") -> {
+                progress("Finding the current AAI amendment…")
+                ChartStore.fetchAaiAd2(ctx, icao)
+                val rec = AipStore.ensure(ctx, icao)
+                St.DONE to (rec?.let { aipSummary(it.data) } ?: "Saved (runway data could not be read)")
+            }
+            key.startsWith("taxi:") -> {
+                val w = if (p.from.ident == icao) p.from else p.to
+                progress("Fetching from OpenStreetMap…")
+                GroundStore.fetch(ctx, icao, w.lat, w.lon)
+                St.DONE to "%.1f MB".format(GroundStore.sizeBytes(ctx, icao) / 1e6)
+            }
+            key == "route" -> {
+                if (packCovers(ctx, p)) return St.SKIPPED to "Covered by your offline basemap pack"
+                routeMap(ctx, p, progress)
+                FlightPlanStore.get(ctx, p.id)?.let { FlightPlanStore.update(ctx, it.copy(routeMapDone = true)) }
+                St.DONE to "Corridor ±45 NM, zoom 10"
+            }
+            else -> St.SKIPPED to null
+        }
+    }
+
+    /** Wraps the MapLibre corridor download (callback API, main thread) as a suspend call. */
+    private suspend fun routeMap(ctx: Context, p: FlightPlan, progress: (String) -> Unit) = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val mgr = OfflineDownloadManager(ctx)
+            mgr.startRouteDownload(
+                label = "${p.from.ident}-${p.to.ident} z10",
+                pixelRatio = ctx.resources.displayMetrics.density,
+                fromLat = p.from.lat, fromLon = p.from.lon, toLat = p.to.lat, toLon = p.to.lon,
+                maxZoom = 10,
+                onProgress = { rp -> if (!rp.isComplete) progress("Part ${rp.segment + 1} of ${rp.segments} · ${rp.overallPercent}%") },
+                onComplete = { if (cont.isActive) cont.resume(Unit) },
+                onError = { msg ->
+                    if (msg.startsWith("Network hiccup")) progress(msg)
+                    else if (cont.isActive) cont.resumeWithException(RuntimeException(msg))
+                }
+            )
+        }
+    }
+}

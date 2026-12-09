@@ -2,6 +2,7 @@ package com.adityaapte.virtualcockpit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +47,8 @@ import com.adityaapte.virtualcockpit.navmath.trueToMagnetic
 import kotlin.math.roundToInt
 
 /**
- * Plan: done on the ground, with internet. For now it shows the Direct-To set on the map.
- * Flight packs (route, charts, approach plates) arrive here in a later stage.
+ * Plan: done on the ground, with internet. Saved flights (typed, or read from a boarding pass), one
+ * of them selected as the current trip, and a one-tap Flight Pack download for airplane mode.
  */
 @Composable
 fun PlanScreen(
@@ -61,133 +63,261 @@ fun PlanScreen(
     val dt = nav.directTo
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { AirportRepository.get(ctx) }
+    val plans by FlightPlanStore.plans(ctx).collectAsState()
+    val packs by FlightPackDownloader.state.collectAsState()
     var fetching by remember { mutableStateOf<String?>(null) }
-    var chartsVersion by remember { mutableStateOf(0) }
-    val taxiStatus = remember { androidx.compose.runtime.mutableStateMapOf<String, String?>() }
+    var adding by remember { mutableStateOf(false) }
+    var scanMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+
+    // A route set before saved flights existed (or picked on the map) becomes a saved flight.
+    LaunchedEffect(dt.from?.ident, dt.to?.ident) {
+        val f = dt.from; val t = dt.to
+        if (f != null && t != null && f.ident != "POS" && FlightPlanStore.all(ctx).none { it.from.ident == f.ident && it.to.ident == t.ident })
+            FlightPlanStore.add(ctx, FlightPlan(FlightPlanStore.newId(), f, t))
+    }
+    val current = plans.orEmpty().firstOrNull { it.from.ident == dt.from?.ident && it.to.ident == dt.to?.ident }
+        ?: plans.orEmpty().firstOrNull { it.to.ident == dt.to?.ident && dt.from?.ident == "POS" }
+    val select: (FlightPlan) -> Unit = { p -> onSetFrom(p.from); onSetTo(p.to) }
+
+    fun handleScan(uri: android.net.Uri?) {
+        uri ?: return
+        scanning = true; scanMsg = null
+        scope.launch {
+            when (val r = BoardingPassImport.fromUri(ctx, uri)) {
+                is BoardingPassImport.Result.Ok -> {
+                    select(r.plans.first())
+                    scanMsg = true to ("Added " + r.plans.joinToString(", ") { listOfNotNull(it.flight, it.title).joinToString(" ") } +
+                        (if (r.notes.isNotEmpty()) ". " + r.notes.joinToString(" ") else ""))
+                }
+                is BoardingPassImport.Result.Error -> scanMsg = false to r.message
+            }
+            scanning = false
+        }
+    }
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { handleScan(it) }
+    val photoUri = remember {
+        val dir = java.io.File(ctx.cacheDir, "scan").apply { mkdirs() }
+        androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(dir, "boarding_pass.jpg"))
+    }
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok -> if (ok) handleScan(photoUri) }
 
     fetching?.let { icao ->
-        ChartFetchScreen(icao = icao, onClose = { fetching = null; chartsVersion++ }, modifier = modifier)
+        ChartFetchScreen(icao = icao, onClose = { fetching = null; refresh++ }, modifier = modifier)
         return
     }
 
     ScreenColumn(modifier) {
         Title("PLAN")
         Card {
-            Label("TRIP")
-            IcaoField("FROM", dt.from, onFound = onSetFrom, lookup = { code -> repo.findWaypoint(code) }, scope = scope)
-            IcaoField("TO", dt.to, onFound = onSetTo, lookup = { code -> repo.findWaypoint(code) }, scope = scope)
-            val f = dt.from
-            val t = dt.to
-            if (f != null && t != null) {
-                val dist = distanceNm(f.lat, f.lon, t.lat, t.lon)
-                val crs = trueToMagnetic(initialBearingDeg(f.lat, f.lon, t.lat, t.lon), nav.declinationDeg ?: 0.0)
-                Text(
-                    "${dist.roundToInt()} NM great circle  ·  initial course ${crs.roundToInt().toString().padStart(3, '0')}°M",
-                    color = Av.magenta, fontSize = 14.sp, fontFamily = Av.mono
-                )
+            Label("MY FLIGHTS")
+            if (plans.isNullOrEmpty()) Text("No flights saved yet. Scan a boarding pass or add one.", color = Av.dim, fontSize = 13.sp)
+            plans.orEmpty().forEach { p -> androidx.compose.runtime.key(p.id) {
+                val onPhone = remember(p, refresh, packs) { FlightPackDownloader.status(ctx, p) }
+                val st = packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone
+                FlightRow(p, selected = p.id == current?.id, active = p.id == current?.id && dt.isActive && nav.navSource == NavSource.GPS,
+                    pack = st, onClick = { select(p) },
+                    onDelete = {
+                        FlightPlanStore.delete(ctx, p.id)
+                        if (p.id == current?.id) onClear()
+                    })
+            } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AvButton("SCAN PASS", enabled = !scanning) { runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." } }
+                AvButton("PASS FROM FILE", enabled = !scanning) { pickFile.launch(arrayOf("image/*", "application/pdf")) }
+                AvButton(if (adding) "CANCEL" else "+ ADD", color = Av.green) { adding = !adding }
             }
-            val active = dt.isActive && nav.navSource == NavSource.GPS
-            Text(
-                if (active) "GPS NAV active: PFD shows DTK, XTK and distance to ${dt.to?.ident}"
-                else "Not active. ACTIVATE once you have a GPS fix (at the gate or after takeoff).",
-                color = if (active) Av.green else Av.dim, fontSize = 12.sp, fontFamily = Av.mono
-            )
+            if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = 12.sp)
+            scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = 12.sp) }
+            if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(select); adding = false })
+            Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = 11.sp)
+        }
+        val p = current
+        val onPhone = remember(p, refresh, packs) { p?.let { FlightPackDownloader.status(ctx, it) } }
+        if (p != null && onPhone != null) SelectedFlight(nav, p, packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone,
+            onOpenMap = onOpenMap, onActivate = onActivate, onClear = onClear, onBrowse = { fetching = it })
+        PreflightCard(nav, current)
+    }
+}
+
+@Composable
+private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: FlightPackDownloader.PackState, onClick: () -> Unit, onDelete: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) Av.raised else Av.panel, RoundedCornerShape(6.dp))
+            .border(1.dp, if (selected) Av.magenta else Av.line, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(p.title + (p.flight?.let { "  ·  $it" } ?: ""), color = if (selected) Av.magenta else Av.cyan,
+                fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
+            val packTxt = when {
+                pack.running -> "Pack downloading ${pack.done}/${pack.steps.size}"
+                pack.failed > 0 -> "Pack: ${pack.failed} failed"
+                pack.done == pack.steps.size -> "Pack ready ✓"
+                else -> "Pack ${pack.done}/${pack.steps.size}"
+            }
+            Text(listOfNotNull(p.date, p.seat?.let { "seat $it" }, packTxt, if (active) "GPS NAV ACTIVE" else null).joinToString("  ·  "),
+                color = when { pack.failed > 0 -> Av.amber; pack.done == pack.steps.size -> Av.green; else -> Av.dim }, fontSize = 12.sp, maxLines = 1)
+        }
+        if (confirm) {
+            AvButton("DELETE", color = Av.red) { confirm = false; onDelete() }
+            AvButton("NO") { confirm = false }
+        } else Text("✕", color = Av.dim, fontSize = 16.sp, modifier = Modifier.clickable { confirm = true }.padding(8.dp))
+    }
+}
+
+@Composable
+private fun NewFlight(onSave: (FlightPlan) -> Unit) {
+    var from by remember { mutableStateOf<Waypoint?>(null) }
+    var to by remember { mutableStateOf<Waypoint?>(null) }
+    var flight by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AirportSearchField("FROM", from) { from = it }
+        AirportSearchField("TO", to) { to = it }
+        OutlinedTextField(
+            value = flight, onValueChange = { flight = it.uppercase().take(8) }, singleLine = true,
+            placeholder = { Text("Flight no. (optional)", color = Av.dim, fontSize = 13.sp) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth()
+        )
+        AvButton("SAVE FLIGHT", color = Av.green, enabled = from != null && to != null && from?.ident != to?.ident) {
+            onSave(FlightPlan(FlightPlanStore.newId(), from!!, to!!, flight = flight.trim().ifBlank { null }))
+        }
+    }
+}
+
+/** Type an ICAO/IATA code, an airport name or a city; suggestions appear as you type. */
+@Composable
+fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> Unit) {
+    val ctx = LocalContext.current
+    val repo = remember { AirportRepository.get(ctx) }
+    var text by remember(current?.ident) { mutableStateOf(current?.let { "${it.ident}  ${it.name}" } ?: "") }
+    var editing by remember { mutableStateOf(false) }
+    var hits by remember { mutableStateOf<List<AirportEntity>>(emptyList()) }
+    LaunchedEffect(text, editing) {
+        if (!editing) { hits = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(180)
+        hits = repo.searchAirports(text)
+    }
+    Column {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(40); editing = true },
+            singleLine = true,
+            label = { Text(label, fontSize = 12.sp) },
+            placeholder = { Text("Code, airport or city", color = Av.dim, fontSize = 13.sp) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { hits.firstOrNull()?.let { a ->
+                val w = Waypoint(a.icao!!, a.name, a.lat, a.lon); text = "${w.ident}  ${w.name}"; editing = false; onPick(w) } }),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (editing && text.trim().length >= 2) {
+            Column(Modifier.fillMaxWidth().background(Av.raised, RoundedCornerShape(6.dp)).border(1.dp, Av.line, RoundedCornerShape(6.dp))) {
+                if (hits.isEmpty()) Text("No match", color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
+                hits.forEach { a ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            val w = Waypoint(a.icao!!, a.name, a.lat, a.lon)
+                            text = "${w.ident}  ${w.name}"; editing = false; onPick(w)
+                        }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(a.icao ?: "", color = Av.cyan, fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 48.dp))
+                        Text(a.iata ?: "", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 30.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name, color = Av.text, fontSize = 13.sp, maxLines = 1)
+                            Text(listOfNotNull(a.municipality, a.country).joinToString(", "), color = Av.dim, fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedFlight(
+    nav: NavData, p: FlightPlan, pack: FlightPackDownloader.PackState,
+    onOpenMap: () -> Unit, onActivate: () -> Unit, onClear: () -> Unit, onBrowse: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    val dt = nav.directTo
+    Card {
+        Label("SELECTED  ·  ${p.title}")
+        val dist = distanceNm(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
+        val crs = trueToMagnetic(initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon), nav.declinationDeg ?: 0.0)
+        Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = 13.sp, maxLines = 2)
+        Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +
+            (p.seat?.let { s -> "  ·  seat $s" + (seatSideHint(s)?.let { " ($it)" } ?: "") } ?: ""),
+            color = Av.magenta, fontSize = 13.sp, fontFamily = Av.mono)
+        val active = dt.isActive && nav.navSource == NavSource.GPS
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AvButton(if (active) "GPS NAV ON" else "ACTIVATE", color = Av.magenta, selected = active, enabled = nav.lat != null, onClick = onActivate)
+            AvButton("MAP", onClick = onOpenMap)
+            AvButton("CLEAR", color = Av.red, onClick = onClear)
+        }
+        if (!active) Text(if (nav.lat == null) "ACTIVATE needs a GPS fix (sit by a window)." else "ACTIVATE to show DTK, XTK and distance on the PFD.",
+            color = Av.dim, fontSize = 12.sp)
+
+        Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
+        pack.steps.forEach { s ->
+            val (mark, col) = when (s.st) {
+                FlightPackDownloader.St.DONE -> "✓" to Av.green
+                FlightPackDownloader.St.SKIPPED -> "✓" to Av.green
+                FlightPackDownloader.St.RUNNING -> "…" to Av.cyan
+                FlightPackDownloader.St.FAILED -> "✕" to Av.red
+                FlightPackDownloader.St.WAITING -> "○" to Av.dim
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AvButton("PICK ON MAP", onClick = onOpenMap)
-                AvButton("ACTIVATE", color = Av.magenta, enabled = dt.to != null && nav.lat != null, onClick = onActivate)
-                AvButton("CLEAR", color = Av.red, enabled = dt.from != null || dt.to != null, onClick = onClear)
-            }
-        }
-        RouteMapCard(dt.from, dt.to)
-        Card {
-            Label("CHARTS  ·  SAVED ON THIS PHONE")
-            val apts = listOfNotNull(dt.from, dt.to).filter { it.ident != "POS" }
-            if (apts.isEmpty()) {
-                Text("Set From and To first.", color = Av.dim, fontSize = 13.sp)
-            }
-            apts.forEach { w ->
-                val n = remember(w.ident, chartsVersion) { ChartStore.list(ctx, w.ident).size }
-                val mb = remember(w.ident, chartsVersion) { ChartStore.sizeBytes(ctx, w.ident) / 1e6 }
-                val src = ChartStore.sourceFor(w.ident)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.ident, color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (n > 0) "$n charts · ${"%.1f".format(mb)} MB" else (src?.first ?: "No free source yet"),
-                            color = if (n > 0) Av.green else Av.dim, fontSize = 12.sp
-                        )
-                    }
-                    if (ChartStore.isIndian(w.ident)) {
-                        AvButton(if (n > 0) "UPDATE AD 2" else "GET AD 2") {
-                            taxiStatus["ad2_${w.ident}"] = "Finding the current AAI amendment…"
-                            scope.launch {
-                                val r = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ChartStore.fetchAaiAd2(ctx, w.ident) } }
-                                taxiStatus["ad2_${w.ident}"] = r.fold(
-                                    { f ->
-                                        val parsed = withContext(kotlinx.coroutines.Dispatchers.IO) { AipStore.load(ctx, w.ident) }
-                                        "Saved ${f.name} (${ChartStore.aaiAmendmentOf(ctx, w.ident) ?: ""})" +
-                                            (parsed?.let { " · read: ${aipSummary(it.data)}" } ?: " · could not read runway data from it")
-                                    },
-                                    { "AD 2 fetch failed: ${it.message}" })
-                                chartsVersion++
-                            }
-                        }
-                    }
-                    AvButton("BROWSE", enabled = src != null) { fetching = w.ident }
-                }
-                taxiStatus["ad2_${w.ident}"]?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
-                var aipRec by remember(w.ident) { mutableStateOf<AipRecord?>(null) }
-                LaunchedEffect(w.ident, chartsVersion) { aipRec = withContext(kotlinx.coroutines.Dispatchers.IO) { AipStore.ensure(ctx, w.ident) } }
-                aipRec?.let { Text("AD 2 data: ${aipSummary(it.data)} · INFO, DIAGRAM and ILS views in Fly › CHARTS", color = Av.green, fontSize = 12.sp) }
-                val hasTaxi = remember(w.ident, chartsVersion) { GroundStore.has(ctx, w.ident) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        taxiStatus[w.ident] ?: if (hasTaxi) "Taxi map saved (${"%.1f".format(GroundStore.sizeBytes(ctx, w.ident) / 1e6)} MB)" else "Taxi map: not saved",
-                        color = if (hasTaxi) Av.green else Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f)
-                    )
-                    AvButton(if (hasTaxi) "UPDATE TAXI" else "TAXI MAP") {
-                        taxiStatus[w.ident] = "Fetching from OpenStreetMap…"
-                        scope.launch {
-                            val r = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { GroundStore.fetch(ctx, w.ident, w.lat, w.lon) } }
-                            taxiStatus[w.ident] = r.fold({ null }, { "Taxi map failed: ${it.message}" })
-                            chartsVersion++
-                        }
-                    }
+                Text(mark, color = col, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(s.title, color = if (s.st == FlightPackDownloader.St.WAITING) Av.dim else Av.text, fontSize = 13.sp)
+                    s.detail?.let { Text(it, color = if (s.st == FlightPackDownloader.St.FAILED) Av.red else Av.dim, fontSize = 11.sp, maxLines = 2) }
                 }
             }
-            Text(
-                "India: GET AD 2 saves the airport's official AAI eAIP AD 2 document for the current amendment and reads its " +
-                    "runways, frequencies and ILS on the phone. From that (plus OpenStreetMap taxiways from TAXI MAP) the app draws an " +
-                    "airport diagram and an ILS picture per runway, marked as generated. AAI does not publish its chart graphics " +
-                    "(AD 2.24) publicly, so official plates, minima and missed approaches are not available. USA: BROWSE the FAA site and tap each plate. " +
-                    "Saved files show in Fly › CHARTS, even in airplane mode, and are never shared or uploaded.",
-                color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
-            )
         }
-        PreflightCard(nav)
+        val allDone = pack.done == pack.steps.size
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AvButton(
+                when { pack.running -> "DOWNLOADING…"; pack.failed > 0 -> "RETRY FAILED"; allDone -> "UPDATE PACK"; else -> "DOWNLOAD FLIGHT PACK" },
+                color = Av.green, selected = !pack.running && !allDone, enabled = !pack.running
+            ) { FlightPackDownloader.start(ctx, p, force = allDone && pack.failed == 0) }
+        }
+        Text("Keep the app open on Wi-Fi until every line is ✓. Failed steps retry by themselves (3 times), then RETRY FAILED.",
+            color = Av.dim, fontSize = 11.sp)
+        // Official charts the user saves by hand (USA: FAA plates). India has no public AAI plates.
+        listOf(p.from, p.to).filter { ChartStore.sourceFor(it.ident) != null && !ChartStore.isIndian(it.ident) }.forEach { w ->
+            val n = remember(w.ident, pack) { ChartStore.list(ctx, w.ident).size }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${w.ident} plates: ${if (n > 0) "$n saved" else "none saved"}", color = if (n > 0) Av.green else Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                AvButton("BROWSE") { onBrowse(w.ident) }
+            }
+        }
     }
 }
 
 /** Flight Pack summary: what is on the phone for this trip, and what still needs doing before airplane mode. */
 @Composable
-private fun PreflightCard(nav: NavData) {
+private fun PreflightCard(nav: NavData, plan: FlightPlan?) {
     val ctx = LocalContext.current
-    val dt = nav.directTo
-    val mgr = remember { OfflineDownloadManager(ctx) }
-    val routeLabel = mgr.routeDownloadLabel()
+    val packs by FlightPackDownloader.state.collectAsState()
     val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
     val unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName)
-    val from = dt.from?.ident?.takeIf { it != "POS" }
-    val to = dt.to?.ident
+    val pack = remember(plan, packs) { plan?.let { FlightPackDownloader.status(ctx, it) } }
     val items = listOf(
-        (from != null && to != null) to "Trip set: ${from ?: "—"} → ${to ?: "—"}",
-        (dt.from != null && dt.to != null && (
-            BasemapPacks.installed(ctx).filter { it.id != "world-low" }.any { it.covers(dt.from!!.lat, dt.from!!.lon) && it.covers(dt.to!!.lat, dt.to!!.lon) } ||
-                (routeLabel != null && routeLabel.startsWith("$from-$to")))) to "Offline map for the route (basemap pack or cached route)",
-        (to != null && ChartStore.list(ctx, to).isNotEmpty()) to "Destination AD 2 / charts saved",
-        (from != null && ChartStore.list(ctx, from).isNotEmpty()) to "Departure AD 2 / charts saved",
-        (from != null && to != null && GroundStore.has(ctx, from) && GroundStore.has(ctx, to)) to "Taxi maps saved for both airports",
+        (plan != null) to "Flight selected${plan?.let { ": ${it.title}" } ?: ""}",
+        (pack != null && pack.done == pack.steps.size) to "Flight pack downloaded",
         nav.gpsValid to "GPS fix seen (sit by a window)",
         unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
         (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"
@@ -196,127 +326,16 @@ private fun PreflightCard(nav: NavData) {
         Label("PRE-FLIGHT CHECKLIST")
         items.forEach { (ok, t) ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(t, color = if (ok) Av.text else Av.amber, fontSize = 13.sp)
             }
         }
-        Text("Then: airplane mode on, GPS (location) left on.", color = Av.dim, fontSize = 12.sp)
+        Text("Then: airplane mode on, location left on.", color = Av.dim, fontSize = 12.sp)
     }
 }
 
 private fun prefsAutoRecord(ctx: android.content.Context): Boolean =
     runCatching { (ctx.applicationContext as VirtualCockpitApp).flight.autoRecord }.getOrDefault(false)
-
-@Composable
-private fun IcaoField(
-    label: String,
-    current: Waypoint?,
-    onFound: (Waypoint) -> Unit,
-    lookup: suspend (String) -> Waypoint?,
-    scope: kotlinx.coroutines.CoroutineScope
-) {
-    var text by remember(current?.ident) { mutableStateOf(current?.ident ?: "") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val submit: () -> Unit = {
-        val code = text.trim().uppercase()
-        if (code.length >= 3) scope.launch {
-            val wp = lookup(code)
-            if (wp != null) { error = null; text = wp.ident; onFound(wp) } else error = "$code not found"
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, color = Av.dim, fontSize = 13.sp, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 48.dp))
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(4); error = null },
-            singleLine = true,
-            placeholder = { Text("ICAO", color = Av.dim) },
-            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 18.sp, fontFamily = Av.mono),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.width(110.dp)
-        )
-        AvButton("SET", onClick = submit)
-        Text(
-            error ?: current?.name ?: "",
-            color = if (error != null) Av.red else Av.text, fontSize = 12.sp, maxLines = 2,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-/** Downloads the map corridor along From -> To so the moving map works in airplane mode. */
-@Composable
-private fun RouteMapCard(from: Waypoint?, to: Waypoint?) {
-    val ctx = LocalContext.current
-    val mgr = remember { OfflineDownloadManager(ctx) }
-    var zoom by remember { mutableStateOf(10) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableStateOf<OfflineDownloadManager.RouteProgress?>(null) }
-    var running by remember { mutableStateOf(false) }
-    var doneLabel by remember { mutableStateOf(mgr.routeDownloadLabel()) }
-
-    Card {
-        Label("ROUTE MAP  ·  FOR AIRPLANE MODE")
-        if (from == null || to == null) {
-            Text("Set From and To above, then download the map along the route while you have Wi-Fi.",
-                color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp)
-            doneLabel?.let { Text("Saved on this phone: $it", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
-            return@Card
-        }
-        val pmCovered = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
-            .any { it.covers(from.lat, from.lon) && it.covers(to.lat, to.lon) }
-        if (pmCovered) {
-            Text("✓ Covered by an offline basemap pack (Settings › Offline maps). Nothing to download for this route.",
-                color = Av.green, fontSize = 13.sp)
-            return@Card
-        }
-        Text("No offline basemap pack covers this route. Install one in Settings › Offline maps, or cache the route below.",
-            color = Av.amber, fontSize = 12.sp)
-        val label = "${from.ident}-${to.ident} z$zoom"
-        val boxes = remember(from, to) { mgr.routeBoxes(from.lat, from.lon, to.lat, to.lon) }
-        val tiles = remember(boxes, zoom) { mgr.estimateTiles(boxes, 0, zoom) }
-        Text("Detail level (zoom). Higher shows towns and roads but takes longer.", color = Av.dim, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (z in listOf(9, 10, 11)) AvButton("Z$z", selected = zoom == z, enabled = !running, onClick = { zoom = z })
-        }
-        Text(
-            "About ${"%,d".format(tiles)} tiles, roughly ${(tiles * 25 / 1024).coerceAtLeast(1)} MB or less " +
-                "(${boxes.size} segments, ±45 NM either side of the line).",
-            color = Av.text, fontSize = 12.sp, fontFamily = Av.mono
-        )
-        doneLabel?.let { Text("Saved on this phone: $it", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono) }
-        progress?.let { p ->
-            if (!p.isComplete) {
-                LinearProgressIndicator(
-                    progress = { p.overallPercent / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Av.cyan, trackColor = Av.line
-                )
-                Text("Part ${p.segment + 1} of ${p.segments} · ${p.overallPercent}%", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
-            }
-        }
-        status?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
-        AvButton(
-            if (running) "DOWNLOADING…" else if (doneLabel == label) "DOWNLOAD AGAIN" else "DOWNLOAD ROUTE MAP",
-            color = Av.cyan, enabled = !running,
-            onClick = {
-                running = true
-                status = null
-                mgr.startRouteDownload(
-                    label = label,
-                    pixelRatio = ctx.resources.displayMetrics.density,
-                    fromLat = from.lat, fromLon = from.lon, toLat = to.lat, toLon = to.lon,
-                    maxZoom = zoom,
-                    onProgress = { progress = it },
-                    onComplete = { running = false; doneLabel = label; status = null },
-                    onError = { msg -> status = msg; if (!msg.startsWith("Network hiccup")) running = false }
-                )
-            }
-        )
-        Text("Test it: turn on airplane mode and open the map along the route.", color = Av.dim, fontSize = 12.sp)
-    }
-}
 
 @Composable
 private fun ScreenColumn(modifier: Modifier, content: @Composable () -> Unit) {
@@ -352,16 +371,5 @@ private fun Card(content: @Composable () -> Unit) {
             .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-    }
-}
-
-@Composable
-private fun WpRow(label: String, wp: Waypoint?) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(label, color = Av.dim, fontSize = 13.sp, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 56.dp))
-        Text(
-            wp?.let { "${it.ident}  ${it.name}" } ?: "—",
-            color = if (wp != null) Av.cyan else Av.dim, fontSize = 13.sp, fontFamily = Av.mono, maxLines = 1
-        )
     }
 }

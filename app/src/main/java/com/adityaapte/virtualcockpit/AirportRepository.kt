@@ -77,6 +77,24 @@ class AirportRepository private constructor(
         com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: c, a.name, a.lat, a.lon)
     }
 
+    /** Airport by IATA code only (boarding passes carry IATA codes). */
+    suspend fun findByIata(iata: String): com.adityaapte.virtualcockpit.flightdata.Waypoint? = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val a = dao.airportByIata(iata.trim().uppercase()) ?: return@withContext null
+        com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: iata, a.name, a.lat, a.lon)
+    }
+
+    /**
+     * Airports matching what the user is typing: ICAO/IATA prefix, or any part of the name or city.
+     * Exact codes first, then big airports before small ones.
+     */
+    suspend fun searchAirports(query: String, limit: Int = 8): List<AirportEntity> = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        dao.search(q.uppercase(), limit)
+    }
+
     /**
      * Nearest airport to a point, preferring airports with scheduled-size types, within [radiusDeg].
      * Returns the airport and its distance in NM, or null.
@@ -112,6 +130,7 @@ class AirportRepository private constructor(
                 val iIata = col("iata_code")
                 val iIdent = col("ident")
                 val iCountry = col("iso_country")
+                val iCity = col("municipality")
 
                 val batch = ArrayList<AirportEntity>(2000)
 
@@ -136,7 +155,8 @@ class AirportRepository private constructor(
                             lon = lon,
                             iata = parts.getOrNull(iIata)?.trim()?.takeIf { it.isNotEmpty() },
                             icao = parts.getOrNull(iIdent)?.trim()?.takeIf { it.isNotEmpty() },
-                            country = parts.getOrNull(iCountry)?.trim()
+                            country = parts.getOrNull(iCountry)?.trim(),
+                            municipality = parts.getOrNull(iCity)?.trim()?.takeIf { it.isNotEmpty() }
                         )
                     )
 

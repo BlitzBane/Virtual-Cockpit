@@ -32,6 +32,19 @@ interface AirportDao {
     @Query("SELECT * FROM airports WHERE icao = :icao LIMIT 1")
     suspend fun airportByIcao(icao: String): AirportEntity?
 
+    @Query("""
+        SELECT * FROM airports
+        WHERE type IN ('large_airport', 'medium_airport', 'small_airport')
+          AND icao IS NOT NULL
+          AND (icao LIKE :q || '%' OR iata LIKE :q || '%' OR name LIKE '%' || :q || '%' OR municipality LIKE '%' || :q || '%')
+        ORDER BY
+          CASE WHEN icao = :q OR iata = :q THEN 0 WHEN icao LIKE :q || '%' THEN 1 ELSE 2 END,
+          CASE type WHEN 'large_airport' THEN 0 WHEN 'medium_airport' THEN 1 ELSE 2 END,
+          name
+        LIMIT :limit
+    """)
+    suspend fun search(q: String, limit: Int): List<AirportEntity>
+
     @Query("SELECT * FROM airports WHERE iata = :iata LIMIT 1")
     suspend fun airportByIata(iata: String): AirportEntity?
 
