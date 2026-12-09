@@ -37,7 +37,8 @@ object AdsbStore {
     private fun dir(ctx: Context) = File(ctx.filesDir, "adsb").apply { mkdirs() }
     private fun shardKey(icao: String) = icao.trim().uppercase().take(1)
     private fun typicalFile(ctx: Context, icao: String) = File(dir(ctx), "typical-${shardKey(icao)}.json")
-    fun hasTypical(ctx: Context, icao: String) = icao.isNotBlank() && typicalFile(ctx, icao).isFile
+    // Real shards carry "generated"; build 145 could leave a 15-byte empty placeholder, which counts as missing.
+    fun hasTypical(ctx: Context, icao: String) = icao.isNotBlank() && typicalFile(ctx, icao).let { it.isFile && it.length() > 40 }
     /** Downloaded within [maxAgeMs] for every airport given. */
     fun typicalFresh(ctx: Context, icaos: List<String>, maxAgeMs: Long = 7 * 86_400_000L) =
         icaos.all { hasTypical(ctx, it) && System.currentTimeMillis() - typicalFile(ctx, it).lastModified() < maxAgeMs }
@@ -63,13 +64,16 @@ object AdsbStore {
     /** Downloads the typical-track shards for these airports. Returns a short summary. */
     fun fetchTypical(ctx: Context, icaos: List<String>): String {
         val keys = icaos.filter { it.isNotBlank() }.map { shardKey(it) }.distinct()
-        for (k in keys) {
-            if (!download(GLOBAL + "typical-$k.json.gz", File(dir(ctx), "typical-$k.json"), gz = true))
-                File(dir(ctx), "typical-$k.json").writeText("{\"airports\":{}}")   // nothing seen for that letter yet
-            cache.remove(k)
-        }
+        // A letter with no file (404) is simply not written, so the next pack run asks again.
+        val absent = keys.filterNot { k -> download(GLOBAL + "typical-$k.json.gz", File(dir(ctx), "typical-$k.json"), gz = true).also { cache.remove(k) } }
         val have = icaos.distinct().map { it to typical(ctx, it).size }
-        return have.joinToString(" · ") { (ap, n) -> if (n == 0) "$ap none yet" else "$ap $n tracks" }
+        return have.joinToString(" · ") { (ap, n) ->
+            when {
+                shardKey(ap) in absent -> "$ap not published yet"
+                n == 0 -> "$ap none (fewer than 3 flights seen)"
+                else -> "$ap $n tracks"
+            }
+        }
     }
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()

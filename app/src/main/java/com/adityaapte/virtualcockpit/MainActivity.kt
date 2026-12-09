@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
+        // Not applyScreenPolicy() here: brightness changes also raise display events, which would undo the dim.
         override fun onDisplayChanged(displayId: Int) = pushDisplayRotation()
     }
 
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         pushDisplayRotation()
+        applyScreenPolicy()   // fold/unfold moves the window to the other panel: re-assert and brighten
     }
 
     override fun onResume() {
@@ -148,6 +150,10 @@ class MainActivity : ComponentActivity() {
         if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.keepScreenOn = keep
+        // Folding a Samsung Fold sends apps to the cover-screen lock unless "Continue apps on cover screen"
+        // is set; showing over the lock screen keeps the cockpit (and its screen-on flag) up when folded.
+        // Unlocking is still needed to leave the app.
+        setShowWhenLocked(keep)
         restartDimTimer()
     }
 

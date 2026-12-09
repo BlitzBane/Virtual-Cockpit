@@ -122,6 +122,8 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
             val status = when (avail) { true -> "available"; false -> "not on this phone"; null -> "checking" }
             Text("$channel · $status", color = if (avail == false) Av.dim else Av.cyan, fontSize = 12.sp, fontFamily = Av.mono,
                 modifier = Modifier.padding(top = 6.dp))
+            if (channel == "Display") Text("Foldables: the app stays up over the lock screen when you fold. On Samsung, also set Settings › Display › " +
+                "Continue apps on cover screen › Virtual Cockpit, so it carries on without a swipe.", color = Av.dim, fontSize = 9.sp, modifier = Modifier.padding(start = 6.dp))
             list.forEach { f ->
                 val on = f.name !in off
                 Row(Modifier.fillMaxWidth().clickable(enabled = avail != false) { Features.set(ctx, f, !on) }.padding(start = 6.dp),

@@ -24,23 +24,42 @@ object TerrainStore {
     fun fetch(ctx: Context, p: FlightPlan, progress: (String) -> Unit): String {
         val pts = (listOf(p.from) + p.activeVia + p.to).map { it.lat to it.lon }
         val samples = Terrain.samples(pts, 2.0, listOf(-8.0, -4.0, 0.0, 4.0, 8.0))
-        val elev = ArrayList<Double>(samples.size)
-        samples.chunked(100).forEachIndexed { i, chunk ->
-            progress("Terrain ${i * 100 * 100 / samples.size}%")
+        // Elevations already fetched (any plan) are cached by position, so a retry after an error or
+        // Open-Meteo's rate limit (HTTP 429) only asks for what is missing.
+        val cacheFile = File(ctx.filesDir, "terrain_cache.json")
+        val cache = runCatching { JSONObject(cacheFile.readText()) }.getOrDefault(JSONObject())
+        fun key(lat: Double, lon: Double) = "%.3f,%.3f".format(java.util.Locale.US, lat, lon)
+        val missing = samples.filter { !cache.has(key(it.lat, it.lon)) }.distinctBy { key(it.lat, it.lon) }
+        missing.chunked(100).forEachIndexed { i, chunk ->
+            progress("Terrain ${i * 100 * 100 / missing.size.coerceAtLeast(1)}%")
             val url = "https://api.open-meteo.com/v1/elevation?latitude=" + chunk.joinToString(",") { "%.4f".format(java.util.Locale.US, it.lat) } +
                 "&longitude=" + chunk.joinToString(",") { "%.4f".format(java.util.Locale.US, it.lon) }
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000; readTimeout = 30000; setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
+            var body: String? = null
+            for (attempt in 0 until 6) {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000; readTimeout = 30000; setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
+                }
+                val code = try { conn.responseCode } catch (e: java.io.IOException) { -1 }
+                try {
+                    if (code in 200..299) { body = conn.inputStream.bufferedReader().readText(); break }
+                    if (code != 429 && code !in 500..599 && code != -1) error("Open-Meteo HTTP $code")
+                } finally { conn.disconnect() }
+                if (attempt == 5) { cacheFile.writeText(cache.toString()); error("Open-Meteo busy (HTTP $code); tap the step again later, finished parts are kept") }
+                val waitS = listOf(10, 20, 40, 60, 60)[attempt]
+                progress("Open-Meteo rate limit, waiting $waitS s…")
+                Thread.sleep(waitS * 1000L)
             }
-            val body = try {
-                if (conn.responseCode !in 200..299) error("Open-Meteo HTTP ${conn.responseCode}")
-                conn.inputStream.bufferedReader().readText()
-            } finally { conn.disconnect() }
-            val a = JSONObject(body).getJSONArray("elevation")
+            val a = JSONObject(body!!).getJSONArray("elevation")
             if (a.length() != chunk.size) error("elevation count mismatch")
-            for (k in 0 until a.length()) elev += a.optDouble(k, 0.0).let { if (it.isNaN()) 0.0 else it } / 0.3048
-            Thread.sleep(150)
+            for (k in 0 until a.length()) cache.put(key(chunk[k].lat, chunk[k].lon), a.optDouble(k, 0.0).let { if (it.isNaN()) 0.0 else it })
+            if ((i + 1) % 5 == 0) cacheFile.writeText(cache.toString())
+            Thread.sleep(700)
         }
+        if (missing.isNotEmpty()) {
+            // Keep the cache bounded (about 20k points, a few long routes).
+            if (cache.length() > 20_000) cacheFile.delete() else cacheFile.writeText(cache.toString())
+        }
+        val elev = samples.map { cache.optDouble(key(it.lat, it.lon), 0.0) / 0.3048 }
         val prof = Terrain.profile(samples, elev)
         val grid = Terrain.gridMora(samples, elev)
         file(ctx, p.id).writeText(JSONObject()
