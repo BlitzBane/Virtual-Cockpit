@@ -30,6 +30,7 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
@@ -405,6 +406,73 @@ fun MapScreen(
                     textColor("#9EE9FF"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
                 ).withFilter(isPt), AIRCRAFT_LAYER_ID)
             }
+        }
+
+        // Airport ground layout from the OpenStreetMap data saved for TAXI (Flight Pack airports):
+        // aprons, terminals, runways at their real width with designators, taxiways with names, gates.
+        // Works at any zoom even when the basemap pack has no airport detail.
+        var groundSig by remember { mutableStateOf("") }
+        LaunchedEffect(styleReady, nightTick) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val files = java.io.File(ctx.filesDir, "ground").listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name } ?: emptyList()
+            val sig = files.joinToString { "${it.name}:${it.lastModified()}" }
+            if (sig == groundSig && style.getSource("ground_src") != null) return@LaunchedEffect
+            groundSig = sig
+            val fc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val feats = ArrayList<Feature>()
+                files.forEach { f ->
+                    val g = GroundStore.load(ctx, f.nameWithoutExtension) ?: return@forEach
+                    g.features.forEach { a ->
+                        val pts = a.pts.map { Point.fromLngLat(it.second, it.first) }
+                        val feat = when {
+                            pts.size == 1 -> Feature.fromGeometry(pts[0])
+                            a.closed && pts.size >= 4 -> Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(pts)))
+                            pts.size >= 2 -> Feature.fromGeometry(LineString.fromLngLats(pts))
+                            else -> null
+                        } ?: return@forEach
+                        feat.addStringProperty("kind", a.kind)
+                        (a.ref ?: a.name)?.let { feat.addStringProperty("ref", it) }
+                        feat.addNumberProperty("w", a.widthM ?: when (a.kind) { "runway" -> 45.0; "taxiway" -> 18.0; else -> 10.0 })
+                        feats += feat
+                    }
+                }
+                FeatureCollection.fromFeatures(feats)
+            }
+            val src = style.getSourceAs<GeoJsonSource>("ground_src")
+            if (src != null) { src.setGeoJson(fc); return@LaunchedEffect }
+            style.addSource(GeoJsonSource("ground_src", fc))
+            val below = AIRPORT_DOT_LAYER_ID
+            val isPoly = Expression.eq(Expression.geometryType(), Expression.literal("Polygon"))
+            val isLine = Expression.eq(Expression.geometryType(), Expression.literal("LineString"))
+            val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
+            fun kindIn(vararg k: String) = Expression.raw("""["in",["get","kind"],["literal",[${k.joinToString(",") { q -> "\"" + q + "\"" }}]]]""")
+            // Metres to screen pixels (512 px tiles, about 20° latitude): px = w * 0.89 * 2^(zoom-16).
+            val width = Expression.raw("""["interpolate",["exponential",2],["zoom"],10,["*",["get","w"],0.0139],20,["*",["get","w"],14.24]]""")
+            style.addLayerBelow(FillLayer("ground_apron", "ground_src").withProperties(fillColor("#3a414c"), fillOpacity(0.95f))
+                .withFilter(Expression.all(isPoly, kindIn("apron", "runway", "taxiway", "helipad"))).also { it.minZoom = 11f }, below)
+            style.addLayerBelow(FillLayer("ground_bldg", "ground_src").withProperties(fillColor("#2d4a6e"), fillOpacity(0.95f))
+                .withFilter(Expression.all(isPoly, kindIn("terminal", "hangar"))).also { it.minZoom = 12f }, below)
+            style.addLayerBelow(LineLayer("ground_twy", "ground_src").withProperties(lineColor("#646d7b"), lineWidth(width), lineCap("round"), lineJoin("round"))
+                .withFilter(Expression.all(isLine, kindIn("taxiway", "taxilane"))).also { it.minZoom = 11f }, below)
+            style.addLayerBelow(LineLayer("ground_rwy", "ground_src").withProperties(lineColor("#a3acb9"), lineWidth(width))
+                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 8f }, below)
+            style.addLayerBelow(LineLayer("ground_rwy_cl", "ground_src").withProperties(lineColor("#ffffff"), lineWidth(1f), lineDasharray(arrayOf(6f, 6f)))
+                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 14f }, below)
+            style.addLayerBelow(SymbolLayer("ground_rwy_lbl", "ground_src").withProperties(
+                textField(get("ref")), textSize(13f), textColor("#ffffff"), textHaloColor("#05070a"), textHaloWidth(1.6f),
+                symbolPlacement("line-center"), textRotationAlignment("viewport")
+            ).withFilter(Expression.all(isLine, kindIn("runway"), Expression.has("ref"))).also { it.minZoom = 12f }, below)
+            style.addLayerBelow(SymbolLayer("ground_twy_lbl", "ground_src").withProperties(
+                textField(get("ref")), textSize(11f), textColor("#ffd34d"), textHaloColor("#05070a"), textHaloWidth(1.4f),
+                symbolPlacement("line"), textMaxAngle(30f)
+            ).withFilter(Expression.all(isLine, kindIn("taxiway"), Expression.has("ref"))).also { it.minZoom = 14.5f }, below)
+            style.addLayerBelow(SymbolLayer("ground_gate_lbl", "ground_src").withProperties(
+                textField(get("ref")), textSize(10f), textColor("#9fd8ff"), textHaloColor("#05070a"), textHaloWidth(1.2f)
+            ).withFilter(Expression.all(isPt, kindIn("gate", "parking_position"), Expression.has("ref"))).also { it.minZoom = 16f }, below)
+            style.addLayerBelow(SymbolLayer("ground_term_lbl", "ground_src").withProperties(
+                textField(get("ref")), textSize(11f), textColor("#cfe3ff"), textHaloColor("#05070a"), textHaloWidth(1.4f)
+            ).withFilter(Expression.all(isPoly, kindIn("terminal"), Expression.has("ref"))).also { it.minZoom = 14f }, below)
         }
 
         // North Atlantic Tracks (FAA message saved by the Flight Pack): thin lines with the track letter.
@@ -793,7 +861,8 @@ private fun setupStyle(
     style.addLayer(
         CircleLayer(AIRPORT_DOT_LAYER_ID, AIRPORT_SRC_ID).withProperties(
             circleColor("#00E676"),
-            circleOpacity(0.95f),
+            // Fades out when zoomed in on the airport, so its runways and aprons show.
+            circleOpacity(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(12, 0.95), Expression.stop(14.5, 0.15))),
             circleStrokeColor("#0B0F14"),
             circleStrokeWidth(1.5f),
             circleRadius(
