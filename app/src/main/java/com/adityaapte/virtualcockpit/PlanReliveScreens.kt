@@ -377,6 +377,19 @@ private fun SelectedFlight(
                 AvButton("BROWSE") { onBrowse(w.ident) }
             }
         }
+        // LiveATC: opens the airport's page on liveatc.net (their player, their terms). India has no feeds.
+        val atc = listOf(p.from, p.to).filter { !ChartStore.isIndian(it.ident) }.distinctBy { it.ident }
+        if (atc.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            atc.forEach { w ->
+                AvChip("🎧 ${w.ident} ATC") {
+                    runCatching {
+                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://www.liveatc.net/search/?icao=${w.ident}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+            Text("Live audio on LiveATC.net (needs internet)", color = Av.dim, fontSize = 10.sp)
+        }
         WeatherSection(p, pack)
     }
 }

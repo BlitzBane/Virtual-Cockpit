@@ -93,9 +93,9 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
 }
 
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
-private enum class CoverPane { PFD, MAP, AROUND, CHARTS, GROUND, GNSS }
-private enum class MfdPane { MAP, AROUND, CHARTS, GROUND, GNSS }
-private enum class TablePane { CONTROLS, MAP, AROUND, CHARTS, GROUND, GNSS }
+private enum class CoverPane { PFD, MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
+private enum class MfdPane { MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
+private enum class TablePane { CONTROLS, MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
 
 @Composable
 fun AppRoot(
@@ -355,16 +355,21 @@ private fun FlyScreen(
             }
         }
 
+        val uiPrefsFly = remember { ctxCharts.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+        var pfdHidden by remember { mutableStateOf(uiPrefsFly.getBoolean("pfd_hidden", false)) }
+        val setPfdHidden: (Boolean) -> Unit = { pfdHidden = it; uiPrefsFly.edit().putBoolean("pfd_hidden", it).apply() }
+
         val mfd: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 PaneTabs(
-                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "GNSS"),
+                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "GNSS"),
                     selected = mfdPane,
                     onSelect = onMfdPane
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (mfdPane) {
                         MfdPane.MAP -> map(Modifier.fillMaxSize())
+                        MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                         MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                         MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                         MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
@@ -391,15 +396,25 @@ private fun FlyScreen(
         Column(Modifier.fillMaxSize()) {
             // No status chips: the PFD shows its sources on the instruments. When the PFD is not
             // on screen, one slim line keeps GPS, recording and the active route visible.
-            if (layout == FlyLayout.SINGLE && coverPane != CoverPane.PFD) StatusLine(nav)
+            if ((layout == FlyLayout.SINGLE && coverPane != CoverPane.PFD) || (layout == FlyLayout.SIDE_BY_SIDE && pfdHidden)) StatusLine(nav)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (layout) {
+                    // Unfolded: PFD | MFD. The handle on the hinge edge hides the PFD so the MFD tab
+                    // (map, charts, taxi...) gets the whole screen; the same handle brings it back.
                     FlyLayout.SIDE_BY_SIDE -> Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (!pfdHidden) Column(Modifier.weight(1f).fillMaxHeight()) {
                             pfd(Modifier.weight(1f).fillMaxWidth())
                             softkeys(Modifier)
                         }
-                        Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
+                        Box(
+                            Modifier.width(18.dp).fillMaxHeight().background(Av.panel)
+                                .clickable { setPfdHidden(!pfdHidden) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
+                            Text(if (pfdHidden) "›" else "‹", color = Av.cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.background(Av.panel, RoundedCornerShape(4.dp)).padding(vertical = 10.dp))
+                        }
                         mfd(Modifier.weight(1f).fillMaxHeight())
                     }
                     // Upright half: PFD. Flat half: big readouts and controls (map and GNSS one tap away).
@@ -408,7 +423,7 @@ private fun FlyScreen(
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "GNSS"),
+                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "GNSS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -416,6 +431,7 @@ private fun FlyScreen(
                                 when (tablePane) {
                                     TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
+                                    TablePane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                                     TablePane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                                     TablePane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                                     TablePane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
@@ -426,7 +442,7 @@ private fun FlyScreen(
                     }
                     FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
                         PaneTabs(
-                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHART", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "GNSS"),
+                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHART", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "GNSS"),
                             selected = coverPane,
                             onSelect = onCoverPane
                         )
@@ -434,6 +450,7 @@ private fun FlyScreen(
                             when (coverPane) {
                                 CoverPane.PFD -> pfd(Modifier.fillMaxSize())
                                 CoverPane.MAP -> map(Modifier.fillMaxSize())
+                                CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                                 CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                                 CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                                 CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
