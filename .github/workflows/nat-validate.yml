@@ -24,8 +24,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Fetch NAT message
         run: |
-          curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://www.notams.faa.gov/common/nat.html
+          # FAA moved the public NAT feed in 2026 (nms.aim.faa.gov); the old page is the fallback.
+          curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://nms.aim.faa.gov/nat \
+            || curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://www.notams.faa.gov/common/nat.html
           ls -la /tmp/nat.html
+          file /tmp/nat.html
+          # Public NOTAM text: print its shape so the parser can be checked against it.
+          head -c 2500 /tmp/nat.html; echo
       - name: Parse
         env:
           NAT_HTML: /tmp/nat.html
