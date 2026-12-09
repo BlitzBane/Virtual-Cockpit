@@ -416,7 +416,7 @@ private fun TypicalTracks(airports: List<String>, dep: String?, arr: String?) {
     val ctx = LocalContext.current
     val sel by AdsbStore.selected.collectAsState()
     H("TYPICAL TRACKS (as flown, not published procedures)")
-    if (!AdsbStore.hasTypical(ctx)) { R("Not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return }
+    if (airports.none { AdsbStore.hasTypical(ctx, it) }) { R("Not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return }
     sel?.let { t ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             R("ON MAP: ${t.airport} ${t.label}", Av.magenta, 12)
@@ -435,7 +435,7 @@ private fun TypicalTracks(airports: List<String>, dep: String?, arr: String?) {
             }
         }
     }
-    R(AdsbStore.ATTRIBUTION + ". Paths actually flown in the last 30 days; ATC vectors vary.", Av.dim, 10)
+    R(AdsbStore.ATTRIBUTION + ". Paths actually flown in the last 7 days; ATC vectors vary.", Av.dim, 10)
 }
 
 @Composable
@@ -446,10 +446,10 @@ private fun ProcPage(nav: NavData) {
     val arr = dt.to?.ident
     val sel by CifpStore.selected.collectAsState()
     val airports = listOfNotNull(dep, arr).distinct().filter { CifpStore.isUs(it) }
-    val indian = listOfNotNull(dep, arr).distinct().filter { ChartStore.isIndian(it) }
-    if (indian.isNotEmpty() && featureOn(AppFeature.TYPICAL_TRACKS)) TypicalTracks(indian, dep, arr)
+    val ends = listOfNotNull(dep, arr).distinct()
+    if (ends.isNotEmpty() && featureOn(AppFeature.TYPICAL_TRACKS)) TypicalTracks(ends, dep, arr)
     if (airports.isEmpty()) {
-        if (indian.isEmpty()) R("Procedures come from the FAA CIFP, so only US airports have them.", Av.dim, 11)
+        if (ends.isNotEmpty()) R("Published SIDs, STARs and approaches: the FAA CIFP is the only free source, so only US airports have them. Elsewhere the typical as-flown tracks above stand in.", Av.dim, 10)
         return
     }
     sel?.let { (p, _) ->

@@ -1045,7 +1045,8 @@ private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection
     val pts = directTo.points
     if (directTo.from == null || directTo.to == null) return FeatureCollection.fromFeatures(emptyArray())
     val feats = mutableListOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })))
-    directTo.via.forEach { w ->
+    // As-flown paths use synthetic points (WP01..): draw the line only.
+    directTo.via.filterNot { it.name == "DCT" && Regex("WP\\d\\d").matches(it.ident) }.forEach { w ->
         feats += Feature.fromGeometry(Point.fromLngLat(w.lon, w.lat)).apply {
             addStringProperty("kind", "fix"); addStringProperty("label", w.ident)
         }

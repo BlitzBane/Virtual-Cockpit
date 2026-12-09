@@ -42,7 +42,17 @@ private enum class NerdPage(val label: String) { SKY("SKY"), CABIN("CABIN"), SOU
 val constellationName = mapOf(1 to "GPS", 2 to "SBAS", 3 to "GLONASS", 4 to "QZSS", 5 to "BEIDOU", 6 to "GALILEO", 7 to "NavIC")
 private val constellationColor = mapOf(1 to Color(0xFF45E07C), 2 to Color(0xFFFFC21A), 3 to Color(0xFFFF5A5A), 4 to Color(0xFFB388FF),
     5 to Color(0xFFFF8A3D), 6 to Color(0xFF3FD6FF), 7 to Color(0xFFFF5AD9))
-private val GAGAN = setOf(127, 128, 132)
+/** SBAS PRN -> system, worldwide (PRN assignments as broadcast in 2026; a PRN not listed shows as "SBAS"). */
+private val SBAS_SYSTEM = mapOf(
+    131 to "WAAS", 133 to "WAAS", 135 to "WAAS", 138 to "WAAS",
+    121 to "EGNOS", 123 to "EGNOS", 126 to "EGNOS", 136 to "EGNOS",
+    129 to "MSAS", 137 to "MSAS",
+    127 to "GAGAN", 128 to "GAGAN", 132 to "GAGAN",
+    125 to "SDCM", 140 to "SDCM", 141 to "SDCM",
+    130 to "BDSBAS", 143 to "BDSBAS", 144 to "BDSBAS",
+    134 to "KASS",
+    122 to "SouthPAN",
+)
 
 /** Stats for nerds: every raw number lives here, so the flying screens stay clean. */
 @Composable
@@ -107,9 +117,9 @@ private fun Sky(nav: NavData) {
     }
     L(if (up != 0.0) "Track up: left of the plot = left of the aircraft" else "North up", Av.dim, 10)
     L(constellationName.entries.joinToString("  ") { (k, v) -> "$v ${nav.satellites.count { it.constellation == k && it.usedInFix }}/${nav.satellites.count { it.constellation == k }}" }, Av.text, 11)
-    val gagan = nav.satellites.filter { it.constellation == 2 && it.svid in GAGAN }
-    L("GAGAN (SBAS): " + if (gagan.isEmpty()) "not seen" else gagan.joinToString { "PRN ${it.svid} ${"%.0f".format(it.cn0DbHz)} dB-Hz${if (it.usedInFix) " in use" else ""}" },
-        if (gagan.any { it.usedInFix }) Av.green else Av.dim, 11)
+    val sbas = nav.satellites.filter { it.constellation == 2 }
+    L("SBAS: " + if (sbas.isEmpty()) "none seen" else sbas.sortedBy { it.svid }.joinToString { "${SBAS_SYSTEM[it.svid] ?: "SBAS"} PRN ${it.svid} ${"%.0f".format(it.cn0DbHz)} dB-Hz${if (it.usedInFix) " in use" else ""}" },
+        if (sbas.any { it.usedInFix }) Av.green else Av.dim, 11)
     val navic = nav.satellites.filter { it.constellation == 7 }
     L("NavIC: ${navic.count { it.usedInFix }} in use of ${navic.size} seen", if (navic.any { it.usedInFix }) Av.green else Av.dim, 11)
     cs.windowSide?.let { L("Window side: $it (fuselage shadows the far side)", Av.cyan, 13) }

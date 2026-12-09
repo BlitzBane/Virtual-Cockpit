@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -325,22 +326,29 @@ private fun SelectedFlight(
         val dist = distanceNm(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
         val crs = trueToMagnetic(initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon), nav.declinationDeg ?: 0.0)
         Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = 13.sp, maxLines = 2)
-        if (p.via.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AvChip("AIRWAYS", selected = p.useAirways) { if (!p.useAirways) FlightPlanStore.update(ctx, p.copy(useAirways = true)) }
-                AvChip("DIRECT", selected = !p.useAirways) { if (p.useAirways) FlightPlanStore.update(ctx, p.copy(useAirways = false)) }
-                val len = remember(p.via) {
-                    val pts = listOf(p.from) + p.via + p.to
+        if (p.via.isNotEmpty() || p.asFlown.isNotEmpty()) {
+            val mode = p.mode
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (p.via.isNotEmpty()) AvChip("AIRWAYS", selected = mode == "AWY") { FlightPlanStore.update(ctx, p.copy(routeMode = "AWY", useAirways = true)) }
+                if (p.asFlown.isNotEmpty()) AvChip("AS FLOWN", selected = mode == "FLOWN") { FlightPlanStore.update(ctx, p.copy(routeMode = "FLOWN")) }
+                AvChip("DIRECT", selected = mode == "DCT") { FlightPlanStore.update(ctx, p.copy(routeMode = "DCT", useAirways = false)) }
+                val len = remember(p.activeVia) {
+                    val pts = listOf(p.from) + p.activeVia + p.to
                     (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
                 }
-                Text(if (p.useAirways) "${len.roundToInt()} NM by airways" else "straight line", color = Av.dim, fontSize = 11.sp)
+                Text(when (mode) { "AWY" -> "${len.roundToInt()} NM by airways"; "FLOWN" -> "${len.roundToInt()} NM as flown"; else -> "straight line" },
+                    color = Av.dim, fontSize = 11.sp)
             }
-            if (p.useAirways) Accordion("ROUTE  ·  ${p.via.size} fixes") {
+            if (mode == "AWY") Accordion("ROUTE  ·  ${p.via.size} fixes") {
                 Column {
                     Text(p.routeText ?: "", color = Av.magenta, fontSize = 12.sp, fontFamily = Av.mono)
                     Text("Airways from AAI ENR 4.4 (route order rebuilt from the point list); a typical routing, not the filed plan. Not for navigation.",
                         color = Av.dim, fontSize = 10.sp)
                 }
+            }
+            if (mode == "FLOWN") Accordion("ROUTE  ·  as flown ${p.asFlownInfo ?: ""}") {
+                Text("The path ${p.asFlownInfo ?: "this flight"} actually flew, from adsb.lol (ODbL 1.0), simplified to ${p.asFlown.size} points. " +
+                    "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = 10.sp)
             }
         }
         Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +

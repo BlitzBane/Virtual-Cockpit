@@ -130,7 +130,7 @@ fun SettingsScreen(
 
             Section("OFFLINE MAPS")
             LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
-            Hint("This will be replaced by a built-in India map in a coming update.")
+            Hint("A low-detail world map is built in. Detailed packs exist for India and the US Northeast; elsewhere the Flight Pack saves a map corridor along the route.")
 
             Section("SAFETY")
             Body(
@@ -156,7 +156,7 @@ fun SettingsScreen(
                     "Flight-number routes: Virtual Radar Server standing data (CC0).\n" +
                     "Weather: NOAA aviationweather.gov (public domain); winds aloft: Open-Meteo.com (CC BY 4.0).\n" +
                     "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
-                    "Traffic replay and typical tracks: adsb.lol globe history, ODbL 1.0 (adsb.lol). Typical tracks are as-flown paths, not published procedures.\n" +
+                    "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
                     "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
                     "Terrain: Copernicus DEM GLO-90 via Open-Meteo elevation API (© DLR/ESA, Copernicus programme).\n" +
                     "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +

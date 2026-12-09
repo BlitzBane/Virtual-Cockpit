@@ -216,11 +216,12 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                                 trafficMsg = withContext(Dispatchers.IO) {
                                     runCatching {
                                         val days = AdsbStore.days(f.points.first().utcMs, f.points.last().utcMs)
-                                        val missing = days.filter { !AdsbStore.hasTraffic(ctx, it) && !AdsbStore.fetchTraffic(ctx, it) }
                                         val own = f.points.map { Triple(it.utcMs, it.lat, it.lon) }
+                                        val cells = AdsbStore.cellsFor(own)
+                                        val missing = days.filter { !AdsbStore.fetchTraffic(ctx, it, cells) }
                                         traffic = AdsbStore.near(ctx, own)
                                         when {
-                                            missing.size == days.size -> "Not available yet: adsb.lol publishes each day's data the next day (India only)."
+                                            missing.size == days.size -> "Not available yet: each day's adsb.lol data is published the next day."
                                             else -> "${traffic.size} aircraft near your track" + if (missing.isNotEmpty()) " (missing ${missing.joinToString()})" else ""
                                         }
                                     }.getOrElse { "Couldn't get traffic: ${it.message}" }

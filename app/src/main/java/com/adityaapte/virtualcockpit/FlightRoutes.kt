@@ -39,6 +39,13 @@ object FlightRoutes {
         m.also { airlines = it }
     }
 
+    /** ICAO callsigns a flight number is flown under ("6E 2341" -> IGO2341), for the as-flown route lookup. */
+    fun callsigns(ctx: Context, flight: String): List<String> {
+        val parsed = FlightNumbers.parse(flight) ?: return emptyList()
+        val map = icaoForIata(ctx)
+        return FlightNumbers.callsigns(parsed) { map[it].orEmpty() }
+    }
+
     fun available(ctx: Context): Boolean = listOf("routes.csv.bin", "routes.csv").any { n ->
         runCatching { ctx.assets.open("routes/$n").close(); true }.getOrDefault(false) }
 

@@ -34,12 +34,20 @@ data class FlightPlan(
     val via: List<Waypoint> = emptyList(),
     /** An airway route was looked for (empty [via] then means none was found). */
     val airwaysChecked: Boolean = false,
-    /** Fly the airway route (true) or a straight line (false). */
+    /** Fly the airway route (true) or a straight line (false). Superseded by [routeMode] once set. */
     val useAirways: Boolean = true,
+    /** Path this flight number actually flew recently (adsb.lol): points WP01.., Waypoint.name = "DCT". */
+    val asFlown: List<Waypoint> = emptyList(),
+    /** "IGO2341 · 7 Dec" for the as-flown path; null if none was looked for or found. */
+    val asFlownInfo: String? = null,
+    /** "AWY", "FLOWN" or "DCT"; null = from [useAirways]. */
+    val routeMode: String? = null,
 ) {
     val title: String get() = "${from.ident} → ${to.ident}"
-    /** The fixes GPS NAV flies: the airway route when chosen and found, else none (straight line). */
-    val activeVia: List<Waypoint> get() = if (useAirways) via else emptyList()
+    val mode: String get() = routeMode?.takeIf { (it == "AWY" && via.isNotEmpty()) || (it == "FLOWN" && asFlown.isNotEmpty()) || it == "DCT" }
+        ?: when { useAirways && via.isNotEmpty() -> "AWY"; useAirways && asFlown.isNotEmpty() -> "FLOWN"; else -> "DCT" }
+    /** The fixes GPS NAV flies: the airway route or the as-flown path when chosen, else none (straight line). */
+    val activeVia: List<Waypoint> get() = when (mode) { "AWY" -> via; "FLOWN" -> asFlown; else -> emptyList() }
     /** "VOMM DCT RINTO Q23 IBANI ... DCT VICG" */
     val routeText: String? get() = if (via.isEmpty()) null else buildString {
         append(from.ident).append(" DCT")
@@ -101,6 +109,8 @@ object FlightPlanStore {
                 put("created", p.createdMs); put("routeMap", p.routeMapDone)
                 if (p.via.isNotEmpty()) put("via", JSONArray().apply { p.via.forEach { put(wpJson(it)) } })
                 put("awyChecked", p.airwaysChecked); put("useAirways", p.useAirways)
+                if (p.asFlown.isNotEmpty()) put("asFlown", JSONArray().apply { p.asFlown.forEach { put(wpJson(it)) } })
+                p.asFlownInfo?.let { put("asFlownInfo", it) }; p.routeMode?.let { put("routeMode", it) }
             })
         }
         val f = file(ctx)
@@ -129,6 +139,9 @@ object FlightPlanStore {
                 via = o.optJSONArray("via")?.let { a -> (0 until a.length()).mapNotNull { j -> wpFrom(a.getJSONObject(j)) } }.orEmpty(),
                 airwaysChecked = o.optBoolean("awyChecked", false),
                 useAirways = o.optBoolean("useAirways", true),
+                asFlown = o.optJSONArray("asFlown")?.let { a -> (0 until a.length()).mapNotNull { j -> wpFrom(a.getJSONObject(j)) } }.orEmpty(),
+                asFlownInfo = o.optString("asFlownInfo").ifBlank { null },
+                routeMode = o.optString("routeMode").ifBlank { null },
             )
         }
     }.getOrDefault(emptyList())
@@ -227,7 +240,9 @@ object FlightPackDownloader {
         if (ChartStore.isIndian(p.from.ident) && ChartStore.isIndian(p.to.ident))
             add(Step("awy", "Airway route (AAI ENR 4.4)"))
         val us = listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }
-        if (listOf(p.from.ident, p.to.ident).any { ChartStore.isIndian(it) } && Features.isOn(AppFeature.TYPICAL_TRACKS))
+        if (!p.flight.isNullOrBlank() && Features.isOn(AppFeature.TYPICAL_TRACKS))
+            add(Step("flown", "Route ${p.flight} actually flew recently (adsb.lol)"))
+        if (Features.isOn(AppFeature.TYPICAL_TRACKS))
             add(Step("typ", "Typical departure/arrival tracks (adsb.lol)"))
         if (com.adityaapte.virtualcockpit.navmath.NatTracks.crossesNat(p.from.lat, p.from.lon, p.to.lat, p.to.lon) && Features.isOn(AppFeature.NAT_TRACKS))
             add(Step("nat", "North Atlantic Tracks (FAA, refresh near departure)"))
@@ -251,7 +266,8 @@ object FlightPackDownloader {
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             key == "nat" -> NatStore.load(ctx)?.validToUtcMs?.let { it > System.currentTimeMillis() } == true
-            key == "typ" -> AdsbStore.hasTypical(ctx) && System.currentTimeMillis() - java.io.File(ctx.filesDir, "adsb/india-typical.json").lastModified() < 7 * 86_400_000L
+            key == "typ" -> AdsbStore.typicalFresh(ctx, listOf(p.from.ident, p.to.ident))
+            key == "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlown?.isNotEmpty() == true
             else -> false
         }
     }
@@ -288,7 +304,20 @@ object FlightPackDownloader {
                 else St.DONE to "${via.size} fixes · ${upd.routeText}"
             }
             key == "nat" -> { progress("Fetching the NAT message…"); St.DONE to NatStore.fetch(ctx) }
-            key == "typ" -> { progress("Downloading typical tracks…"); St.DONE to AdsbStore.fetchTypical(ctx) }
+            key == "typ" -> { progress("Downloading typical tracks…"); St.DONE to AdsbStore.fetchTypical(ctx, listOf(p.from.ident, p.to.ident)) }
+            key == "flown" -> {
+                progress("Looking up ${p.flight}…")
+                val cs = FlightRoutes.callsigns(ctx, p.flight.orEmpty())
+                val r = if (cs.isEmpty()) null else AdsbStore.fetchFlownRoute(ctx, cs, p.from.ident, p.to.ident)
+                if (r == null) St.DONE to "Not seen ${p.from.ident}→${p.to.ident} in the last few days of adsb.lol data"
+                else {
+                    val wps = flownWaypoints(r, p)
+                    val cur = FlightPlanStore.get(ctx, p.id) ?: p
+                    val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(r.t0Ms))
+                    FlightPlanStore.update(ctx, cur.copy(asFlown = wps, asFlownInfo = "${r.callsign} · $day"))
+                    St.DONE to "${r.callsign} on $day · ${wps.size} points"
+                }
+            }
             key == "cifp" -> St.DONE to CifpStore.fetch(ctx, listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.distinct(), progress)
             key == "terrain" -> {
                 // After the airway step, so the profile follows the route that will be flown.
@@ -301,6 +330,13 @@ object FlightPackDownloader {
             else -> St.SKIPPED to null
         }
     }
+
+    /** As-flown path as waypoints, without the points within 5 NM of either airport. */
+    private fun flownWaypoints(r: AdsbStore.FlownRoute, p: FlightPlan): List<Waypoint> =
+        r.pts.filter { (la, lo, _) ->
+            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.from.lat, p.from.lon) > 5 &&
+                com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.to.lat, p.to.lon) > 5
+        }.mapIndexed { i, (la, lo, _) -> Waypoint("WP%02d".format(i + 1), "DCT", la, lo) }
 
     /** Wraps the MapLibre corridor download (callback API, main thread) as a suspend call. */
     private suspend fun routeMap(ctx: Context, p: FlightPlan, progress: (String) -> Unit) = withContext(Dispatchers.Main) {

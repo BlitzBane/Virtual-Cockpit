@@ -8,17 +8,23 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
+import kotlin.math.floor
 
 /**
- * Data derived in CI from the adsb.lol globe history (ODbL 1.0), published on this app's
- * "adsb-india" release:
- *  - typical as-flown departure/arrival tracks per Indian airport, runway and direction
- *    (NOT published SIDs/STARs; India publishes those only as chart images),
- *  - daily traffic over India (30 s points) for Relive replay, available the day after a flight.
+ * Worldwide data derived in CI from the adsb.lol globe history (ODbL 1.0), published as release
+ * assets of this app's repository (tools/adsb, .github/workflows/adsb.yml):
+ *  - "adsb-global": typical as-flown departure/arrival tracks for every large and medium airport
+ *    with enough flights (typical-<first ICAO letter>), and the latest as-flown path of each airline
+ *    flight (routes-<first callsign letter>). These are NOT published SIDs/STARs or filed flight
+ *    plans; no free worldwide source of those exists.
+ *  - "adsb-YYYY-MM-DD": that day's traffic in 20 x 20 degree cells (30 s points) for Relive replay,
+ *    published the day after.
  */
 object AdsbStore {
-    private const val BASE = "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/adsb-india/"
-    const val ATTRIBUTION = "Traffic and typical tracks: adsb.lol (ODbL 1.0)"
+    private const val REPO = "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/"
+    private const val GLOBAL = REPO + "adsb-global/"
+    private const val CELL = 20
+    const val ATTRIBUTION = "Traffic, typical tracks and as-flown routes: adsb.lol (ODbL 1.0)"
 
     data class Typical(val airport: String, val kind: String, val rwy: String, val dir: Int, val n: Int, val spreadNm: Double,
                        val pts: List<Triple<Double, Double, Int>>) {
@@ -29,33 +35,49 @@ object AdsbStore {
     val selected = MutableStateFlow<Typical?>(null)
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "adsb").apply { mkdirs() }
-    private fun typicalFile(ctx: Context) = File(dir(ctx), "india-typical.json")
-    fun hasTypical(ctx: Context) = typicalFile(ctx).isFile
+    private fun shardKey(icao: String) = icao.trim().uppercase().take(1)
+    private fun typicalFile(ctx: Context, icao: String) = File(dir(ctx), "typical-${shardKey(icao)}.json")
+    fun hasTypical(ctx: Context, icao: String) = icao.isNotBlank() && typicalFile(ctx, icao).isFile
+    /** Downloaded within [maxAgeMs] for every airport given. */
+    fun typicalFresh(ctx: Context, icaos: List<String>, maxAgeMs: Long = 7 * 86_400_000L) =
+        icaos.all { hasTypical(ctx, it) && System.currentTimeMillis() - typicalFile(ctx, it).lastModified() < maxAgeMs }
 
     private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000; readTimeout = 60_000; instanceFollowRedirects = true
         setRequestProperty("User-Agent", "VirtualCockpit/2")
     }
 
-    /** Downloads the typical-tracks file (a few MB). Returns a short summary. */
-    fun fetchTypical(ctx: Context): String {
-        val c = open(BASE + "india-typical.json.gz")
+    /** Downloads a gzip asset unpacked to [dest]. False on 404. */
+    private fun download(url: String, dest: File, gz: Boolean): Boolean {
+        val c = open(url)
         try {
+            if (c.responseCode == 404) return false
             if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            val tmp = File(dir(ctx), "india-typical.json.tmp")
-            GZIPInputStream(c.inputStream).use { ins -> tmp.outputStream().use { ins.copyTo(it) } }
-            val doc = JSONObject(tmp.readText())
-            val n = doc.optJSONObject("airports")?.length() ?: 0
-            tmp.renameTo(typicalFile(ctx))
-            cache = null
-            return "$n Indian airports"
+            val tmp = File(dest.parentFile, dest.name + ".tmp")
+            (if (gz) GZIPInputStream(c.inputStream, 1 shl 16) else c.inputStream).use { ins -> tmp.outputStream().use { ins.copyTo(it) } }
+            if (!tmp.renameTo(dest)) { dest.delete(); tmp.renameTo(dest) }
+            return true
         } finally { c.disconnect() }
     }
 
-    @Volatile private var cache: JSONObject? = null
+    /** Downloads the typical-track shards for these airports. Returns a short summary. */
+    fun fetchTypical(ctx: Context, icaos: List<String>): String {
+        val keys = icaos.filter { it.isNotBlank() }.map { shardKey(it) }.distinct()
+        for (k in keys) {
+            if (!download(GLOBAL + "typical-$k.json.gz", File(dir(ctx), "typical-$k.json"), gz = true))
+                File(dir(ctx), "typical-$k.json").writeText("{\"airports\":{}}")   // nothing seen for that letter yet
+            cache.remove(k)
+        }
+        val have = icaos.distinct().map { it to typical(ctx, it).size }
+        return have.joinToString(" · ") { (ap, n) -> if (n == 0) "$ap none yet" else "$ap $n tracks" }
+    }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
     fun typical(ctx: Context, icao: String): List<Typical> {
-        val doc = cache ?: runCatching { JSONObject(typicalFile(ctx).readText()) }.getOrNull()?.also { cache = it } ?: return emptyList()
+        val k = shardKey(icao)
+        if (k.isEmpty()) return emptyList()
+        val doc = cache[k] ?: runCatching { JSONObject(typicalFile(ctx, icao).readText()) }.getOrNull()?.also { cache[k] = it } ?: return emptyList()
         val arr = doc.optJSONObject("airports")?.optJSONArray(icao.uppercase()) ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -65,15 +87,60 @@ object AdsbStore {
         }
     }
 
+    // ---------------- as-flown routes ----------------
+
+    data class FlownRoute(val callsign: String, val from: String, val to: String, val t0Ms: Long,
+                          /** (lat, lon, altFt) */
+                          val pts: List<Triple<Double, Double, Int>>)
+
+    /**
+     * Latest path flown by any of [callsigns] between [from] and [to], from the last few days of
+     * adsb.lol data. Null when none was seen (new flight, no feeder coverage, or flight crossing
+     * midnight UTC, which the daily files split).
+     */
+    fun fetchFlownRoute(ctx: Context, callsigns: List<String>, from: String, to: String): FlownRoute? {
+        var best: FlownRoute? = null
+        for (k in callsigns.map { it.take(1).uppercase() }.filter { it.isNotEmpty() }.distinct()) {
+            val f = File(dir(ctx), "routes-$k.json")
+            val fresh = f.isFile && System.currentTimeMillis() - f.lastModified() < 86_400_000L
+            if (!fresh && !download(GLOBAL + "routes-$k.json.gz", f, gz = true)) continue
+            val flights = runCatching { JSONObject(f.readText()).optJSONObject("flights") }.getOrNull() ?: continue
+            for (cs in callsigns) {
+                val arr = flights.optJSONArray(cs.uppercase()) ?: continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    if (!o.optString("d").equals(from, true) || !o.optString("a").equals(to, true)) continue
+                    val t0 = o.optLong("t0") * 1000
+                    if (best != null && best.t0Ms >= t0) continue
+                    val p = o.getJSONArray("p")
+                    best = FlownRoute(cs.uppercase(), from.uppercase(), to.uppercase(), t0,
+                        (0 until p.length()).map { j -> p.getJSONArray(j).let { Triple(it.getDouble(0), it.getDouble(1), it.getInt(2) * 100) } })
+                }
+            }
+        }
+        return best
+    }
+
     // ---------------- traffic for Relive ----------------
 
     data class Traffic(val hex: String, val callsign: String?, val type: String?, val reg: String?,
-                       /** (utcMs, lat, lon, altFt or null on ground) */
                        val pts: List<TrafficPoint>)
     data class TrafficPoint(val utcMs: Long, val lat: Double, val lon: Double, val altFt: Int?, val gsKt: Int, val trk: Int)
 
-    private fun trafficFile(ctx: Context, day: String) = File(dir(ctx), "traffic-india-$day.bin")
-    fun hasTraffic(ctx: Context, day: String) = trafficFile(ctx, day).isFile
+    private fun cellName(lat: Double, lon: Double): String {
+        val la = floor(lat.coerceIn(-90.0, 89.999) / CELL).toInt() * CELL
+        val lo = floor((((lon + 540) % 360) - 180) / CELL).toInt() * CELL
+        return "${la}_$lo"
+    }
+
+    /** 20-degree cells within about 40 NM of the own track. */
+    fun cellsFor(own: List<Triple<Long, Double, Double>>): Set<String> = buildSet {
+        for ((_, lat, lon) in own) for (dl in doubleArrayOf(-0.7, 0.0, 0.7)) for (dn in doubleArrayOf(-0.9, 0.0, 0.9)) add(cellName(lat + dl, lon + dn))
+    }
+
+    private fun dayDir(ctx: Context, day: String) = File(dir(ctx), "traffic-$day").apply { mkdirs() }
+    private fun cellFile(ctx: Context, day: String, cell: String) = File(dayDir(ctx, day), "$cell.bin")
+    private fun indexFile(ctx: Context, day: String) = File(dayDir(ctx, day), "cells.json")
 
     /** UTC days ("YYYY-MM-DD") that a time span touches. */
     fun days(t0: Long, t1: Long): List<String> {
@@ -81,17 +148,20 @@ object AdsbStore {
         return generateSequence(t0 - t0 % 86_400_000L) { it + 86_400_000L }.takeWhile { it <= t1 }.map { f.format(java.util.Date(it)) }.toList()
     }
 
-    /** Downloads one day's India traffic (tens of MB). Returns false if adsb.lol has not been processed for that day yet. */
-    fun fetchTraffic(ctx: Context, day: String): Boolean {
-        val c = open(BASE + "traffic-india-$day.bin")
-        try {
-            if (c.responseCode == 404) return false
-            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            val tmp = File(dir(ctx), "traffic-$day.tmp")
-            c.inputStream.use { ins -> tmp.outputStream().use { ins.copyTo(it) } }
-            tmp.renameTo(trafficFile(ctx, day))
-            return true
-        } finally { c.disconnect() }
+    /**
+     * Downloads one day's traffic for the cells given (a few MB each; busy regions more).
+     * Returns false if adsb.lol has not been processed for that day yet.
+     */
+    fun fetchTraffic(ctx: Context, day: String, cells: Set<String>): Boolean {
+        val idx = indexFile(ctx, day)
+        if (!idx.isFile && !download(REPO + "adsb-$day/cells-$day.json", idx, gz = false)) return false
+        val have = runCatching { JSONObject(idx.readText()).getJSONArray("cells").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }
+            .getOrDefault(emptySet())
+        for (c in cells.filter { it in have }) {
+            val f = cellFile(ctx, day, c)
+            if (!f.isFile) download(REPO + "adsb-$day/traffic-$day-$c.bin", f, gz = false)
+        }
+        return true
     }
 
     /**
@@ -101,36 +171,41 @@ object AdsbStore {
     fun near(ctx: Context, own: List<Triple<Long, Double, Double>>, radiusNm: Double = 40.0, maxAircraft: Int = 150): List<Traffic> {
         if (own.size < 2) return emptyList()
         val t0 = own.first().first; val t1 = own.last().first
-        // Own position looked up by minute.
         val byMin = own.groupBy { it.first / 60_000 }.mapValues { it.value.first() }
-        val out = ArrayList<Traffic>()
+        val cells = cellsFor(own)
+        // An aircraft crossing a cell edge appears in each cell: collect its pieces by hex first.
+        class Acc(val callsign: String?, val type: String?, val reg: String?) { val pts = ArrayList<TrafficPoint>(); var close = false }
+        val acc = HashMap<String, Acc>()
         for (day in days(t0, t1)) {
-            val f = trafficFile(ctx, day).takeIf { it.isFile } ?: continue
             val dayMs = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(day)!!.time
-            GZIPInputStream(f.inputStream(), 1 shl 16).bufferedReader().useLines { lines ->
-                for (l in lines) {
-                    val o = runCatching { JSONObject(l) }.getOrNull() ?: continue
-                    val p = o.optJSONArray("p") ?: continue
-                    val pts = ArrayList<TrafficPoint>(p.length())
-                    var close = false
-                    for (i in 0 until p.length()) {
-                        val a = p.getJSONArray(i)
-                        val t = dayMs + a.getLong(0) * 1000
-                        if (t < t0 - 600_000 || t > t1 + 600_000) continue
-                        val lat = a.getInt(1) / 1e4; val lon = a.getInt(2) / 1e4
-                        val alt = a.getInt(3).let { if (it < 0) null else it * 100 }
-                        pts += TrafficPoint(t, lat, lon, alt, a.getInt(4), a.getInt(5))
-                        if (!close) {
-                            val me = byMin[t / 60_000] ?: byMin[t / 60_000 - 1] ?: byMin[t / 60_000 + 1]
-                            if (me != null && distanceNm(me.second, me.third, lat, lon) < radiusNm) close = true
+            for (cell in cells) {
+                val f = cellFile(ctx, day, cell).takeIf { it.isFile } ?: continue
+                GZIPInputStream(f.inputStream(), 1 shl 16).bufferedReader().useLines { lines ->
+                    for (l in lines) {
+                        val o = runCatching { JSONObject(l) }.getOrNull() ?: continue
+                        val p = o.optJSONArray("p") ?: continue
+                        var a: Acc? = null
+                        for (i in 0 until p.length()) {
+                            val e = p.getJSONArray(i)
+                            val t = dayMs + e.getLong(0) * 1000
+                            if (t < t0 - 600_000 || t > t1 + 600_000) continue
+                            if (a == null) a = acc.getOrPut(o.optString("h")) {
+                                Acc(o.optString("c").ifBlank { null }, o.optString("t").ifBlank { null }, o.optString("r").ifBlank { null }) }
+                            val lat = e.getInt(1) / 1e4; val lon = e.getInt(2) / 1e4
+                            val alt = e.getInt(3).let { if (it < 0) null else it * 100 }
+                            a.pts += TrafficPoint(t, lat, lon, alt, e.getInt(4), e.getInt(5))
+                            if (!a.close) {
+                                val me = byMin[t / 60_000] ?: byMin[t / 60_000 - 1] ?: byMin[t / 60_000 + 1]
+                                if (me != null && distanceNm(me.second, me.third, lat, lon) < radiusNm) a.close = true
+                            }
                         }
                     }
-                    if (close && pts.size >= 2) out += Traffic(o.optString("h"), o.optString("c").ifBlank { null }, o.optString("t").ifBlank { null },
-                        o.optString("r").ifBlank { null }, pts)
                 }
             }
         }
-        return out.sortedBy { tr -> tr.pts.minOf { pt -> byMin[pt.utcMs / 60_000]?.let { distanceNm(it.second, it.third, pt.lat, pt.lon) } ?: 999.0 } }
+        return acc.filter { it.value.close && it.value.pts.size >= 2 }
+            .map { (hex, a) -> Traffic(hex, a.callsign, a.type, a.reg, a.pts.sortedBy { it.utcMs }) }
+            .sortedBy { tr -> tr.pts.minOf { pt -> byMin[pt.utcMs / 60_000]?.let { distanceNm(it.second, it.third, pt.lat, pt.lon) } ?: 999.0 } }
             .take(maxAircraft)
     }
 
