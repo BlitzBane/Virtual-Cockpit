@@ -356,7 +356,9 @@ private fun FlyScreen(
         }
 
         Column(Modifier.fillMaxSize()) {
-            AnnunciatorStrip(nav)
+            // No status chips: the PFD shows its sources on the instruments. When the PFD is not
+            // on screen, one slim line keeps GPS, recording and the active route visible.
+            if (layout == FlyLayout.SINGLE && coverPane != CoverPane.PFD) StatusLine(nav)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (layout) {
                     FlyLayout.SIDE_BY_SIDE -> Row(Modifier.fillMaxSize()) {

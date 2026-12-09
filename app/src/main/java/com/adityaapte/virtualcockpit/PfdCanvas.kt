@@ -291,21 +291,21 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     text(paint, phase, 10 * u, top - 9 * u, fs * 1.05f,
         when (phase) { "NO FIX" -> Red; "GROUND" -> Color.White; else -> Green }, Anchor.START)
     val hz = nav.gpsRateHz
+    // GPS status lives here (dot + rate); sources are on the instruments themselves.
     val mid = buildString {
-        append(if (hz != null && hz > 0.05) "GNSS %.1f Hz".format(hz) else "GNSS — Hz")
-        append(" · ")
-        append(when (nav.attitudeSource) {
-            AttitudeSource.GPS -> "ATT GPS"
-            AttitudeSource.SENSORS -> "ATT SENSORS"
-            AttitudeSource.NONE -> "ATT —"
-        })
+        append(if (nav.gpsValid) "● GPS" else "● NO GPS")
+        if (nav.gpsValid && hz != null && hz > 0.05) append(" %.0f Hz".format(hz))
         if (nav.isDemo) append(" · DEMO")
     }
-    val nfnW = 110 * u
-    text(paint, mid, cx, top - 9 * u, fs * 0.85f, Muted, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
-    drawRoundRect(Amber, Offset(W - nfnW - 8 * u, 5 * u), Size(nfnW, top - 10 * u),
-        androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(1.2f * u))
-    text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.78f, Amber, maxWidth = nfnW - 6 * u)
+    val nfnW = 96 * u
+    text(paint, mid, cx, top - 9 * u, fs * 0.85f, if (nav.gpsValid) Green else Red, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
+    // Faint watermark, not a warning box: the safety notice is shown on first launch and in Settings.
+    text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.7f, Muted.copy(alpha = 0.55f), bold = false, maxWidth = nfnW)
+
+    // Attitude source label on the instrument when it is GPS-derived (like the tape source boxes).
+    if (attOk && nav.attitudeSource == AttitudeSource.GPS) {
+        text(paint, "ATT GPS", W * 0.5f - W * 0.2f, top + 16 * u, fs * 0.8f, Cyan, Anchor.START)
+    }
 
     // ---------------- speed tape (GS) ----------------
     val th = H * 0.46f

@@ -37,60 +37,17 @@ import com.adityaapte.virtualcockpit.navmath.distanceNm
 import com.adityaapte.virtualcockpit.navmath.formatEta
 import kotlin.math.roundToInt
 
-/**
- * Top of the Fly screen: annunciators on the first line, route status on the second.
- * Every tile reports where a value comes from, so the pilot never has to guess.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Slim line for tabs without the PFD: GPS dot, REC, and the active route (if any). */
 @Composable
-fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(Av.panel)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+fun StatusLine(nav: NavData, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Wraps to a second line on the narrow cover screen instead of cutting tiles off.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (isCompact()) 4.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // A PACK tile joins here once flight packs exist (later stage).
-
-            if (nav.gpsValid) {
-                val dim = if (nav.mslAltitudeM != null || nav.gpsAltitudeM != null) "3D" else "2D"
-                AnnTile("GPS $dim·${nav.satsUsed ?: 0}", Av.green)
-            } else {
-                AnnTile("NO FIX", Av.red)
-            }
-
-            val altFallback = (nav.altitudeMode == AltitudeMode.GPS && nav.altitudeSource == AltitudeSource.BARO) ||
-                (nav.altitudeMode == AltitudeMode.BARO && nav.altitudeSource == AltitudeSource.GPS)
-            when (nav.altitudeSource) {
-                AltitudeSource.BARO -> AnnTile("ALT BARO", if (altFallback) Av.amber else Av.green)
-                AltitudeSource.GPS -> AnnTile("ALT GPS", if (altFallback) Av.amber else Av.cyan)
-                AltitudeSource.NONE -> AnnTile("ALT ---", Av.red)
-            }
-
-            when (nav.headingSource) {
-                HeadingSource.MAG -> AnnTile("HDG MAG", Av.green)
-                HeadingSource.TRACK -> AnnTile("TRK GPS", Av.cyan)
-                HeadingSource.NONE -> AnnTile("HDG ---", Av.red)
-            }
-
-            when (nav.attitudeSource) {
-                AttitudeSource.GPS -> AnnTile("ATT GPS", Av.cyan)
-                AttitudeSource.SENSORS -> AnnTile("ATT SENS", Av.green)
-                AttitudeSource.NONE -> AnnTile("ATT ---", Av.red)
-            }
-            if (nav.recording) AnnTile("● REC", Av.red, filled = true)
-            if (nav.isDemo) AnnTile("DEMO", Av.amber, filled = true)
-            AnnTile("NOT FOR NAV", Av.amber)
-        }
-
-        RouteStatusLine(nav)
+        Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, fontSize = 11.sp, fontFamily = Av.mono)
+        if (nav.recording) Text("● REC", color = Av.red, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+        if (nav.isDemo) Text("DEMO", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
+        Box(Modifier.weight(1f)) { RouteStatusLine(nav) }
     }
 }
 
@@ -105,15 +62,15 @@ private fun RouteStatusLine(nav: NavData) {
             val dtg = if (lat != null && lon != null) distanceNm(lat, lon, to.lat, to.lon) else null
             val eta = dtg?.let { formatEta(it, nav.groundSpeedKt) }
             val dtgText = dtg?.let { "${it.roundToInt()} NM" } ?: "--- NM"
-            "D→ ${to.ident}   $dtgText   ETA ${eta ?: "---"}" to Av.magenta
+            "D→ ${to.ident}  $dtgText  ETA ${eta ?: "---"}" to Av.magenta
         }
-        to != null -> "TO ${to.ident} · not active (Plan › ACTIVATE)" to Av.dim
+        to != null -> "TO ${to.ident} · not active" to Av.dim
         else -> return // nothing to say: keep the line for real route data only
     }
     Text(
         text,
         color = color,
-        fontSize = 12.sp,
+        fontSize = 11.sp,
         fontFamily = Av.mono,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
