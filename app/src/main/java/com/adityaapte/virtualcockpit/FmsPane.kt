@@ -49,6 +49,17 @@ fun setCruiseFl(ctx: Context, fl: Int) = ctx.getSharedPreferences(PREFS, Context
 
 private val utc = SimpleDateFormat("HH:mm'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 fun fmtUtc(ms: Long): String = utc.format(Date(ms))
+private val utcDay = SimpleDateFormat("dd MMM HH:mm'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+/** Date and time (UTC), for validity windows that may be another day. */
+fun fmtUtcDay(ms: Long): String = utcDay.format(Date(ms))
+
+/** NAT message status now: VALID, NOT YET VALID (starts in …) or EXPIRED; null when the times are unknown. */
+fun natStatus(from: Long?, to: Long?, now: Long = System.currentTimeMillis()): String? = when {
+    to == null -> null
+    now >= to -> "EXPIRED"
+    from != null && now < from -> "NOT YET VALID (starts in ${(from - now) / 3_600_000}h ${((from - now) / 60_000) % 60}m)"
+    else -> "VALID NOW"
+}
 
 /** Altitude to use for FMS figures: the displayed altitude, else GPS MSL. */
 fun fmsAltFt(nav: NavData): Double? = nav.indicatedAltitudeFt ?: nav.mslAltitudeM?.let { it / 0.3048 }
@@ -176,7 +187,7 @@ private fun AirPage(nav: NavData, tick: Int) {
     val gs = nav.groundSpeedKt; val trk = nav.trackDeg
     val plan = remember(nav.directTo.to?.ident, tick / 15) { currentPlan(ctx, nav) }
     val winds = remember(plan?.id, tick / 15) { plan?.let { WeatherStore.route(ctx, it.id) } }
-    R("ALT ${alt?.roundToInt() ?: "---"} ft   FL${alt?.let { "%03d".format((it / 100).roundToInt()) } ?: "---"}", Av.cyan, 14)
+    R("ALT ${alt?.roundToInt() ?: "---"} ft   FL${alt?.let { "%03d".format((it / 100).roundToInt().coerceAtLeast(0)) } ?: "---"}", Av.cyan, 14)
     R("GS ${gs?.roundToInt() ?: "---"} kt   TRK ${trk?.let { "%03d°T".format(it.roundToInt() % 360) } ?: "---"}")
     if (winds == null || lat == null || lon == null || alt == null) {
         R("No saved winds for this flight. Download the Flight Pack on PLAN (Weather).", Av.dim, 11); return
@@ -283,12 +294,13 @@ private fun AtcPage(nav: NavData, tick: Int) {
     if (featureOn(AppFeature.NAT_TRACKS)) {
         val nat = remember(tick / 30) { NatStore.load(ctx) }
         if (nat != null) {
-            val now = System.currentTimeMillis()
-            val valid = nat.validToUtcMs?.let { now < it } ?: true
+            val status = natStatus(nat.validFromUtcMs, nat.validToUtcMs)
+            val valid = status == "VALID NOW"
             H("NORTH ATLANTIC TRACKS" + (nat.tmi?.let { " · TMI $it" } ?: ""))
-            R((nat.validFromUtcMs?.let { fmtUtc(it) } ?: "?") + " – " + (nat.validToUtcMs?.let { fmtUtc(it) } ?: "?") + if (valid) "" else "  EXPIRED",
-                if (valid) Av.text else Av.amber, 11)
-            nat.tracks.forEach { t ->
+            R((nat.validFromUtcMs?.let { fmtUtcDay(it) } ?: "?") + " – " + (nat.validToUtcMs?.let { fmtUtcDay(it) } ?: "?") +
+                "  " + (status ?: "VALIDITY UNKNOWN"), if (valid) Av.text else Av.amber, 11)
+            if (!valid) R("Not the tracks in force now: refresh the pack near departure.", Av.dim, 10)
+            if (valid) nat.tracks.forEach { t ->
                 Text("${t.letter}  ${t.route}  ${if (t.westLevels.isNotEmpty()) "W " + t.westLevels.joinToString(" ") { (it / 10).toString() } else ""}${if (t.eastLevels.isNotEmpty()) "E " + t.eastLevels.joinToString(" ") { (it / 10).toString() } else ""}",
                     color = Av.cyan, fontSize = 11.sp, fontFamily = Av.mono)
             }
@@ -401,7 +413,7 @@ private fun TerrainPage(nav: NavData, tick: Int) {
     H("GRID MORA ALONG ROUTE (1° cells)")
     Text(data.gridMora.entries.sortedBy { it.key.first * 1000 + it.key.second }.joinToString("  ") { (k, v) -> "${k.first}/${k.second}:${v / 100}" },
         color = Av.text, fontSize = 11.sp, fontFamily = Av.mono)
-    Text("Elevations sampled 2 NM along and up to 8 NM either side (Copernicus DEM via Open-Meteo). MORA = highest + 1,000 ft (2,000 ft above 5,000 ft). Estimates, not charted values.",
+    Text("Elevations sampled 2 NM along and up to 8 NM either side (" + (data.source.ifBlank { "source not recorded: refetch the pack" }) + "; highest point of each ~1.85 km cell). Grid MORA uses the whole 1° cell. MORA = highest + 1,000 ft (2,000 ft above 5,000 ft). Estimates, not charted values.",
         color = Av.dim, fontSize = 9.sp)
 }
 

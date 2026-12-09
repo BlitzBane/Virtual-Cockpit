@@ -4,8 +4,8 @@ import android.content.Context
 import com.adityaapte.virtualcockpit.flightdata.NavData
 
 /**
- * G1000-style relative terrain colours from the Flight Pack's terrain samples (Copernicus DEM via
- * Open-Meteo, saved on the phone, so it works in airplane mode). Red: terrain above or within 100 ft
+ * G1000-style relative terrain colours from the Flight Pack's terrain samples (Copernicus GLO-90 tiles,
+ * saved on the phone, so it works in airplane mode). Red: terrain above or within 100 ft
  * below the aircraft. Amber: 100 to 1,000 ft below. Clear: more than 1,000 ft below.
  * Only while airborne (above 50 kt or demo), since on the ground everything nearby is "close".
  * Covers the route corridor (8 NM either side). Not TAWS, not for navigation.

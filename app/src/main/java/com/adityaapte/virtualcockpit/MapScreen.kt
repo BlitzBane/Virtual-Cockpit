@@ -484,12 +484,13 @@ fun MapScreen(
             if (!styleReady) return@LaunchedEffect
             val nat = if (natOn) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { NatStore.load(ctx) } else null
             val feats = mutableListOf<Feature>()
+            val natTag = if (nat != null && natStatus(nat.validFromUtcMs, nat.validToUtcMs) != "VALID NOW") " (not valid now)" else ""
             nat?.tracks?.forEach { t ->
                 val pts = t.coords.map { Point.fromLngLat(it.lon!!, it.lat!!) }
                 if (pts.size >= 2) {
                     feats += Feature.fromGeometry(LineString.fromLngLats(pts))
-                    feats += Feature.fromGeometry(pts.first()).apply { addStringProperty("label", "NAT ${t.letter}") }
-                    feats += Feature.fromGeometry(pts.last()).apply { addStringProperty("label", "NAT ${t.letter}") }
+                    feats += Feature.fromGeometry(pts.first()).apply { addStringProperty("label", "NAT ${t.letter}$natTag") }
+                    feats += Feature.fromGeometry(pts.last()).apply { addStringProperty("label", "NAT ${t.letter}$natTag") }
                 }
             }
             val fc = FeatureCollection.fromFeatures(feats)
@@ -961,6 +962,12 @@ private fun setupStyle(
     )
 
     // ---- Airports refresh on camera idle ----
+    // FOLLOW eases the camera on every position update, so camera-idle fires all the time. Each
+    // refresh used to cancel the previous one, and a zoomed-out query never finished. Now a refresh
+    // that is running is never cancelled: a newer request waits and runs once it ends, and a view
+    // that barely moved (same size bucket, < 1/8 of the span) is not queried again.
+    var lastKey: String? = null
+    var pending = false
     fun refreshAirports(m: MapLibreMap) {
         val s = m.style ?: return
         val b = m.projection.visibleRegion.latLngBounds
@@ -968,8 +975,12 @@ private fun setupStyle(
 
         val sw = b.southWest
         val ne = b.northEast
+        val span = maxOf(ne.latitude - sw.latitude, 0.01) / 8.0
+        val key = "${zoom.toInt()}:${(sw.latitude / span).toInt()}:${(sw.longitude / span).toInt()}:${(ne.latitude / span).toInt()}:${(ne.longitude / span).toInt()}"
+        if (key == lastKey) return
+        if (airportsJobState()?.isActive == true) { pending = true; return }
+        lastKey = key
 
-        airportsJobState()?.cancel()
         setAirportsJobState(
             scope.launch {
                 val rows = repo.queryVisible(
@@ -1014,6 +1025,13 @@ private fun setupStyle(
                 withContext(Dispatchers.Main) {
                     s.getSourceAs<GeoJsonSource>(AIRPORT_SRC_ID)
                         ?.setGeoJson(FeatureCollection.fromFeatures(features))
+                }
+            }.also { job ->
+                job.invokeOnCompletion { cause ->
+                    if (cause != null) lastKey = null
+                    scope.launch(Dispatchers.Main) {
+                        if (pending) { pending = false; refreshAirports(m) }
+                    }
                 }
             }
         )

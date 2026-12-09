@@ -43,10 +43,11 @@ object NatStore {
         }
         if (text == null || m == null) error("No NAT tracks found at the FAA")
         file(ctx).writeText(text)
-        val expired = m.validToUtcMs?.let { it < System.currentTimeMillis() } == true
+        val status = natStatus(m.validFromUtcMs, m.validToUtcMs)
         return "${m.tracks.size} tracks (${m.tracks.joinToString("") { it.letter }})" +
-            (m.validToUtcMs?.let { " valid ${m.validFromUtcMs?.let { f -> fmtUtc(f) } ?: "?"}–${fmtUtc(it)}" } ?: "") +
-            (if (expired) " · EXPIRED (next message not out yet)" else "")
+            (m.validToUtcMs?.let { " valid ${m.validFromUtcMs?.let { f -> fmtUtcDay(f) } ?: "?"}–${fmtUtcDay(it)}" } ?: "") +
+            " · " + (status ?: "validity unknown") + " at ${fmtUtc(System.currentTimeMillis())}" +
+            (if (status == "EXPIRED") " (next message not out yet)" else "")
     }
 
     fun load(ctx: Context): NatTracks.Message? = runCatching { NatTracks.parse(file(ctx).readText()) }.getOrNull()?.takeIf { it.tracks.isNotEmpty() }

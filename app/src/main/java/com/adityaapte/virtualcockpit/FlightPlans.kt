@@ -187,6 +187,7 @@ object FlightPackDownloader {
         "wx" -> wxAge(ctx, p)
         "typ" -> AdsbStore.typicalSummary(ctx, listOf(p.from.ident, p.to.ident))
         "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlownInfo ?: "On this phone"
+        "terrain" -> TerrainStore.load(ctx, p.id)?.summary?.takeIf { it.isNotBlank() }?.let { "On this phone · $it" } ?: "On this phone"
         else -> "On this phone"
     }
 

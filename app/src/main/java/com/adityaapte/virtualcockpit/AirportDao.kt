@@ -42,6 +42,10 @@ interface AirportDao {
         south: Double, north: Double, west: Double, east: Double, types: List<String>, limit: Int
     ): List<AirportEntity>
 
+    /** Every airport of the given types (large + medium is ~5,000 rows: cached for zoomed-out maps). */
+    @Query("SELECT * FROM airports WHERE type IN (:types)")
+    suspend fun byTypes(types: List<String>): List<AirportEntity>
+
     @Query("SELECT * FROM airports WHERE icao = :icao LIMIT 1")
     suspend fun airportByIcao(icao: String): AirportEntity?
 

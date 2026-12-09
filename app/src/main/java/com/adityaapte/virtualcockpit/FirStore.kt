@@ -28,7 +28,8 @@ object FirStore {
                 fun poly(a: JSONArray) = List(a.length()) { ring(a.getJSONArray(it)) }
                 val polys = if (g.getString("type") == "Polygon") listOf(poly(c)) else List(c.length()) { poly(c.getJSONArray(it)) }
                 Region(p.getString("id"), p.optString("name", p.getString("id")), polys)
-            }
+            // Unnamed VAT-Spy helper shapes have numeric ids (e.g. "4457"): not FIRs, so the real FIR under them wins.
+            }.filter { r -> r.id.any(Char::isLetter) }
         }.getOrDefault(emptyList()).also { regions = it }
     }
 }

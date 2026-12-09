@@ -73,6 +73,19 @@ class AirportRepository private constructor(
             else -> listOf("large_airport", "medium_airport", "small_airport", "heliport", "seaplane_base") to 1500
         }
 
+        // Zoomed out, the bounds cover most of the table: a scan + sort took long enough that the
+        // next camera move cancelled it, so only the last zoomed-in result (VOMM) stayed on screen.
+        // Large and medium airports are kept in memory and filtered here instead.
+        if (zoom < 7.0) {
+            val big = bigAirports ?: dao.byTypes(listOf("large_airport", "medium_airport")).sortedBy {
+                if (it.type == "large_airport") 0 else 1
+            }.also { bigAirports = it }
+            fun inLon(lon: Double) = if (west <= east) lon in west..east else lon >= west || lon <= east
+            return@withContext big.asSequence()
+                .filter { it.type in types && it.lat in south..north && inLon(it.lon) }
+                .take(limit).toList()
+        }
+
         if (west <= east) {
             dao.inBoundsTyped(south, north, west, east, types, limit)
         } else {
@@ -81,6 +94,8 @@ class AirportRepository private constructor(
             (left + right).distinctBy { it.id }.take(limit)
         }
     }
+
+    @Volatile private var bigAirports: List<AirportEntity>? = null
 
     suspend fun getDetailsByIcao(icao: String): AirportDetails? = withContext(Dispatchers.IO) {
         val airport = dao.airportByIcao(icao) ?: return@withContext null

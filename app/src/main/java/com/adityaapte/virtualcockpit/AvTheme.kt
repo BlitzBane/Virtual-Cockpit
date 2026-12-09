@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +87,8 @@ fun AvButton(
             .defaultMinSize(minWidth = if (compact) 36.dp else 44.dp, minHeight = if (compact) 32.dp else 38.dp)
             .background(if (selected) color else Av.raised, RoundedCornerShape(6.dp))
             .border(1.dp, if (selected) color else Av.line, RoundedCornerShape(6.dp))
+            // Switched-off keys say so to accessibility services too (not only greyed text).
+            .semantics(mergeDescendants = true) { if (!enabled) { disabled(); stateDescription = "switched off" } }
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = if (compact) 7.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp)
     ) {

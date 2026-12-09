@@ -29,6 +29,9 @@ def main(boundaries, dat, out):
         # FIR level only: VATSIM sub-sectors have "-" in the id or " - Parent" in the name.
         if "-" in bid or " - " in nm:
             continue
+        # Unnamed helper shapes (numeric ids such as "4457" over the North Atlantic) are not FIRs.
+        if nm == bid and not (len(bid) >= 4 and bid[:4].isalpha()):
+            continue
         g = f["geometry"]
         def r(ring):
             out, last = [], None

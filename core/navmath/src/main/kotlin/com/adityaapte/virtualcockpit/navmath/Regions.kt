@@ -77,7 +77,8 @@ object Regions {
      * within [sliverNm] (gaps and overlaps between neighbouring polygons) is dropped; repeats merge.
      */
     fun clean(raw: List<Crossing>, sliverNm: Double = 25.0): List<Crossing> {
-        fun key(r: Region?) = r?.id?.takeIf { it.isNotBlank() }
+        // An id without letters (VAT-Spy helper shapes such as "4457") is not a FIR: count it as "no FIR".
+        fun key(r: Region?) = r?.id?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
         val c = raw.map { if (key(it.to) == null && it.to != null) it.copy(to = null) else it }.toMutableList()
         var changed = true
         while (changed) {
