@@ -37,7 +37,8 @@ object NatTracks {
     }
 
     fun parse(raw: String, nowMs: Long = System.currentTimeMillis()): Message {
-        val text = raw.replace(Regex("<[^>]+>"), "\n").replace("&nbsp;", " ")
+        // Accepts the FAA NMS JSON (messages in "condition_message" with escaped line breaks) or HTML/plain text.
+        val text = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n").replace("&nbsp;", " ")
         val lines = text.lines().map { it.trim() }
         val tracks = LinkedHashMap<String, Track>()
         var from: Long? = null; var to: Long? = null; var tmi: String? = null

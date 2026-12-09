@@ -45,4 +45,16 @@ class NatTracksTest {
         // Chennai -> JFK via Europe crosses too.
         assertTrue(NatTracks.crossesNat(12.99, 80.17, 40.64, -73.78))
     }
+
+    @Test fun parsesNmsJson() {
+        val json = """[{"icao_id":"EGGX","condition_message":"NAT-1/2 TRACKS FLS 340/400 INCLUSIVE\r\nDEC 09/1130Z TO DEC 09/1900Z\r\nPART ONE OF TWO PARTS-\r\nA GOMUP 59/20 61/30 6130/40 60/50 URTAK\r\nEAST LVLS NIL\r\nWEST LVLS 350 360 370 380 390 400\r\nEUR RTS WEST NIL\r\nNAR N876C N878C N892B-\r\nEND OF PART ONE OF TWO PARTS","part_no":1},
+            {"condition_message":"NAT-2/2 TRACKS\r\nDEC 09/1130Z TO DEC 09/1900Z\r\nC PIKIL 57/20 59/30 5930/40 58/50 DORYY\r\nEAST LVLS NIL\r\nWEST LVLS 340 350\r\nREMARKS.\r\n1. TMI IS 343.\r\n"}]"""
+        val m = NatTracks.parse(json, java.time.Instant.parse("2026-12-09T10:00:00Z").toEpochMilli())
+        assertEquals(listOf("A", "C"), m.tracks.map { it.letter })
+        assertEquals(61.5, m.tracks[0].coords[2].lat!!, 1e-9)
+        assertEquals("URTAK", m.tracks[0].points.last().name)
+        assertEquals(6, m.tracks[0].westLevels.size)
+        assertEquals("343", m.tmi)
+        assertEquals(java.time.Instant.parse("2026-12-09T19:00:00Z").toEpochMilli(), m.validToUtcMs)
+    }
 }

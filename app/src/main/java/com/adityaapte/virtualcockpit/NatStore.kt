@@ -12,7 +12,7 @@ import java.net.URL
  */
 object NatStore {
     // FAA moved the public NAT feed in 2026; the old page is kept as a fallback.
-    private val URLS = listOf("https://nms.aim.faa.gov/nat", "https://www.notams.faa.gov/common/nat.html")
+    private val URLS = listOf("https://nms.aim.faa.gov/datanat/nat.json", "https://www.notams.faa.gov/common/nat.html")
     private fun file(ctx: Context) = File(File(ctx.filesDir, "nat").apply { mkdirs() }, "nat.txt")
     fun has(ctx: Context) = file(ctx).isFile
 
@@ -28,7 +28,7 @@ object NatStore {
         var m: NatTracks.Message? = null
         for (u in URLS) {
             val body = get(u) ?: continue
-            val t = body.replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n")
+            val t = body.replace("\\r\\n", "\n").replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n")
             val parsed = NatTracks.parse(t)
             if (parsed.tracks.isNotEmpty()) { text = t; m = parsed; break }
         }
