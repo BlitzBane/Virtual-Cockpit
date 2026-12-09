@@ -62,6 +62,16 @@ jobs:
           python3 -I tools/routes/build_routes.py /tmp/sd app/src/main/assets/routes
           ls -la app/src/main/assets/routes
 
+      - name: Fetch FIR boundaries (VAT-Spy data project, CC BY-SA 4.0)
+        run: |
+          set -e
+          B=https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master
+          curl -sfL --retry 5 -o /tmp/b.geojson $B/Boundaries.geojson
+          curl -sfL --retry 5 -o /tmp/v.dat $B/VATSpy.dat
+          mkdir -p app/src/main/assets/fir
+          python3 -I tools/fir/build_fir.py /tmp/b.geojson /tmp/v.dat app/src/main/assets/fir/fir.geojson
+          ls -la app/src/main/assets/fir
+
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 

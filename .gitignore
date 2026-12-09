@@ -15,3 +15,4 @@ keystore.properties
 !keystore/debug.keystore
 app/src/main/assets/basemaps/
 app/src/main/assets/routes/
+app/src/main/assets/fir/

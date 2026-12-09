@@ -51,7 +51,7 @@ fun fmtUtc(ms: Long): String = utc.format(Date(ms))
 /** Altitude to use for FMS figures: the displayed altitude, else GPS MSL. */
 fun fmsAltFt(nav: NavData): Double? = nav.indicatedAltitudeFt ?: nav.mslAltitudeM?.let { it / 0.3048 }
 
-private enum class FmsPage(val label: String) { PROG("PROG"), AIR("AIR DATA"), DIVERT("NEAREST"), SUN("SUN") }
+private enum class FmsPage(val label: String) { PROG("PROG"), AIR("AIR DATA"), ATC("ATC"), DIVERT("NEAREST"), SUN("SUN") }
 
 /**
  * Airliner-style FMS pages for following a flight from the cabin: progress (fixes, ETAs, TOC/TOD,
@@ -71,6 +71,7 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
             when (page) {
                 FmsPage.PROG -> ProgPage(nav, tick)
                 FmsPage.AIR -> AirPage(nav, tick)
+                FmsPage.ATC -> AtcPage(nav, tick)
                 FmsPage.DIVERT -> DivertPage(nav, tick)
                 FmsPage.SUN -> SunPage(nav, tick)
             }
@@ -267,4 +268,54 @@ private fun sunSide(nav: NavData, now: Long): String {
     }
     val rel = ((az - trk + 540) % 360) - 180
     return when { kotlin.math.abs(rel) < 20 -> "ahead"; kotlin.math.abs(rel) > 160 -> "behind"; rel > 0 -> "on the RIGHT"; else -> "on the LEFT" }
+}
+
+@Composable
+private fun AtcPage(nav: NavData, tick: Int) {
+    val ctx = LocalContext.current
+    val lat = nav.lat; val lon = nav.lon
+    var firs by remember { mutableStateOf<List<com.adityaapte.virtualcockpit.navmath.Region>?>(null) }
+    LaunchedEffect(Unit) { firs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FirStore.all(ctx) } }
+    val f = firs
+    if (f == null) { R("Loading FIR boundaries…", Av.dim); return }
+    if (f.isEmpty()) { R("FIR boundaries are not in this build.", Av.dim); return }
+    if (lat == null || lon == null) { R("Waiting for a GPS fix…", Av.dim); return }
+    val here = remember(lat.times(20).roundToInt(), lon.times(20).roundToInt()) { com.adityaapte.virtualcockpit.navmath.Regions.at(f, lat, lon) }
+    H("FIR NOW")
+    R(here?.let { "${it.id}  ${it.name.uppercase()}" } ?: "Outside known FIRs", Av.cyan, 15)
+    // FIR crossings ahead along the remaining route.
+    val dt = nav.directTo
+    val gs = nav.groundSpeedKt?.takeIf { it > 40 }
+    val ahead = remember(dt, lat.times(10).roundToInt(), lon.times(10).roundToInt()) {
+        val nextIdx = dt.points.indexOf(dt.legTo).takeIf { it >= 0 } ?: return@remember emptyList()
+        val pts = listOf(lat to lon) + dt.points.drop(nextIdx).map { it.lat to it.lon }
+        com.adityaapte.virtualcockpit.navmath.Regions.crossings(f, pts)
+    }
+    if (ahead.isNotEmpty()) {
+        H("BOUNDARIES AHEAD          DIST   ETA")
+        val now = System.currentTimeMillis()
+        ahead.forEach { c ->
+            Cols(("→ " + (c.to?.id ?: "----") + " " + (c.to?.name ?: "outside").take(12)) to 190, "${c.alongNm.roundToInt()}" to 50,
+                (gs?.let { fmtUtc(now + (c.alongNm / it * 3_600_000).toLong()) } ?: "---") to 60, color = Av.text)
+        }
+    } else if (dt.to != null) R("No FIR boundary before ${dt.to?.ident}.", Av.dim)
+    // Tower/approach frequencies of airports close by (OurAirports).
+    val repo = remember { AirportRepository.get(ctx) }
+    var freqs by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(lat.times(5).roundToInt(), lon.times(5).roundToInt()) {
+        freqs = runCatching {
+            repo.nearestAirports(lat, lon, count = 3, radiusDeg = 1.0, types = setOf("large_airport", "medium_airport")).flatMap { (a, _) ->
+                AirportDatabase.get(ctx).dao().freqsByAirport(a.icao!!).filter { it.frequency_mhz != null }
+                    .filter { (it.type ?: "").uppercase().let { t -> t.contains("APP") || t.contains("DEP") || t.contains("TWR") || t.contains("ATIS") || t.contains("CTR") || t.contains("RDR") } }
+                    .map { "${a.icao} ${it.type}" to "%.3f".format(it.frequency_mhz) }
+            }
+        }.getOrDefault(emptyList())
+    }
+    if (freqs.isNotEmpty()) {
+        H("NEARBY AIRPORT FREQUENCIES")
+        freqs.take(12).forEach { (k, v) -> Cols(k to 150, v to 80) }
+    }
+    Text("FIRs: VAT-Spy data project (CC BY-SA 4.0), simulation data close to the real boundaries. Area control frequencies are not in open data. Frequencies: OurAirports.",
+        color = Av.dim, fontSize = 9.sp)
+    @Suppress("UNUSED_EXPRESSION") tick
 }

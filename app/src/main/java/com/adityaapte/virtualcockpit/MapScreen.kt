@@ -242,6 +242,17 @@ fun MapScreen(
                             style.addLayerBelow(layer, AIRCRAFT_LAYER_ID)
 
                         }
+                        // FIR boundaries (bundled, offline): thin dashed lines with the FIR code.
+                        if (style.getSource("fir_src") == null && FirStore.available(ctx)) {
+                            style.addSource(GeoJsonSource("fir_src", java.net.URI("asset://${FirStore.ASSET}")))
+                            style.addLayerBelow(LineLayer("fir_line", "fir_src").withProperties(
+                                lineColor("#4FA3C7"), lineWidth(1.2f), lineOpacity(0.7f), lineDasharray(arrayOf(4f, 3f))
+                            ), DIRECT_TO_LAYER_ID)
+                            style.addLayerBelow(SymbolLayer("fir_label", "fir_src").withProperties(
+                                textField(get("id")), textSize(10f), textColor("#4FA3C7"), textHaloColor("#0B0F14"), textHaloWidth(1.2f),
+                                symbolPlacement("line"), textAllowOverlap(false)
+                            ).also { it.minZoom = 4f }, DIRECT_TO_LAYER_ID)
+                        }
                         // Airway fixes on the route: small magenta-ringed dots with their names.
                         if (style.getLayer(ROUTE_FIX_LAYER_ID) == null) {
                             val isFix = Expression.eq(Expression.get("kind"), Expression.literal("fix"))
