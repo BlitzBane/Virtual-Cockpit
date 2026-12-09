@@ -69,3 +69,18 @@ jobs:
             --target "${{ github.sha }}" \
             --title "Debug build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
             --notes "Debug APK built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Installs as a separate app (package suffix .debug) next to the Play version. Not for Play upload."
+
+      # Unsigned release bundle for Play. It is signed on Aditya's PC with the upload key
+      # (jarsigner), so the key never touches CI. Runs after the debug publish so a release
+      # build problem never blocks the debug APK.
+      - name: Build unsigned release bundle
+        run: ./gradlew --no-daemon --stacktrace bundleRelease
+
+      - name: Attach release bundle
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/bundle/release/app-release.aab virtual-cockpit-release-unsigned.aab
+          ls -la virtual-cockpit-release-unsigned.aab
+          gh release upload "debug-build-${{ github.run_number }}" virtual-cockpit-release-unsigned.aab
