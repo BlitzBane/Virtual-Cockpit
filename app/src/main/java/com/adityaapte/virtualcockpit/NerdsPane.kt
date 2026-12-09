@@ -217,8 +217,10 @@ private fun SoundPage() {
     val ctx = LocalContext.current
     val cs by CabinSensors.state.collectAsState()
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) CabinSensors.setSound(ctx, true) }
+    // Privacy: the microphone only runs while this page is on screen.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { CabinSensors.setSound(ctx, false) } }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        AvChip(if (cs.soundOn) "MIC ON" else "START MIC", selected = cs.soundOn) {
+        AvChip(if (cs.soundOn) "STOP MIC" else "START MIC", selected = cs.soundOn) {
             if (cs.soundOn) CabinSensors.setSound(ctx, false) else mic.launch(Manifest.permission.RECORD_AUDIO)
         }
         if (featureOn(AppFeature.ENGINE_TONE) && cs.soundOn) {
@@ -226,6 +228,8 @@ private fun SoundPage() {
             if (cs.toneRefHz != null) AvChip("CLEAR REF") { CabinSensors.setToneReference(clear = true) }
         }
     }
+    L(if (cs.soundOn) "Microphone on while this page is open; nothing is recorded or stored. It stops when you leave the page." else
+        "Microphone off.", Av.dim, 10)
     if (featureOn(AppFeature.SOUND)) cs.soundDb?.let { L("Cabin ≈ ${it.roundToInt()} dB (uncalibrated)", Av.text, 13) }
     if (featureOn(AppFeature.ENGINE_TONE)) {
         L("ENGINE TONE ${cs.toneHz?.let { "%.0f Hz".format(it) } ?: "--"}   N1 ${cs.n1Pct?.let { "≈ %.0f %%".format(it) } ?: "-- (needs takeoff reference)"}", Av.cyan, 13)

@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
         getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.unregisterDisplayListener(displayListener)
         dimHandler.removeCallbacks(dimRunnable)
+        // Privacy: never keep the microphone open behind the user's back.
+        CabinSensors.setSound(this, false)
         // Sensors keep running while a flight is being recorded (foreground service).
         flight.setUiVisible(false)
     }

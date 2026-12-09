@@ -118,9 +118,14 @@ fun FlySoftkeys(
             AltitudeMode.BARO -> AltitudeMode.GPS
             AltitudeMode.GPS -> AltitudeMode.AUTO
         }
-        AvButton("ALT ${nav.altitudeMode.name}", km) { onAltMode(nextAlt) }
+        // A source switched off on Stats for nerds › CONTROLS greys out its key (the fallback is fixed).
+        val baroOn = featureOn(AppFeature.BARO_ALT)
+        val compassOn = featureOn(AppFeature.COMPASS)
+        val gpsAttOn = featureOn(AppFeature.GPS_ATTITUDE)
+        val sensAttOn = featureOn(AppFeature.SENSOR_ATTITUDE)
+        AvButton(if (baroOn) "ALT ${nav.altitudeMode.name}" else "ALT GPS", km, enabled = baroOn) { onAltMode(nextAlt) }
 
-        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", km, onClick = onQnh)
+        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", km, enabled = baroOn, onClick = onQnh)
 
         val nextHdg = when (nav.headingMode) {
             HeadingMode.AUTO -> HeadingMode.MAG
@@ -132,7 +137,7 @@ fun FlySoftkeys(
             HeadingMode.MAG -> "HDG MAG"
             HeadingMode.TRACK -> "HDG TRK"
         }
-        AvButton(hdgLabel, km) { onHeadingMode(nextHdg) }
+        AvButton(if (compassOn) hdgLabel else "HDG TRK", km, enabled = compassOn) { onHeadingMode(nextHdg) }
 
         val nextAtt = when (nav.attitudeMode) {
             AttitudeMode.AUTO -> AttitudeMode.GPS
@@ -144,7 +149,12 @@ fun FlySoftkeys(
             AttitudeMode.GPS -> "ATT GPS"
             AttitudeMode.SENSORS -> "ATT SENS"
         }
-        AvButton(attLabel, km) { onAttitudeMode(nextAtt) }
+        AvButton(when {
+            gpsAttOn && sensAttOn -> attLabel
+            gpsAttOn -> "ATT GPS"
+            sensAttOn -> "ATT SENS"
+            else -> "ATT OFF"
+        }, km, enabled = gpsAttOn && sensAttOn) { onAttitudeMode(nextAtt) }
 
         AvButton("LEVEL", km, color = Av.green, onClick = onLevel)
         AvButton(if (nav.recording) "● REC" else "REC", km, selected = nav.recording, color = Av.red, onClick = onRecord)

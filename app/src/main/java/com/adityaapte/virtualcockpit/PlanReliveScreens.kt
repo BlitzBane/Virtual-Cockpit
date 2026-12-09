@@ -85,13 +85,16 @@ fun PlanScreen(
     // The current flight is the one last picked, as long as it is still the route in use
     // (an active Direct-To starts from POS, so then only the destination has to match).
     fun matches(p: FlightPlan) = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
-    val current = plans.orEmpty().firstOrNull { it.id == selectedId && matches(it) } ?: plans.orEmpty().firstOrNull { matches(it) }
+    // The flight being flown (its route is loaded) and the flight being looked at can differ:
+    // tapping a card only views it. Only ACTIVATE (or picking one while nothing is flown) loads a route.
+    val flying = plans.orEmpty().firstOrNull { it.id == selectedId && matches(it) } ?: plans.orEmpty().firstOrNull { matches(it) }
+    val current = plans.orEmpty().firstOrNull { it.id == selectedId } ?: flying
+    val navActive = dt.isActive && nav.navSource == NavSource.GPS
+    val load: (FlightPlan) -> Unit = { p -> if (!matches(p)) { onSetFrom(p.from); onSetTo(p.to); onSetVia(p.activeVia) } }
     val select: (FlightPlan) -> Unit = { p ->
         selectedId = p.id; uiPrefs.edit().putString("plan_selected", p.id).apply()
-        // Re-picking the flight already in use changes nothing (keeps GPS NAV on).
-        if (!matches(p)) { onSetFrom(p.from); onSetTo(p.to); onSetVia(p.activeVia) }
+        if (!navActive) load(p)
     }
-    val navActive = dt.isActive && nav.navSource == NavSource.GPS
     // A new flight becomes current only when nothing is being flown; otherwise it is just saved.
     val adopt: (FlightPlan) -> Unit = { p -> if (!navActive) select(p) }
 
@@ -149,11 +152,11 @@ fun PlanScreen(
             plans.orEmpty().forEach { p -> androidx.compose.runtime.key(p.id) {
                 val onPhone = remember(p, refresh, packs) { FlightPackDownloader.status(ctx, p) }
                 val st = packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone
-                FlightRow(p, selected = p.id == current?.id, active = p.id == current?.id && dt.isActive && nav.navSource == NavSource.GPS,
+                FlightRow(p, selected = p.id == current?.id, active = p.id == flying?.id && navActive,
                     pack = st, onClick = { select(p) },
                     onDelete = {
                         FlightPlanStore.delete(ctx, p.id)
-                        if (p.id == current?.id) onClear()
+                        if (p.id == flying?.id) onClear()
                     })
             } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -169,11 +172,11 @@ fun PlanScreen(
         val p = current
         // Keep GPS NAV's fixes in step with the flight's airway route (found by the pack, or toggled).
         LaunchedEffect(p?.id, p?.activeVia, dt.from?.ident) {
-            if (p != null && dt.from?.ident != "POS" && dt.via != p.activeVia) onSetVia(p.activeVia)
+            if (p != null && matches(p) && dt.from?.ident != "POS" && dt.via != p.activeVia) onSetVia(p.activeVia)
         }
         val onPhone = remember(p, refresh, packs) { p?.let { FlightPackDownloader.status(ctx, it) } }
         if (p != null && onPhone != null) SelectedFlight(nav, p, packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone,
-            onOpenMap = onOpenMap, onActivate = onActivate, onClear = onClear, onBrowse = { fetching = it })
+            onOpenMap = onOpenMap, onActivate = { load(p); onActivate() }, onClear = onClear, onBrowse = { fetching = it })
         PreflightCard(nav, current)
     }
 }
@@ -354,14 +357,19 @@ private fun SelectedFlight(
         Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +
             (p.seat?.let { s -> "  ·  seat $s" + (seatSideHint(s)?.let { " ($it)" } ?: "") } ?: ""),
             color = Av.magenta, fontSize = 13.sp, fontFamily = Av.mono)
-        val active = dt.isActive && nav.navSource == NavSource.GPS
+        val loaded = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
+        val navOn = dt.isActive && nav.navSource == NavSource.GPS
+        val active = navOn && loaded
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AvButton(if (active) "GPS NAV ON" else "ACTIVATE", color = Av.magenta, selected = active, enabled = nav.lat != null, onClick = onActivate)
             AvButton("MAP", onClick = onOpenMap)
-            AvButton("CLEAR", color = Av.red, onClick = onClear)
+            if (loaded) AvButton("CLEAR", color = Av.red, onClick = onClear)
         }
-        if (!active) Text(if (nav.lat == null) "ACTIVATE needs a GPS fix (sit by a window)." else "ACTIVATE to show DTK, XTK and distance on the PFD.",
-            color = Av.dim, fontSize = 12.sp)
+        if (!active) Text(when {
+            navOn -> "Viewing only: GPS NAV keeps flying ${dt.from?.ident ?: ""} → ${dt.to?.ident ?: ""}. ACTIVATE switches to this flight."
+            nav.lat == null -> "ACTIVATE needs a GPS fix (sit by a window)."
+            else -> "ACTIVATE to show DTK, XTK and distance on the PFD."
+        }, color = if (navOn) Av.amber else Av.dim, fontSize = 12.sp)
 
         Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
         pack.steps.forEach { s ->

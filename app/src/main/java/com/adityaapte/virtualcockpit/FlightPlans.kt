@@ -180,8 +180,15 @@ object FlightPackDownloader {
 
     /** What is already on the phone for this plan, without downloading anything. */
     fun status(ctx: Context, p: FlightPlan): PackState = PackState(p.id, steps(ctx, p).map { s ->
-        if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = if (s.key == "wx") wxAge(ctx, p) else "On this phone") else s
+        if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = onPhoneDetail(ctx, p, s.key)) else s
     }, false)
+
+    private fun onPhoneDetail(ctx: Context, p: FlightPlan, key: String): String = when (key) {
+        "wx" -> wxAge(ctx, p)
+        "typ" -> AdsbStore.typicalSummary(ctx, listOf(p.from.ident, p.to.ident))
+        "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlownInfo ?: "On this phone"
+        else -> "On this phone"
+    }
 
     private fun wxAge(ctx: Context, p: FlightPlan): String {
         val ms = WeatherStore.route(ctx, p.id)?.fetchedMs ?: return "On this phone"
@@ -199,9 +206,9 @@ object FlightPackDownloader {
         // is ticked before the run starts, so the count never drops and only gaps download.
         val initial = steps(app, plan).map { s ->
             if (only != null && s.key !in only) {
-                if (alreadyDone(app, plan, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+                if (alreadyDone(app, plan, s.key)) s.copy(st = St.DONE, detail = onPhoneDetail(app, plan, s.key)) else s
             } else if (only == null && !force && alreadyDone(app, plan, s.key) && !(s.key == "wx" && !WeatherStore.isFresh(app, plan)))
-                s.copy(st = St.DONE, detail = "On this phone") else s
+                s.copy(st = St.DONE, detail = onPhoneDetail(app, plan, s.key)) else s
         }
         publish(PackState(plan.id, initial, true))
         jobs[plan.id] = scope.launch {
@@ -331,14 +338,17 @@ object FlightPackDownloader {
             key == "flown" -> {
                 progress("Looking up ${p.flight}…")
                 val cs = FlightRoutes.callsigns(ctx, p.flight.orEmpty())
-                val r = if (cs.isEmpty()) null else AdsbStore.fetchFlownRoute(ctx, cs, p.from.ident, p.to.ident)
+                val own = if (cs.isEmpty()) null else AdsbStore.fetchFlownRoute(ctx, cs, p.from.ident, p.to.ident)
+                // Fallback: the latest path any airline flew on this city pair (e.g. IndiGo flies alphanumeric callsigns).
+                val r = own ?: AdsbStore.fetchPairRoute(ctx, p.from.ident, p.to.ident)
                 if (r == null) St.DONE to "Not seen ${p.from.ident}→${p.to.ident} in the last few days of adsb.lol data"
                 else {
                     val wps = flownWaypoints(r, p)
                     val cur = FlightPlanStore.get(ctx, p.id) ?: p
                     val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(r.t0Ms))
-                    FlightPlanStore.update(ctx, cur.copy(asFlown = wps, asFlownInfo = "${r.callsign} · $day"))
-                    St.DONE to "${r.callsign} on $day · ${wps.size} points"
+                    val who = if (own != null) r.callsign else "${r.callsign}, same route (${p.flight} not seen)"
+                    FlightPlanStore.update(ctx, cur.copy(asFlown = wps, asFlownInfo = "$who · $day"))
+                    St.DONE to "$who on $day · ${wps.size} points"
                 }
             }
             key == "cifp" -> St.DONE to CifpStore.fetch(ctx, listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.distinct(), progress)

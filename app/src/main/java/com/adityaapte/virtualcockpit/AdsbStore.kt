@@ -66,14 +66,20 @@ object AdsbStore {
         val keys = icaos.filter { it.isNotBlank() }.map { shardKey(it) }.distinct()
         // A letter with no file (404) is simply not written, so the next pack run asks again.
         val absent = keys.filterNot { k -> download(GLOBAL + "typical-$k.json.gz", File(dir(ctx), "typical-$k.json"), gz = true).also { cache.remove(k) } }
-        val have = icaos.distinct().map { it to typical(ctx, it).size }
-        return have.joinToString(" · ") { (ap, n) ->
+        return typicalSummary(ctx, icaos, absent.toSet())
+    }
+
+    /** "VOMM 31 tracks · VICG 11 tracks" from what is on the phone. */
+    fun typicalSummary(ctx: Context, icaos: List<String>, absent: Set<String> = emptySet()): String =
+        icaos.filter { it.isNotBlank() }.distinct().joinToString(" · ") { ap ->
+            val n = typical(ctx, ap).size
             when {
                 shardKey(ap) in absent -> "$ap not published yet"
+                !hasTypical(ctx, ap) -> "$ap not downloaded"
                 n == 0 -> "$ap none (fewer than 3 flights seen)"
                 else -> "$ap $n tracks"
             }
-        }
+        }.ifBlank { "No airports" }
     }
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
@@ -123,6 +129,19 @@ object AdsbStore {
             }
         }
         return best
+    }
+
+    /** Latest path any airline flew from [from] to [to] (fallback when the flight number can't be matched). */
+    fun fetchPairRoute(ctx: Context, from: String, to: String): FlownRoute? {
+        val k = from.take(1).uppercase()
+        if (k.isEmpty()) return null
+        val f = File(dir(ctx), "pairs-$k.json")
+        val fresh = f.isFile && System.currentTimeMillis() - f.lastModified() < 86_400_000L
+        if (!fresh && !download(GLOBAL + "pairs-$k.json.gz", f, gz = true)) return null
+        val o = runCatching { JSONObject(f.readText()).optJSONObject("pairs")?.optJSONObject("${from.uppercase()}-${to.uppercase()}") }.getOrNull() ?: return null
+        val p = o.getJSONArray("p")
+        return FlownRoute(o.optString("c"), from.uppercase(), to.uppercase(), o.optLong("t0") * 1000,
+            (0 until p.length()).map { j -> p.getJSONArray(j).let { Triple(it.getDouble(0), it.getDouble(1), it.getInt(2) * 100) } })
     }
 
     // ---------------- traffic for Relive ----------------

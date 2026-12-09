@@ -193,6 +193,16 @@ def ends(air, aps, grid):
     return out
 
 
+def ends_loose(air, aps, grid):
+    """Like ends(), for whole-flight routes: feeder coverage is often thin near the ground, so accept
+    the first/last point within 30 NM of an airport and below 10,000 ft above it."""
+    out = []
+    for p in (air[0], air[-1]):
+        ap = nearest_airport(aps, grid, p[1], p[2], 30.0)
+        out.append(ap if ap and p[3] - aps[ap]["elev"] < 10000 else None)
+    return out
+
+
 def fragments(air, aps, dep, arr):
     out = []
     if dep:
@@ -280,9 +290,11 @@ def main():
                     fr["call"] = call
                     by_cont[fr["apt"][0]] += 1
                     frags.append(fr)
-                if dep and arr and dep != arr and call and AIRLINE.match(call):
+                ldep, larr = ends_loose(air, aps, grid)
+                rdep, rarr = dep or ldep, arr or larr
+                if rdep and rarr and rdep != rarr and call and AIRLINE.match(call):
                     path_pts = simplify([(p[1], p[2], p[3]) for p in air])
-                    flights.append({"c": call, "d": dep, "a": arr, "t0": int(air[0][0]), "t1": int(air[-1][0]),
+                    flights.append({"c": call, "d": rdep, "a": rarr, "t0": int(air[0][0]), "t1": int(air[-1][0]),
                                     "p": [[round(la, 4), round(lo, 4), int(al // 100)] for la, lo, al in path_pts]})
             # Traffic, split by cell.
             per_cell, last = defaultdict(list), -1e9
