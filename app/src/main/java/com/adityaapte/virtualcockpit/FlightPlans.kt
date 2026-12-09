@@ -30,8 +30,31 @@ data class FlightPlan(
     val passenger: String? = null,
     val createdMs: Long = System.currentTimeMillis(),
     val routeMapDone: Boolean = false,
+    /** Airway fixes between the airports (Waypoint.name = airway flown to the fix, "DCT" if none). */
+    val via: List<Waypoint> = emptyList(),
+    /** An airway route was looked for (empty [via] then means none was found). */
+    val airwaysChecked: Boolean = false,
+    /** Fly the airway route (true) or a straight line (false). */
+    val useAirways: Boolean = true,
 ) {
     val title: String get() = "${from.ident} → ${to.ident}"
+    /** The fixes GPS NAV flies: the airway route when chosen and found, else none (straight line). */
+    val activeVia: List<Waypoint> get() = if (useAirways) via else emptyList()
+    /** "VOMM DCT RINTO Q23 IBANI ... DCT VICG" */
+    val routeText: String? get() = if (via.isEmpty()) null else buildString {
+        append(from.ident).append(" DCT")
+        var i = 0
+        while (i < via.size) {
+            val a = via[i].name
+            if (i > 0 && a != "DCT") {
+                var j = i
+                while (j + 1 < via.size && via[j + 1].name == a) j++
+                append(' ').append(a).append(' ').append(via[j].ident); i = j + 1; continue
+            }
+            append(' ').append(via[i].ident); i++
+        }
+        append(" DCT ").append(to.ident)
+    }
 }
 
 /** Saved trips in files/plans.json (small, kept on the phone only). */
@@ -75,6 +98,8 @@ object FlightPlanStore {
                 p.flight?.let { put("flight", it) }; p.date?.let { put("date", it) }
                 p.seat?.let { put("seat", it) }; p.passenger?.let { put("passenger", it) }
                 put("created", p.createdMs); put("routeMap", p.routeMapDone)
+                if (p.via.isNotEmpty()) put("via", JSONArray().apply { p.via.forEach { put(wpJson(it)) } })
+                put("awyChecked", p.airwaysChecked); put("useAirways", p.useAirways)
             })
         }
         val f = file(ctx)
@@ -100,6 +125,9 @@ object FlightPlanStore {
                 passenger = o.optString("passenger").ifBlank { null },
                 createdMs = o.optLong("created", 0L),
                 routeMapDone = o.optBoolean("routeMap", false),
+                via = o.optJSONArray("via")?.let { a -> (0 until a.length()).mapNotNull { j -> wpFrom(a.getJSONObject(j)) } }.orEmpty(),
+                airwaysChecked = o.optBoolean("awyChecked", false),
+                useAirways = o.optBoolean("useAirways", true),
             )
         }
     }.getOrDefault(emptyList())
@@ -195,6 +223,8 @@ object FlightPackDownloader {
             if (ChartStore.isIndian(w.ident)) add(Step("ad2:${w.ident}", "${w.ident} AD 2 (AAI eAIP)"))
             add(Step("taxi:${w.ident}", "${w.ident} taxi map (OpenStreetMap)"))
         }
+        if (ChartStore.isIndian(p.from.ident) && ChartStore.isIndian(p.to.ident))
+            add(Step("awy", "Airway route (AAI ENR 4.4)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
     }
@@ -209,6 +239,7 @@ object FlightPackDownloader {
             key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
             key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
             key == "wx" -> WeatherStore.route(ctx, p.id) != null
+            key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             else -> false
         }
     }
@@ -233,6 +264,16 @@ object FlightPackDownloader {
                 routeMap(ctx, p, progress)
                 FlightPlanStore.get(ctx, p.id)?.let { FlightPlanStore.update(ctx, it.copy(routeMapDone = true)) }
                 St.DONE to "Corridor ±45 NM, zoom 10"
+            }
+            key == "awy" -> {
+                if (!AirwayStore.has(ctx)) { progress("Reading AAI ENR 4.4…"); AirwayStore.fetch(ctx) }
+                progress("Finding an airway route…")
+                val via = AirwayStore.route(ctx, p.from, p.to)
+                val cur = FlightPlanStore.get(ctx, p.id) ?: p
+                val upd = cur.copy(via = via, airwaysChecked = true)
+                FlightPlanStore.update(ctx, upd)
+                if (via.isEmpty()) St.DONE to "No sensible airway route found: straight line"
+                else St.DONE to "${via.size} fixes · ${upd.routeText}"
             }
             key == "wx" -> {
                 progress("Fetching METAR, TAF and winds aloft…")

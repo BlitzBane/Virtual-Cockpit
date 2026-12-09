@@ -67,7 +67,7 @@ fun TabletopControls(
             val lat = nav.lat
             val lon = nav.lon
             if (to != null && nav.directTo.isActive && nav.navSource == NavSource.GPS && lat != null && lon != null) {
-                val dtg = distanceNm(lat, lon, to.lat, to.lon)
+                val dtg = nav.directTo.remainingNm(lat, lon) ?: distanceNm(lat, lon, to.lat, to.lon)
                 Readout("D→ ${to.ident}", "${dtg.roundToInt()}", "NM · ETA ${formatEta(dtg, nav.groundSpeedKt)}", Modifier.weight(1.3f), Av.magenta)
             }
         }

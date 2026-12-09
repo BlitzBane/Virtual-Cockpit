@@ -88,10 +88,11 @@ private class RouteInfo(
 )
 
 private fun routeInfo(nav: NavData): RouteInfo? {
-    val to = nav.directTo.to ?: return null
+    // Airway routes: the CDI follows the leg being flown and the target is that leg's fix.
+    val to = nav.directTo.legTo ?: return null
     val lat = nav.lat
     val lon = nav.lon
-    val from = nav.directTo.from
+    val from = nav.directTo.legFrom
     val active = nav.directTo.isActive && nav.navSource == NavSource.GPS && from != null
     val pos = if (nav.gpsValid && lat != null && lon != null) lat to lon else null
     val dist = pos?.let { distanceNm(it.first, it.second, to.lat, to.lon) }

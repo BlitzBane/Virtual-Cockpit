@@ -59,6 +59,7 @@ fun PlanScreen(
     onClear: () -> Unit,
     onSetFrom: (Waypoint) -> Unit,
     onSetTo: (Waypoint) -> Unit,
+    onSetVia: (List<Waypoint>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dt = nav.directTo
@@ -87,7 +88,7 @@ fun PlanScreen(
     val select: (FlightPlan) -> Unit = { p ->
         selectedId = p.id; uiPrefs.edit().putString("plan_selected", p.id).apply()
         // Re-picking the flight already in use changes nothing (keeps GPS NAV on).
-        if (!matches(p)) { onSetFrom(p.from); onSetTo(p.to) }
+        if (!matches(p)) { onSetFrom(p.from); onSetTo(p.to); onSetVia(p.activeVia) }
     }
     val navActive = dt.isActive && nav.navSource == NavSource.GPS
     // A new flight becomes current only when nothing is being flown; otherwise it is just saved.
@@ -153,6 +154,10 @@ fun PlanScreen(
             Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = 11.sp)
         }
         val p = current
+        // Keep GPS NAV's fixes in step with the flight's airway route (found by the pack, or toggled).
+        LaunchedEffect(p?.id, p?.activeVia, dt.from?.ident) {
+            if (p != null && dt.from?.ident != "POS" && dt.via != p.activeVia) onSetVia(p.activeVia)
+        }
         val onPhone = remember(p, refresh, packs) { p?.let { FlightPackDownloader.status(ctx, it) } }
         if (p != null && onPhone != null) SelectedFlight(nav, p, packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone,
             onOpenMap = onOpenMap, onActivate = onActivate, onClear = onClear, onBrowse = { fetching = it })
@@ -308,6 +313,24 @@ private fun SelectedFlight(
         val dist = distanceNm(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
         val crs = trueToMagnetic(initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon), nav.declinationDeg ?: 0.0)
         Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = 13.sp, maxLines = 2)
+        if (p.via.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AvChip("AIRWAYS", selected = p.useAirways) { if (!p.useAirways) FlightPlanStore.update(ctx, p.copy(useAirways = true)) }
+                AvChip("DIRECT", selected = !p.useAirways) { if (p.useAirways) FlightPlanStore.update(ctx, p.copy(useAirways = false)) }
+                val len = remember(p.via) {
+                    val pts = listOf(p.from) + p.via + p.to
+                    (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
+                }
+                Text(if (p.useAirways) "${len.roundToInt()} NM by airways" else "straight line", color = Av.dim, fontSize = 11.sp)
+            }
+            if (p.useAirways) Accordion("ROUTE  ·  ${p.via.size} fixes") {
+                Column {
+                    Text(p.routeText ?: "", color = Av.magenta, fontSize = 12.sp, fontFamily = Av.mono)
+                    Text("Airways from AAI ENR 4.4 (route order rebuilt from the point list); a typical routing, not the filed plan. Not for navigation.",
+                        color = Av.dim, fontSize = 10.sp)
+                }
+            }
+        }
         Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +
             (p.seat?.let { s -> "  ·  seat $s" + (seatSideHint(s)?.let { " ($it)" } ?: "") } ?: ""),
             color = Av.magenta, fontSize = 13.sp, fontFamily = Av.mono)

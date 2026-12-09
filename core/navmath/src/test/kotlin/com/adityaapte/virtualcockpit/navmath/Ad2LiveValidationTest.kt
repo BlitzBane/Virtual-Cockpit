@@ -84,7 +84,7 @@ class Ad2LiveValidationTest {
     @Test fun others() {
         val dir = System.getenv("AD2_TEXT_DIR")
         assumeTrue(dir != null)
-        File(dir!!).listFiles { f -> f.extension == "txt" }!!.sorted().forEach { f ->
+        File(dir!!).listFiles { f -> f.extension == "txt" && f.nameWithoutExtension.matches(Regex("[A-Z]{4}")) }!!.sorted().forEach { f ->
             val d = load(f.nameWithoutExtension)
             assertTrue("${d.icao} runways", d.runways.size >= 2)
             assertTrue("${d.icao} frequencies", d.frequencies.isNotEmpty())

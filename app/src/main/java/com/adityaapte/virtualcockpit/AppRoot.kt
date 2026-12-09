@@ -57,6 +57,8 @@ private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
 private const val KEY_ROUTE_FROM = "route_from"
 private const val KEY_ROUTE_TO = "route_to"
 private const val KEY_ROUTE_ACTIVE = "route_active"
+private const val KEY_ROUTE_VIA = "route_via"
+private const val KEY_ROUTE_LEG = "route_leg"
 
 private fun encodeWp(w: Waypoint?): String? =
     w?.let { listOf(it.ident, it.name.replace('|', ' '), it.lat.toString(), it.lon.toString()).joinToString("|") }
@@ -73,7 +75,8 @@ private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
     val from = decodeWp(prefs.getString(KEY_ROUTE_FROM, null))
     val to = decodeWp(prefs.getString(KEY_ROUTE_TO, null))
     val active = prefs.getBoolean(KEY_ROUTE_ACTIVE, false) && from != null && to != null
-    return DirectToPlan(from = from, to = to, isActive = active)
+    val via = prefs.getString(KEY_ROUTE_VIA, null)?.split(';')?.mapNotNull { decodeWp(it) }.orEmpty()
+    return DirectToPlan(from = from, to = to, isActive = active, via = via, leg = prefs.getInt(KEY_ROUTE_LEG, 0))
 }
 
 private fun loadNavSource(prefs: android.content.SharedPreferences): NavSource =
@@ -84,6 +87,8 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
         .putString(KEY_ROUTE_FROM, encodeWp(dt.from))
         .putString(KEY_ROUTE_TO, encodeWp(dt.to))
         .putBoolean(KEY_ROUTE_ACTIVE, dt.isActive && src == NavSource.GPS)
+        .putString(KEY_ROUTE_VIA, dt.via.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
+        .putInt(KEY_ROUTE_LEG, dt.leg)
         .apply()
 }
 
@@ -114,6 +119,14 @@ fun AppRoot(
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
     LaunchedEffect(directTo, navSource) { saveRoute(prefs, directTo, navSource) }
 
+    // Airway route: move to the next leg when its fix is reached or passed abeam.
+    LaunchedEffect(nav.lat, nav.lon, directTo.isActive, navSource) {
+        val la = nav.lat; val lo = nav.lon
+        if (!directTo.isActive || navSource != NavSource.GPS || !directTo.hasAirways || la == null || lo == null || !nav.gpsValid) return@LaunchedEffect
+        val next = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(directTo.points.map { it.lat to it.lon }, directTo.leg, la, lo)
+        if (next != directTo.leg) directTo = directTo.copy(leg = next)
+    }
+
     val navUi = remember(nav, navSource, directTo) {
         nav.copy(navSource = navSource, directTo = directTo)
     }
@@ -127,7 +140,16 @@ fun AppRoot(
         val planned = directTo.from
         val keepFrom = planned != null && planned.ident != "POS" &&
             com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, planned.lat, planned.lon) < 20.0
-        directTo = directTo.copy(
+        if (directTo.hasAirways) {
+            // Airway route: join the nearest leg if within 50 NM of it, else go direct to the destination.
+            val pts = directTo.points.map { it.lat to it.lon }
+            val (leg, off) = com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo)
+            directTo = when {
+                keepFrom -> directTo.copy(leg = 0, isActive = true)
+                off <= 50.0 -> directTo.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts, leg, la, lo), isActive = true)
+                else -> directTo.copy(from = Waypoint("POS", "Present Position", la, lo), via = emptyList(), leg = 0, isActive = true)
+            }
+        } else directTo = directTo.copy(
             from = if (keepFrom) planned else Waypoint("POS", "Present Position", la, lo),
             isActive = true
         )
@@ -149,11 +171,11 @@ fun AppRoot(
             directTo = directTo,
             navSource = navSource,
             onSetFrom = { wp ->
-                directTo = directTo.copy(from = wp, isActive = false)
+                directTo = directTo.copy(from = wp, isActive = false, via = emptyList(), leg = 0)
                 navSource = NavSource.HDG
             },
             onSetTo = { wp ->
-                directTo = directTo.copy(to = wp, isActive = false)
+                directTo = directTo.copy(to = wp, isActive = false, via = emptyList(), leg = 0)
                 navSource = NavSource.HDG
             },
             onActivateGps = activateGps,
@@ -201,12 +223,23 @@ fun AppRoot(
                         onActivate = activateGps,
                         onClear = clearPlan,
                         onSetFrom = { wp ->
-                            directTo = directTo.copy(from = wp, isActive = false)
+                            directTo = directTo.copy(from = wp, isActive = false, via = emptyList(), leg = 0)
                             navSource = NavSource.HDG
                         },
                         onSetTo = { wp ->
-                            directTo = directTo.copy(to = wp, isActive = false)
+                            directTo = directTo.copy(to = wp, isActive = false, via = emptyList(), leg = 0)
                             navSource = NavSource.HDG
+                        },
+                        onSetVia = { via ->
+                            // Switching AIRWAYS/DIRECT keeps GPS NAV on and rejoins the right leg.
+                            val la = nav.lat; val lo = nav.lon
+                            var d = directTo.copy(via = via, leg = 0)
+                            if (d.isActive && d.hasAirways && la != null && lo != null) {
+                                val pts = d.points.map { it.lat to it.lon }
+                                d = d.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts,
+                                    com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo).first, la, lo))
+                            }
+                            directTo = d
                         }
                     )
                     Section.RELIVE -> ReliveScreen(flight = flight)

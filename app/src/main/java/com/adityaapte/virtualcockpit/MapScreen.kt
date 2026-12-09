@@ -70,6 +70,8 @@ private const val MAX_ONSCREEN_FOR_NAMES = 15
 
 private const val DIRECT_TO_SOURCE_ID = "direct_to_src"
 private const val DIRECT_TO_LAYER_ID = "direct_to_layer"
+private const val ROUTE_FIX_LAYER_ID = "route_fix_layer"
+private const val ROUTE_FIX_LABEL_LAYER_ID = "route_fix_label_layer"
 
 
 @Composable
@@ -239,6 +241,17 @@ fun MapScreen(
                             // Put above base map; if you have an airports layer id, place it below/above as needed
                             style.addLayerBelow(layer, AIRCRAFT_LAYER_ID)
 
+                        }
+                        // Airway fixes on the route: small magenta-ringed dots with their names.
+                        if (style.getLayer(ROUTE_FIX_LAYER_ID) == null) {
+                            val isFix = Expression.eq(Expression.get("kind"), Expression.literal("fix"))
+                            style.addLayerBelow(CircleLayer(ROUTE_FIX_LAYER_ID, DIRECT_TO_SOURCE_ID).withProperties(
+                                circleColor("#0B0F14"), circleRadius(3.5f), circleStrokeColor("#FF00FF"), circleStrokeWidth(2f)
+                            ).withFilter(isFix), AIRCRAFT_LAYER_ID)
+                            style.addLayerBelow(SymbolLayer(ROUTE_FIX_LABEL_LAYER_ID, DIRECT_TO_SOURCE_ID).withProperties(
+                                textField(get("label")), textSize(11f), textAnchor("left"), textOffset(arrayOf(0.7f, 0f)),
+                                textColor("#FF9CF0"), textHaloColor("#0B0F14"), textHaloWidth(1.6f), textAllowOverlap(false)
+                            ).withFilter(isFix), AIRCRAFT_LAYER_ID)
                         }
 
                     }
@@ -832,17 +845,15 @@ private fun distanceOk(a: Point, b: Point): Boolean {
 }
 
 private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection {
-    val f = directTo.from
-    val t = directTo.to
-    if (f == null || t == null) return FeatureCollection.fromFeatures(emptyArray())
-
-    val line = LineString.fromLngLats(
-        listOf(
-            Point.fromLngLat(f.lon, f.lat),
-            Point.fromLngLat(t.lon, t.lat)
-        )
-    )
-    return FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(line)))
+    val pts = directTo.points
+    if (directTo.from == null || directTo.to == null) return FeatureCollection.fromFeatures(emptyArray())
+    val feats = mutableListOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })))
+    directTo.via.forEach { w ->
+        feats += Feature.fromGeometry(Point.fromLngLat(w.lon, w.lat)).apply {
+            addStringProperty("kind", "fix"); addStringProperty("label", w.ident)
+        }
+    }
+    return FeatureCollection.fromFeatures(feats)
 }
 
 

@@ -25,8 +25,21 @@ data class Waypoint(
 data class DirectToPlan(
     val from: Waypoint? = null,
     val to: Waypoint? = null,
-    val isActive: Boolean = false
-)
+    val isActive: Boolean = false,
+    /** Airway fixes between [from] and [to] (empty = straight line). */
+    val via: List<Waypoint> = emptyList(),
+    /** Index of the leg being flown: leg i goes from points[i] to points[i + 1]. */
+    val leg: Int = 0,
+) {
+    /** Departure, airway fixes, destination. */
+    val points: List<Waypoint> get() = listOfNotNull(from) + (if (from != null && to != null) via else emptyList()) + listOfNotNull(to)
+    private val safeLeg: Int get() = leg.coerceIn(0, (points.size - 2).coerceAtLeast(0))
+    /** Start of the leg being flown (CDI reference). */
+    val legFrom: Waypoint? get() = if (via.isEmpty() || from == null || to == null) from else points[safeLeg]
+    /** Fix the leg being flown goes to (bearing / distance / ETE target). */
+    val legTo: Waypoint? get() = if (via.isEmpty() || from == null || to == null) to else points[safeLeg + 1]
+    val hasAirways: Boolean get() = via.isNotEmpty() && from != null && to != null
+}
 
 data class GnssSat(
     val svid: Int,

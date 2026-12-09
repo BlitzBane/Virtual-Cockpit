@@ -90,4 +90,11 @@ interface AirportDao {
         LIMIT 50
     """)
     suspend fun navaidsByAssociatedAirport(icao: String): List<NavaidEntity>
+
+    @Query("""
+        SELECT * FROM navaids
+        WHERE latitude_deg BETWEEN :south AND :north AND longitude_deg BETWEEN :west AND :east
+          AND type IN ('VOR', 'VOR-DME', 'VORTAC')
+    """)
+    suspend fun vorsInBox(south: Double, north: Double, west: Double, east: Double): List<NavaidEntity>
 }
