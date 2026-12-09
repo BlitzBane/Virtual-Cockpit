@@ -292,6 +292,19 @@ def main():
                     frags.append(fr)
                 ldep, larr = ends_loose(air, aps, grid)
                 rdep, rarr = dep or ldep, arr or larr
+                # Daily files cut flights at 00Z (most long-haul flights): keep both halves so
+                # routes.py can join them by aircraft hex across consecutive days.
+                if call and AIRLINE.match(call) and not (rdep and rarr):
+                    part = None
+                    if rdep and air[-1][0] > day0 + 86400 - 900:
+                        part = "head"
+                    elif rarr and air[0][0] < day0 + 900:
+                        part = "tail"
+                    if part:
+                        path_pts = simplify([(p[1], p[2], p[3]) for p in air])
+                        flights.append({"part": part, "h": d.get("icao"), "c": call, "d": rdep, "a": rarr,
+                                        "t0": int(air[0][0]), "t1": int(air[-1][0]),
+                                        "p": [[round(la, 4), round(lo, 4), int(al // 100)] for la, lo, al in path_pts]})
                 if rdep and rarr and rdep != rarr and call and AIRLINE.match(call):
                     path_pts = simplify([(p[1], p[2], p[3]) for p in air])
                     flights.append({"c": call, "d": rdep, "a": rarr, "t0": int(air[0][0]), "t1": int(air[-1][0]),
@@ -332,7 +345,7 @@ def main():
     for c in big:
         print(f"  cell {c[0]}_{c[1]}: {cell_count[c]} aircraft, {os.path.getsize(os.path.join(out_dir, f'traffic-{date}-{c[0]}_{c[1]}.bin')) / 1e6:.1f} MB")
     print(f"track fragments: {len(frags)}; by first ICAO letter: " + " ".join(f"{k}={v}" for k, v in sorted(by_cont.items(), key=lambda x: -x[1])[:20]))
-    print(f"airline flights with both ends known: {len(flights)}")
+    print(f"airline flights with both ends known: {sum(1 for f in flights if 'part' not in f)}, halves cut at 00Z: {sum(1 for f in flights if 'part' in f)}")
 
 
 if __name__ == "__main__":

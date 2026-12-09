@@ -16,9 +16,31 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     best = {}
     n = 0
-    for fn in files:
-        with gzip.open(fn, "rt", encoding="utf-8") as f:
-            for fl in json.load(f):
+    heads, tails = {}, {}
+    def all_flights():
+        for fn in files:
+            with gzip.open(fn, "rt", encoding="utf-8") as f:
+                yield from json.load(f)
+    # Join flights cut at 00Z: a "head" (departure known) and a "tail" (arrival known) of the same
+    # aircraft and callsign, the tail starting within 30 min of the head's end.
+    joined = []
+    for fl in all_flights():
+        if fl.get("part") == "head":
+            heads[(fl.get("h"), fl["c"])] = heads.get((fl.get("h"), fl["c"]), []) + [fl]
+        elif fl.get("part") == "tail":
+            tails[(fl.get("h"), fl["c"])] = tails.get((fl.get("h"), fl["c"]), []) + [fl]
+    for k, hs in heads.items():
+        for h in hs:
+            for t in tails.get(k, []):
+                if 0 <= t["t0"] - h["t1"] <= 1800 and h["d"] != t["a"]:
+                    joined.append({"c": h["c"], "d": h["d"], "a": t["a"], "t0": h["t0"], "t1": t["t1"], "p": h["p"] + t["p"]})
+    print(f"flights joined across 00Z: {len(joined)}")
+    def complete():
+        for fl in all_flights():
+            if "part" not in fl:
+                yield fl
+        yield from joined
+    for fl in complete():
                 n += 1
                 k = (fl["c"], fl["d"], fl["a"])
                 if k not in best or best[k]["t0"] < fl["t0"]:
