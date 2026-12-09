@@ -187,7 +187,8 @@ fun AppRoot(
             onMapViewReady = { }
         )
     }
-    val gnss: @Composable (Modifier) -> Unit = { m -> RawDataScreen(nav = nav, flight = flight, modifier = m) }
+    val gnss: @Composable (Modifier) -> Unit = { m -> NerdsPane(nav = nav, flight = flight, modifier = m) }
+    LaunchedEffect(Unit) { CabinSensors.start(ctx) }
 
     Column(
         Modifier
@@ -362,7 +363,7 @@ private fun FlyScreen(
         val mfd: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
                 PaneTabs(
-                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "GNSS"),
+                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS"),
                     selected = mfdPane,
                     onSelect = onMfdPane
                 )
@@ -423,7 +424,7 @@ private fun FlyScreen(
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "GNSS"),
+                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "NERDS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -442,7 +443,7 @@ private fun FlyScreen(
                     }
                     FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
                         PaneTabs(
-                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHART", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "GNSS"),
+                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHART", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
                             selected = coverPane,
                             onSelect = onCoverPane
                         )

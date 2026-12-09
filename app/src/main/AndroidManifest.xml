@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional sound-level meter on Stats for nerds (dB only; audio is never recorded or stored). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The boarding-pass photo is taken by the system camera app, so the app itself never needs
          CAMERA. Declaring it (even via a library) would make that camera intent fail if not granted. -->
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
