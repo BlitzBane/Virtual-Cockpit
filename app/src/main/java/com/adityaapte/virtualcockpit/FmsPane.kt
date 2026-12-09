@@ -348,7 +348,13 @@ private fun TerrainPage(nav: NavData, tick: Int) {
     val ctx = LocalContext.current
     val plan = remember(nav.directTo.to?.ident, tick / 15) { currentPlan(ctx, nav) }
     val data = remember(plan?.id, tick / 15) { plan?.let { TerrainStore.load(ctx, it.id) } }
-    if (plan == null || data == null || data.profile.isEmpty()) { R("No terrain saved for this flight. Download the Flight Pack on PLAN.", Av.dim, 11); return }
+    val packs by FlightPackDownloader.state.collectAsState()
+    val loading = plan?.let { p -> packs[p.id]?.steps?.firstOrNull { it.key == "terrain" && it.st == FlightPackDownloader.St.RUNNING }?.let { it.detail ?: "Loading…" } }
+    if (loading != null) R("Terrain loading in the background: $loading", Av.amber, 11)
+    if (plan == null || data == null || data.profile.isEmpty()) {
+        if (loading == null) R("No terrain saved for this flight. Download the Flight Pack on PLAN.", Av.dim, 11)
+        return
+    }
     val lat = nav.lat; val lon = nav.lon
     val alt = fmsAltFt(nav)
     val total = data.profile.last().first

@@ -206,29 +206,51 @@ object FlightPackDownloader {
         publish(PackState(plan.id, initial, true))
         jobs[plan.id] = scope.launch {
             var cur = initial
-            fun set(key: String, st: St, detail: String?) {
+            var mainDone = false
+            val lock = Any()
+            fun set(key: String, st: St, detail: String?) = synchronized(lock) {
                 cur = cur.map { if (it.key == key) it.copy(st = st, detail = detail) else it }
-                publish(PackState(plan.id, cur, true))
+                publish(PackState(plan.id, cur, !mainDone))
+            }
+            suspend fun runWithRetries(key: String) {
+                var attempt = 0
+                while (true) {
+                    set(key, St.RUNNING, if (attempt == 0) null else "Retry $attempt of ${BACKOFF_MS.size}")
+                    val r = runCatching { runStep(app, plan, key) { msg -> set(key, St.RUNNING, msg) } }
+                    if (r.isSuccess) { val (st, d) = r.getOrThrow(); set(key, st, d); break }
+                    val err = r.exceptionOrNull()?.message ?: "failed"
+                    if (attempt >= BACKOFF_MS.size) { set(key, St.FAILED, err); break }
+                    set(key, St.RUNNING, "Failed ($err). Retrying in ${BACKOFF_MS[attempt] / 1000} s")
+                    delay(BACKOFF_MS[attempt])
+                    attempt++
+                }
             }
             for (s in initial) {
                 if (s.st == St.DONE || (only != null && s.key !in only)) continue
                 // Another flight's download may have fetched this airport since we started.
                 if (!force && s.key != "wx" && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
-                var attempt = 0
-                while (true) {
-                    set(s.key, St.RUNNING, if (attempt == 0) null else "Retry $attempt of ${BACKOFF_MS.size}")
-                    val r = runCatching { runStep(app, plan, s.key) { msg -> set(s.key, St.RUNNING, msg) } }
-                    if (r.isSuccess) { val (st, d) = r.getOrThrow(); set(s.key, st, d); break }
-                    val err = r.exceptionOrNull()?.message ?: "failed"
-                    if (attempt >= BACKOFF_MS.size) { set(s.key, St.FAILED, err); break }
-                    set(s.key, St.RUNNING, "Failed ($err). Retrying in ${BACKOFF_MS[attempt] / 1000} s")
-                    delay(BACKOFF_MS[attempt])
-                    attempt++
+                if (s.key == "terrain") {
+                    // Terrain can be slow on long routes: it carries on in the background and the
+                    // pack counts as finished without waiting for it (FMS › TERRAIN shows "loading").
+                    if (bgJobs[plan.id]?.isActive == true) { set(s.key, St.RUNNING, "In the background…"); continue }
+                    set(s.key, St.RUNNING, "In the background…")
+                    bgJobs[plan.id] = scope.launch {
+                        runWithRetries(s.key)
+                        synchronized(lock) { publish(PackState(plan.id, cur, !mainDone)) }
+                    }
+                    continue
                 }
+                runWithRetries(s.key)
             }
-            publish(PackState(plan.id, cur, false))
+            synchronized(lock) { mainDone = true; publish(PackState(plan.id, cur, false)) }
         }
     }
+
+    private val bgJobs = HashMap<String, Job>()
+
+    /** True while this plan's terrain is still being fetched in the background. */
+    fun terrainLoading(planId: String): String? =
+        state.value[planId]?.steps?.firstOrNull { it.key == "terrain" && it.st == St.RUNNING }?.let { it.detail ?: "Loading…" }
 
     private fun publish(s: PackState) { _state.value = _state.value + (s.planId to s) }
 
@@ -248,9 +270,9 @@ object FlightPackDownloader {
             add(Step("nat", "North Atlantic Tracks (FAA, refresh near departure)"))
         if (us.isNotEmpty()) add(Step("cifp", "${us.joinToString(" ")} SIDs, STARs, approaches (FAA CIFP)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
-        // Weather first: it is small and time-critical; terrain can take longer on long routes.
+        // Weather first: it is small and time-critical. Terrain last, in the background.
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
-        add(Step("terrain", "Terrain profile + MORA"))
+        add(Step("terrain", "Terrain profile, MORA, terrain colours"))
     }
 
     private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }

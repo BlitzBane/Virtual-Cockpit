@@ -25,8 +25,18 @@ jobs:
       - name: Source
         run: |
           pip install --quiet h5py numpy
-          curl -sfL --retry 5 -o etopo.nc https://www.ngdc.noaa.gov/thredds/fileServer/global/ETOPO2022/30s/30s_surface_elev_netcdf/ETOPO_2022_v1_30s_N90W180_surface.nc
-          ls -la etopo.nc
+          URL=https://www.ngdc.noaa.gov/thredds/fileServer/global/ETOPO2022/30s/30s_surface_elev_netcdf/ETOPO_2022_v1_30s_N90W180_surface.nc
+          WANT=$(curl -sIL "$URL" | grep -i '^content-length' | tail -1 | tr -dc '0-9')
+          echo "expected bytes: $WANT"
+          # NOAA drops long transfers: resume until the whole file is here.
+          for i in $(seq 1 30); do
+            curl -sL --retry 5 --retry-all-errors -C - -o etopo.nc "$URL" || true
+            HAVE=$(stat -c %s etopo.nc 2>/dev/null || echo 0)
+            echo "attempt $i: $HAVE / $WANT"
+            [ -n "$WANT" ] && [ "$HAVE" = "$WANT" ] && break
+            sleep 10
+          done
+          test "$(stat -c %s etopo.nc)" = "$WANT"
       - name: Tiles
         run: python3 tools/terrain/build_dem.py etopo.nc out
       - name: Publish
