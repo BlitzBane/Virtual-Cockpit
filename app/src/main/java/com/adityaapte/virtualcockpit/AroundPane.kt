@@ -164,12 +164,14 @@ fun AroundPane(nav: NavData, modifier: Modifier = Modifier) {
             DrEta(nav, s)
         }
         Section("OUT THE WINDOW") {
-            if (s == null || s.cities.isEmpty()) Line("No towns of 15,000+ people within 60 NM.", Av.dim)
+            if (s == null) Line("Waiting for a GPS fix…", Av.dim)
+            else if (s.cities.isEmpty()) Line("No towns of 15,000+ people within 60 NM.", Av.dim)
             s?.cities?.forEach { RowLine(it) }
             if (s?.trackDeg == null) Line("Left/right sides appear once moving faster than 40 kt.", Av.dim)
         }
         Section("NEAREST AIRPORTS") {
-            if (s == null || s.airports.isEmpty()) Line("None within about 180 NM.", Av.dim)
+            if (s == null) Line("Waiting for a GPS fix…", Av.dim)
+            else if (s.airports.isEmpty()) Line("None within about 180 NM.", Av.dim)
             s?.airports?.forEach { RowLine(it) }
         }
         Text(

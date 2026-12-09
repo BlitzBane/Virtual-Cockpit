@@ -92,8 +92,9 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 1.dp),
         )
         // Briefing strip.
-        FlowRow(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            BriefBox("LOC", "${appr.ident ?: "—"}\n${appr.locFreqMhz?.let { "%.2f".format(it) } ?: "—"}", pal, Av.green)
+        // One line that scrolls sideways, so the approach picture starts right below it.
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            BriefBox("LOC ${appr.ident ?: ""}", appr.locFreqMhz?.let { "%.2f".format(it) } ?: "—", pal, Av.green)
             BriefBox("FINAL CRS", appr.finalMagDeg?.let { "%03d°M".format(wrap360(it).roundToInt().let { v -> if (v == 0) 360 else v }) } ?: "—", pal, Av.magenta,
                 sub = "%.1f°T".format(appr.finalTrueDeg))
             BriefBox("GS", "%.2f°".format(appr.glideAngleDeg) + if (appr.glideAngleStated) "" else "*", pal, Av.green,
@@ -212,11 +213,12 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
     val far = extendedCentrePoint(a.threshold, a.finalTrueDeg, 11.0)
     val endPt = a.runwayEnd ?: a.threshold
     // Fit the final approach (11 NM) plus the runway in the box.
-    val pts = listOf(proj.toXY(far), proj.toXY(endPt), proj.toXY(a.threshold))
+    // The ILS antennas too, with a pixel margin so their labels are never cut at the edge.
+    val pts = listOfNotNull(far, endPt, a.threshold, a.loc, a.gp, a.dme).map { proj.toXY(it) }
     val minX = pts.minOf { it.first }; val maxX = pts.maxOf { it.first }
     val minY = pts.minOf { it.second }; val maxY = pts.maxOf { it.second }
-    val span = max(maxX - minX, maxY - minY) * 1.18
-    val ppm = min(size.width, size.height) / span
+    val span = max(maxX - minX, maxY - minY) * 1.06
+    val ppm = (min(size.width, size.height) - 2 * 44 * d) / span
     val cx = (minX + maxX) / 2; val cy = (minY + maxY) / 2
     fun s(x: Double, y: Double) = Offset((size.width / 2 + (x - cx) * ppm).toFloat(), (size.height / 2 - (y - cy) * ppm).toFloat())
     fun s(p: GeoPoint) = proj.toXY(p).let { s(it.first, it.second) }

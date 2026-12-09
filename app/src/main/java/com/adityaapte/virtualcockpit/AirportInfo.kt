@@ -62,22 +62,22 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
         }
 
         Section("RUNWAYS") {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Column {
-                    HeaderRow(listOf("RWY" to 46.dp, "BRG °M" to 64.dp, "SIZE m" to 92.dp, "THR ft" to 56.dp, "TORA" to 56.dp, "LDA" to 56.dp, "NOTE" to 150.dp))
-                    ad.runways.forEach { r ->
-                        val mag = mv?.let { "%05.1f".format(wrap360(trueToMagnetic(r.trueBearingDeg, it))) } ?: "—"
-                        DataRow(
-                            listOf(
-                                r.designator to 46.dp, mag to 64.dp,
-                                (if (r.lengthM != null) "${r.lengthM} x ${r.widthM ?: "—"}" else "—") to 92.dp,
-                                (r.thrElevFt?.roundToInt()?.toString() ?: "—") to 56.dp,
-                                (r.tora?.toString() ?: "—") to 56.dp, (r.lda?.toString() ?: "—") to 56.dp,
-                                listOfNotNull(r.displacedM?.let { "THR displaced $it m" }, r.surface).joinToString(", ") to 150.dp,
-                            ),
-                            highlight = 0,
-                        )
-                    }
+            // Fits a phone width without sideways scrolling; notes go on a line under the runway.
+            Column {
+                HeaderRow(listOf("RWY" to 40.dp, "°M" to 44.dp, "SIZE m" to 84.dp, "THR ft" to 48.dp, "TORA" to 48.dp, "LDA" to 48.dp))
+                ad.runways.forEach { r ->
+                    val mag = mv?.let { "%03.0f".format(wrap360(trueToMagnetic(r.trueBearingDeg, it))) } ?: "—"
+                    DataRow(
+                        listOf(
+                            r.designator to 40.dp, mag to 44.dp,
+                            (if (r.lengthM != null) "${r.lengthM}x${r.widthM ?: "—"}" else "—") to 84.dp,
+                            (r.thrElevFt?.roundToInt()?.toString() ?: "—") to 48.dp,
+                            (r.tora?.toString() ?: "—") to 48.dp, (r.lda?.toString() ?: "—") to 48.dp,
+                        ),
+                        highlight = 0,
+                    )
+                    val note = listOfNotNull(r.displacedM?.let { "THR displaced $it m" }, r.surface).joinToString(", ")
+                    if (note.isNotBlank()) Text(note, color = Av.dim, fontSize = 11.sp, modifier = Modifier.padding(start = 40.dp, bottom = 2.dp))
                 }
             }
         }
@@ -157,7 +157,7 @@ private fun HeaderRow(cols: List<Pair<String, Dp>>) = Row {
 private fun DataRow(cols: List<Pair<String, Dp>>, highlight: Int) = Row {
     cols.forEachIndexed { i, (t, w) ->
         Text(
-            t, color = if (i == highlight) Av.text else Av.text.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = Av.mono,
+            t, color = if (i == highlight) Av.text else Av.text.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = Av.mono,
             fontWeight = if (i == highlight) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
             modifier = Modifier.width(w).padding(vertical = 2.dp),
         )

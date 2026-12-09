@@ -45,7 +45,7 @@ object BoardingPassImport {
 
         val texts = images.flatMap { scan(it) }
         if (texts.isEmpty()) return@withContext Result.Error(
-            "No barcode found. Use a sharp, well-lit photo or screenshot with the whole barcode in view, or the airline's PDF."
+            "Couldn't read the pass: no barcode found. Use a sharp, well-lit photo or screenshot with the whole barcode in view, or the airline's PDF."
         )
         val bp: BoardingPass = texts.firstNotNullOfOrNull { BoardingPassParser.parse(it) }
             ?: return@withContext Result.Error("A barcode was found, but it is not an IATA boarding pass barcode.")

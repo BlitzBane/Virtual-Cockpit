@@ -62,7 +62,8 @@ fun RawDataScreen(
         ValueRow("QNH source", nav.qnhSource + (nav.qnhSetAtMs?.let { " · ${(android.os.SystemClock.elapsedRealtime() - it) / 60000} min ago" } ?: ""))
         ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
-        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        // A network (Wi-Fi/cell) position has a meaningless height: show where the value came from.
+        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" + if (nav.provider != "gps") " (network, not GPS)" else "" } ?: "—")
         ValueRow("Vertical accuracy", nav.verticalAccuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
         ValueRow("VSI", nav.vsiFpm?.let { "${it.roundToInt()} ft/min" } ?: "—")
         ValueRow("Pressure", nav.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "—")

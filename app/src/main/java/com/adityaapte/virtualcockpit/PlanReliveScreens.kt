@@ -3,6 +3,7 @@ package com.adityaapte.virtualcockpit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,9 +78,20 @@ fun PlanScreen(
         if (f != null && t != null && f.ident != "POS" && FlightPlanStore.all(ctx).none { it.from.ident == f.ident && it.to.ident == t.ident })
             FlightPlanStore.add(ctx, FlightPlan(FlightPlanStore.newId(), f, t))
     }
-    val current = plans.orEmpty().firstOrNull { it.from.ident == dt.from?.ident && it.to.ident == dt.to?.ident }
-        ?: plans.orEmpty().firstOrNull { it.to.ident == dt.to?.ident && dt.from?.ident == "POS" }
-    val select: (FlightPlan) -> Unit = { p -> onSetFrom(p.from); onSetTo(p.to) }
+    val uiPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var selectedId by remember { mutableStateOf(uiPrefs.getString("plan_selected", null)) }
+    // The current flight is the one last picked, as long as it is still the route in use
+    // (an active Direct-To starts from POS, so then only the destination has to match).
+    fun matches(p: FlightPlan) = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
+    val current = plans.orEmpty().firstOrNull { it.id == selectedId && matches(it) } ?: plans.orEmpty().firstOrNull { matches(it) }
+    val select: (FlightPlan) -> Unit = { p ->
+        selectedId = p.id; uiPrefs.edit().putString("plan_selected", p.id).apply()
+        // Re-picking the flight already in use changes nothing (keeps GPS NAV on).
+        if (!matches(p)) { onSetFrom(p.from); onSetTo(p.to) }
+    }
+    val navActive = dt.isActive && nav.navSource == NavSource.GPS
+    // A new flight becomes current only when nothing is being flown; otherwise it is just saved.
+    val adopt: (FlightPlan) -> Unit = { p -> if (!navActive) select(p) }
 
     fun handleScan(uri: android.net.Uri?) {
         uri ?: return
@@ -87,7 +99,7 @@ fun PlanScreen(
         scope.launch {
             when (val r = BoardingPassImport.fromUri(ctx, uri)) {
                 is BoardingPassImport.Result.Ok -> {
-                    select(r.plans.first())
+                    adopt(r.plans.first())
                     scanMsg = true to ("Added " + r.plans.joinToString(", ") { listOfNotNull(it.flight, it.title).joinToString(" ") } +
                         (if (r.notes.isNotEmpty()) ". " + r.notes.joinToString(" ") else ""))
                 }
@@ -105,7 +117,10 @@ fun PlanScreen(
     }
     val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.TakePicture()
-    ) { ok -> if (ok) handleScan(photoUri) }
+    ) { ok ->
+        if (ok) handleScan(photoUri)
+        else scanMsg = false to "Couldn't read the pass: no photo was taken. Fill the frame with the barcode, hold steady, and confirm the photo."
+    }
 
     fetching?.let { icao ->
         ChartFetchScreen(icao = icao, onClose = { fetching = null; refresh++ }, modifier = modifier)
@@ -134,7 +149,7 @@ fun PlanScreen(
             }
             if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = 12.sp)
             scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = 12.sp) }
-            if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(select); adding = false })
+            if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(adopt); adding = false })
             Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = 11.sp)
         }
         val p = current
@@ -197,6 +212,7 @@ private fun NewFlight(onSave: (FlightPlan) -> Unit) {
 }
 
 /** Type an ICAO/IATA code, an airport name or a city; suggestions appear as you type. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> Unit) {
     val ctx = LocalContext.current
@@ -222,8 +238,11 @@ fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> 
                 val w = Waypoint(a.icao!!, a.name, a.lat, a.lon); text = "${w.ident}  ${w.name}"; editing = false; onPick(w) } }),
             modifier = Modifier.fillMaxWidth()
         )
+        // Keep the suggestions on screen above the keyboard.
+        val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        LaunchedEffect(hits, editing) { if (editing) { kotlinx.coroutines.delay(120); runCatching { bring.bringIntoView() } } }
         if (editing && text.trim().length >= 2) {
-            Column(Modifier.fillMaxWidth().background(Av.raised, RoundedCornerShape(6.dp)).border(1.dp, Av.line, RoundedCornerShape(6.dp))) {
+            Column(Modifier.fillMaxWidth().bringIntoViewRequester(bring).background(Av.raised, RoundedCornerShape(6.dp)).border(1.dp, Av.line, RoundedCornerShape(6.dp))) {
                 if (hits.isEmpty()) Text("No match", color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
                 hits.forEach { a ->
                     Row(

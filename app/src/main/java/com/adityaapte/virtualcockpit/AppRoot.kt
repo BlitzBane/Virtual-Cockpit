@@ -230,7 +230,10 @@ fun AppRoot(
             }
         }
 
-        BottomNav(selected = section, onSelect = { if (!locked) section = it })
+        // Hidden while typing, so the keyboard leaves room for airport suggestions.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        val imeOpen = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        if (!imeOpen) BottomNav(selected = section, onSelect = { if (!locked) section = it })
     }
 }
 

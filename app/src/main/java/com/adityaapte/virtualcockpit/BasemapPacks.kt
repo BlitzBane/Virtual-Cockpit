@@ -166,7 +166,17 @@ object BasemapPacks {
     fun state(ctx: Context, p: Pack): State {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val id = prefs.getLong(idKey(p), -1)
-        if (id < 0) return if (isInstalled(ctx, p)) State.Installed(file(ctx, p).length()) else State.NotInstalled
+        if (id < 0) {
+            val f = file(ctx, p)
+            val why = verify(f)
+            return when (why) {
+                null -> State.Installed(f.length())
+                "missing" -> State.NotInstalled
+                // A file is there but the app cannot use it (e.g. copied in by adb with other
+                // ownership, or cut short): say so instead of silently showing DOWNLOAD again.
+                else -> State.Failed("${f.name} is on the phone but $why. Use INSTALL FROM A FILE, or DOWNLOAD again.")
+            }
+        }
         val c = dm(ctx).query(DownloadManager.Query().setFilterById(id)) ?: return State.NotInstalled
         c.use {
             if (!it.moveToFirst()) { prefs.edit().remove(idKey(p)).apply(); return State.NotInstalled }
@@ -175,19 +185,7 @@ object BasemapPacks {
             val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
             val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             return when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> {
-                    val part = partFile(ctx, p)
-                    val head = runCatching { part.inputStream().use { s -> ByteArray(7).also { b -> s.read(b) } } }.getOrNull()
-                    prefs.edit().remove(idKey(p)).apply()
-                    if (head != null && String(head) == "PMTiles" && verify(part) == null) {
-                        file(ctx, p).delete()
-                        part.renameTo(file(ctx, p))
-                        State.Installed(file(ctx, p).length())
-                    } else {
-                        part.delete()
-                        State.Failed("The pack is not published yet, or the file was damaged. Try again later.")
-                    }
-                }
+                DownloadManager.STATUS_SUCCESSFUL -> synchronized(this) { finishDownload(ctx, p, id) }
                 DownloadManager.STATUS_FAILED -> {
                     prefs.edit().remove(idKey(p)).apply()
                     partFile(ctx, p).delete()
@@ -201,6 +199,46 @@ object BasemapPacks {
                 })
                 else -> State.Downloading(done, total, false, null)
             }
+        }
+    }
+
+    /**
+     * Moves a finished download into place. The download service writes the file, and on some
+     * Android versions the app cannot open a file another process created in its folder, so when
+     * the direct check fails the bytes are copied through the download service's own handle into
+     * a file this app owns, then verified. Never deletes a good pack without saying why.
+     */
+    private fun finishDownload(ctx: Context, p: Pack, id: Long): State {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getLong(idKey(p), -1) != id) return if (isInstalled(ctx, p)) State.Installed(file(ctx, p).length()) else State.NotInstalled
+        val part = partFile(ctx, p)
+        val target = file(ctx, p)
+        val direct = verify(part)
+        if (direct == null) {
+            target.delete()
+            if (part.renameTo(target) && verify(target) == null) {
+                prefs.edit().remove(idKey(p)).apply()
+                return State.Installed(target.length())
+            }
+        }
+        // Copy through the download service's file descriptor.
+        val tmp = File(dir(ctx), "${p.id}.pmtiles.copy")
+        val copied = runCatching {
+            dm(ctx).openDownloadedFile(id).use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).use { input -> tmp.outputStream().use { out -> input.copyTo(out, 1 shl 20) } }
+            }
+        }
+        val why = if (copied.isSuccess) verify(tmp) else "could not be read (${copied.exceptionOrNull()?.message})"
+        prefs.edit().remove(idKey(p)).apply()
+        runCatching { dm(ctx).remove(id) }   // also removes the service's copy
+        part.delete()
+        return if (why == null) {
+            target.delete()
+            if (tmp.renameTo(target)) State.Installed(target.length())
+            else { tmp.delete(); State.Failed("Downloaded, but could not move the pack into place.") }
+        } else {
+            tmp.delete()
+            State.Failed("Downloaded, but the file check failed: $why${direct?.let { " / direct: $it" } ?: ""}. Try again.")
         }
     }
 

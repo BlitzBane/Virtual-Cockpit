@@ -338,7 +338,10 @@ fun MapScreen(
                 ) { follow = !follow }
 
                 // No offline basemap pack: say so instead of showing a blank map.
-                val hasPack = remember(styleReady) { BasemapPacks.installed(ctx).isNotEmpty() }
+                // A basemap pack, or the flight pack's cached route corridor, both work offline.
+                val hasPack = remember(styleReady) {
+                    BasemapPacks.installed(ctx).isNotEmpty() || OfflineDownloadManager(ctx).routeDownloadLabel() != null
+                }
                 if (!hasPack) {
                     Text(
                         "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
@@ -689,8 +692,10 @@ private fun setupStyle(
     // ---- Set initial view ----
     val startLat = nav.lat ?: 20.5937
     val startLon = nav.lon ?: 78.9629
+    // Last zoom the user had (kept across tab switches and restarts), else 6.5.
+    val savedZoom = ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getFloat("map_zoom", -1f)
     map.moveCamera(
-        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), 6.5)
+        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), if (savedZoom > 0f) savedZoom.toDouble() else 6.5)
     )
 
     // ---- Airports refresh on camera idle ----
