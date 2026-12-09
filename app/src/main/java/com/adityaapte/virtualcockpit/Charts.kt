@@ -340,7 +340,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
                 when {
                     airports.isEmpty() -> "Set From and To in Plan to see their charts here."
                     loading -> "Reading saved data for ${apt ?: ""}…"
-                    else -> "Nothing saved for ${apt ?: "this airport"}. In Plan › CHARTS tap GET AD 2 (India) or BROWSE (USA), and TAXI MAP, while you have internet."
+                    else -> "Nothing saved for ${apt ?: "this airport"}. Download the flight pack in Plan while you have internet."
                 },
                 color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
             )
@@ -394,7 +394,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             }
         }
         if (sel is ChartItem.Pdf) Text(
-            "Reference only, not for navigation. Check the chart's AIRAC date. Own position is not drawn on plates.",
+            "Reference only · not for navigation · check the AIRAC date",
             color = Av.amber, fontSize = 11.sp, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(6.dp)
         )
     }

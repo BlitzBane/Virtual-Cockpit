@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,7 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Text(
-            "GENERATED FROM AIP AD 2 DATA · NOT AN OFFICIAL CHART · NOT FOR NAVIGATION",
+            "GENERATED FROM AIP DATA · NOT OFFICIAL · NOT FOR NAVIGATION",
             color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 3.dp),
         )
@@ -107,11 +108,11 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             freq("SMC")?.let { BriefBox("GND", it, pal, Av.cyan) }
         }
         if (!appr.glideAngleStated || !appr.rdhFromGpPosition) Text(
-            "* Not stated in the AIP for this runway: " +
+            "* Assumed, not in the AIP: " +
                 listOfNotNull(
-                    if (!appr.glideAngleStated) "glide angle (3.00° assumed)" else null,
-                    if (!appr.rdhFromGpPosition) "threshold crossing height (standard 50 ft used)" else null,
-                ).joinToString(" and ") + ". See ASSUMPTIONS below.",
+                    if (!appr.glideAngleStated) "3.00° glide angle" else null,
+                    if (!appr.rdhFromGpPosition) "50 ft TCH" else null,
+                ).joinToString(", "),
             color = Av.amber, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp),
         )
         // Operational restrictions published in AD 2.19 for this ILS.
@@ -126,12 +127,12 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
         }
 
         // Plan view.
-        Box(Modifier.fillMaxWidth().height(330.dp).padding(horizontal = 6.dp).border(1.dp, pal.dim.copy(alpha = 0.5f))) {
+        Box(Modifier.fillMaxWidth().height(if (isCompact()) 280.dp else 330.dp).padding(horizontal = 6.dp).border(1.dp, pal.dim.copy(alpha = 0.5f))) {
             Canvas(Modifier.fillMaxSize().clipToBounds()) { drawPlanView(ad, appr, nav, pal) }
         }
         Spacer6()
         // Profile view.
-        Box(Modifier.fillMaxWidth().height(210.dp).padding(horizontal = 6.dp).border(1.dp, pal.dim.copy(alpha = 0.5f))) {
+        Box(Modifier.fillMaxWidth().height(if (isCompact()) 180.dp else 210.dp).padding(horizontal = 6.dp).border(1.dp, pal.dim.copy(alpha = 0.5f))) {
             Canvas(Modifier.fillMaxSize().clipToBounds()) { drawProfile(appr, nav, pal) }
         }
         Spacer6()
@@ -157,24 +158,30 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             )
         }
         Spacer6()
-        // What this is and is not.
+        // What this is and is not: one line always, the rest behind DETAILS.
+        var details by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, Av.amber.copy(alpha = 0.6f)).padding(8.dp)) {
-            Text("NOT IN THE AD 2 TEXT (official chart only)", color = Av.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Minima (DA/DH), missed approach procedure, initial/intermediate fixes and altitudes, MSA, obstacles and transition routes are published only on the AAI AD 2.24 chart. None are shown or guessed here.", color = ink, fontSize = 12.sp)
-            if (appr.checks.isNotEmpty()) {
-                Text("CHECKS", color = Av.green, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                appr.checks.forEach { Text("✓ $it", color = ink, fontSize = 12.sp) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Minima, missed approach, MSA and fixes: official chart only.", color = Av.amber, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(if (details) "HIDE ▴" else "DETAILS ▾", color = Av.cyan, fontSize = 12.sp, fontFamily = Av.mono,
+                    modifier = Modifier.clickable { details = !details }.padding(6.dp))
             }
-            if (appr.notes.isNotEmpty()) {
-                Text("ASSUMPTIONS (*)", color = Av.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                appr.notes.forEach { Text("• $it", color = ink, fontSize = 12.sp) }
+            if (details) {
+                if (appr.checks.isNotEmpty()) {
+                    Text("CHECKS", color = Av.green, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    appr.checks.forEach { Text("✓ $it", color = ink, fontSize = 12.sp) }
+                }
+                if (appr.notes.isNotEmpty()) {
+                    Text("ASSUMPTIONS (*)", color = Av.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    appr.notes.forEach { Text("• $it", color = ink, fontSize = 12.sp) }
+                }
+                Text(
+                    "Source: AAI eAIP ${ad.icao} AD 2.2, 2.12, 2.18, 2.19${amendment?.let { " ($it)" } ?: ""}. Magnetic course uses the AIP variation " +
+                        (appr.magVarDeg?.let { "%.1f°%s".format(abs(it), if (it >= 0) "E" else "W") } ?: "(unknown)") +
+                        " with its annual change. Altitudes include earth curvature; DME is slant range.",
+                    color = pal.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
+                )
             }
-            Text(
-                "Source: AAI eAIP ${ad.icao} AD 2.2, 2.12, 2.18, 2.19${amendment?.let { " ($it)" } ?: ""}. Magnetic course uses the AIP variation " +
-                    (appr.magVarDeg?.let { "%.1f°%s".format(abs(it), if (it >= 0) "E" else "W") } ?: "(unknown)") +
-                    " extrapolated with its published annual change. Glide path altitudes include earth curvature; DME values are slant range.",
-                color = pal.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
-            )
         }
         Spacer6()
     }

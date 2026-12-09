@@ -260,8 +260,10 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             drawPath(ptr, Color.Black, style = Stroke(u))
         }
         // Aircraft symbol: black outline under yellow wings.
-        val a = W * 0.2f
-        val b = W * 0.085f
+        // Wings start outside the ladder numbers (bar half-length 0.075 W + gap + digits), so a
+        // number crossing the reference line is never hidden under a wing on narrow phones.
+        val b = W * 0.075f + 6 * u + paint.apply { textSize = fs }.measureText("00") + 5 * u
+        val a = min(W * 0.235f, b + W * 0.1f)
         val wingL = Path().apply { moveTo(cx - a, cy); lineTo(cx - b, cy); lineTo(cx - b, cy + 12 * u) }
         val wingR = Path().apply { moveTo(cx + a, cy); lineTo(cx + b, cy); lineTo(cx + b, cy + 12 * u) }
         drawPath(wingL, Color.Black, style = Stroke(5 * u, join = StrokeJoin.Round))

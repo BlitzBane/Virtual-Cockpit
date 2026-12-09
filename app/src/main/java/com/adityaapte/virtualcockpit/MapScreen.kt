@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -156,6 +157,13 @@ fun MapScreen(
                 mapLibre = map
                 mapRef.value = map
 
+
+                // Zoom survives tab switches (the MapView is destroyed when its pane is hidden).
+                val uiPrefs = ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
+                uiPrefs.getFloat("map_zoom", -1f).takeIf { it > 0f }?.let { z ->
+                    map.moveCamera(CameraUpdateFactory.zoomTo(z.toDouble())); targetZoom = z.toDouble()
+                }
+                map.addOnCameraIdleListener { uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
 
                 // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
                 // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
@@ -323,10 +331,22 @@ fun MapScreen(
             Box(Modifier.fillMaxSize()) {
 
                 // Follow toggle
+                // Raised above the MapLibre logo/attribution row, which must stay visible.
                 ControlChip(
                     label = if (follow) "FOLLOW: ON" else "FOLLOW: OFF",
-                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 34.dp)
                 ) { follow = !follow }
+
+                // No offline basemap pack: say so instead of showing a blank map.
+                val hasPack = remember(styleReady) { BasemapPacks.installed(ctx).isNotEmpty() }
+                if (!hasPack) {
+                    Text(
+                        "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
+                        color = Av.amber, fontSize = 12.sp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 56.dp)
+                            .background(Color(0xE60B0F14)).padding(10.dp)
+                    )
+                }
 
                 // Right-hand controls in ONE column (zoom row above RECENTER), so they cannot
                 // overlap each other however short the pane is (cover screen in landscape).

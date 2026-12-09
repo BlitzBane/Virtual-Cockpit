@@ -422,7 +422,9 @@ class FlightDataSource(context: Context) {
 
     private fun derive(n: NavData): NavData {
         val now = SystemClock.elapsedRealtime()
-        val gpsValid = n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
+        // Only a satellite (GNSS) fix counts as GPS. A network/fused fix indoors still moves the map
+        // position, but never shows as "GPS 3D", never feeds altitude, speed or track.
+        val gpsValid = (n.provider == "gps" || n.provider == "demo") && n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
 
         val gpsAltFt = if (gpsValid && (n.verticalAccuracyM ?: 0.0) <= MAX_GPS_VACC_M) {
             n.mslAltitudeM?.let { it * M_TO_FT }

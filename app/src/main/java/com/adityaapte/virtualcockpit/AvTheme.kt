@@ -35,6 +35,10 @@ object Av {
     val mono = FontFamily.Monospace
 }
 
+/** True on phone-width screens (cover screen, S23-class phones): controls and text shrink there. */
+@Composable
+fun isCompact(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+
 /** Small annunciator tile: coloured text in a hairline box. */
 @Composable
 fun AnnTile(text: String, color: Color, modifier: Modifier = Modifier, filled: Boolean = false) {
@@ -42,13 +46,13 @@ fun AnnTile(text: String, color: Color, modifier: Modifier = Modifier, filled: B
         modifier = modifier
             .border(1.dp, if (filled) color else color.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
             .background(if (filled) color else Color.Transparent, RoundedCornerShape(3.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = if (isCompact()) 4.dp else 6.dp, vertical = if (isCompact()) 1.dp else 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
             color = if (filled) Color.Black else color,
-            fontSize = 11.sp,
+            fontSize = if (isCompact()) 10.sp else 11.sp,
             fontFamily = Av.mono,
             fontWeight = FontWeight.Bold,
             maxLines = 1
@@ -66,6 +70,7 @@ fun AvButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val compact = isCompact()
     val fg = when {
         !enabled -> Av.dim
         selected -> Color.Black
@@ -74,12 +79,12 @@ fun AvButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+            .defaultMinSize(minWidth = if (compact) 40.dp else 48.dp, minHeight = if (compact) 36.dp else 44.dp)
             .background(if (selected) color else Av.raised, RoundedCornerShape(6.dp))
             .border(1.dp, if (selected) color else Av.line, RoundedCornerShape(6.dp))
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 5.dp else 8.dp)
     ) {
-        Text(label, color = fg, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = fg, fontSize = if (compact) 12.sp else 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

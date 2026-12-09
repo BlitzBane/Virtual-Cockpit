@@ -134,8 +134,7 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
             ad.warnings.forEach { Text("• $it", color = Av.text, fontSize = 12.sp) }
         }
         Text(
-            "From the official AAI eAIP AD 2 (${rec.source}${rec.amendment?.let { ", $it" } ?: ""}), read on this phone. " +
-                "Magnetic values use the AIP variation with its annual change. Check NOTAMs; not for navigation.",
+            "Source: AAI eAIP AD 2${rec.amendment?.let { " ($it)" } ?: ""}. Check NOTAMs. Not for navigation.",
             color = Av.dim, fontSize = 11.sp,
         )
     }

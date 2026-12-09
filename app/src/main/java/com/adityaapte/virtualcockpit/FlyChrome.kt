@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -53,7 +54,7 @@ fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
         // Wraps to a second line on the narrow cover screen instead of cutting tiles off.
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact()) 4.dp else 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // A PACK tile joins here once flight packs exist (later stage).
@@ -139,9 +140,9 @@ fun FlySoftkeys(
     FlowRow(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 6.dp, vertical = if (maxWidth < 600.dp) 3.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (maxWidth < 600.dp) 4.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (maxWidth < 600.dp) 4.dp else 6.dp),
         maxItemsInEachRow = perRow
     ) {
         val km = Modifier.weight(1f)
@@ -197,7 +198,7 @@ fun <T> PaneTabs(
         modifier
             .fillMaxWidth()
             .background(Av.panel)
-            .height(40.dp),
+            .height(if (isCompact()) 34.dp else 40.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (key, label) ->
@@ -205,7 +206,7 @@ fun <T> PaneTabs(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .fillMaxHeight()
                     .clickable { onSelect(key) },
                 contentAlignment = Alignment.Center
             ) {
