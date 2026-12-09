@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +53,7 @@ fun fmtUtc(ms: Long): String = utc.format(Date(ms))
 /** Altitude to use for FMS figures: the displayed altitude, else GPS MSL. */
 fun fmsAltFt(nav: NavData): Double? = nav.indicatedAltitudeFt ?: nav.mslAltitudeM?.let { it / 0.3048 }
 
-private enum class FmsPage(val label: String) { PROG("PROG"), VSD("TERRAIN"), AIR("AIR DATA"), ATC("ATC"), DIVERT("NEAREST"), SUN("SUN") }
+private enum class FmsPage(val label: String) { PROG("PROG"), VSD("TERRAIN"), AIR("AIR DATA"), ATC("ATC"), PROC("PROC"), DIVERT("NEAREST"), SUN("SUN") }
 
 /**
  * Airliner-style FMS pages for following a flight from the cabin: progress (fixes, ETAs, TOC/TOD,
@@ -74,6 +75,7 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
                 FmsPage.VSD -> TerrainPage(nav, tick)
                 FmsPage.AIR -> AirPage(nav, tick)
                 FmsPage.ATC -> AtcPage(nav, tick)
+                FmsPage.PROC -> ProcPage(nav)
                 FmsPage.DIVERT -> DivertPage(nav, tick)
                 FmsPage.SUN -> SunPage(nav, tick)
             }
@@ -377,4 +379,70 @@ private fun TerrainPage(nav: NavData, tick: Int) {
         color = Av.text, fontSize = 11.sp, fontFamily = Av.mono)
     Text("Elevations sampled 2 NM along and up to 8 NM either side (Copernicus DEM via Open-Meteo). MORA = highest + 1,000 ft (2,000 ft above 5,000 ft). Estimates, not charted values.",
         color = Av.dim, fontSize = 9.sp)
+}
+
+/** Joins a procedure's pieces in flown order for the chosen transition. */
+fun assembleProcedure(all: List<com.adityaapte.virtualcockpit.navmath.Arinc424.Procedure>, ident: String, kind: Char, transition: String):
+    com.adityaapte.virtualcockpit.navmath.Arinc424.Procedure? {
+    val parts = all.filter { it.ident == ident && it.kind == kind && (it.transition == transition || it.transition.isBlank() || it.transition == "ALL") }
+    if (parts.isEmpty()) return null
+    fun order(p: com.adityaapte.virtualcockpit.navmath.Arinc424.Procedure) = when (p.kind) {
+        'F' -> if (p.routeType == 'A') 0 else 1
+        else -> when (p.routeType) { '1', '4', 'F' -> 0; '2', '5', 'M' -> 1; else -> 2 }
+    }
+    val legs = parts.sortedBy { order(it) }.flatMap { it.legs }
+    val dedup = legs.filterIndexed { i, l -> i == 0 || l.fix == null || l.fix != legs[i - 1].fix }
+    return parts.first().copy(transition = transition, legs = dedup)
+}
+
+@Composable
+private fun ProcPage(nav: NavData) {
+    val ctx = LocalContext.current
+    val dt = nav.directTo
+    val dep = dt.from?.ident?.takeIf { it != "POS" } ?: currentPlan(ctx, nav)?.from?.ident
+    val arr = dt.to?.ident
+    val sel by CifpStore.selected.collectAsState()
+    val airports = listOfNotNull(dep, arr).distinct().filter { CifpStore.isUs(it) }
+    if (airports.isEmpty()) {
+        R("Procedures come from the FAA CIFP, so only US airports have them.", Av.dim, 11)
+        R("India publishes SIDs, STARs and approaches only as chart images (not as data), so they are not drawn.", Av.dim, 11)
+        return
+    }
+    sel?.let { (p, _) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            R("ON MAP: ${p.airport} ${p.kindName} ${p.label}", Av.cyan, 12)
+            AvChip("CLEAR") { CifpStore.selected.value = null }
+        }
+    }
+    airports.forEach { ap ->
+        val data = remember(ap) { CifpStore.load(ctx, ap) }
+        if (data == null) { R("$ap: not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return@forEach }
+        val kinds = if (ap == dep && ap != arr) listOf('D') else if (ap == arr && ap != dep) listOf('E', 'F') else listOf('D', 'E', 'F')
+        kinds.forEach { k ->
+            val byIdent = data.procedures.filter { it.kind == k }.groupBy { it.ident }
+            if (byIdent.isEmpty()) return@forEach
+            H("$ap ${when (k) { 'D' -> "SIDs"; 'E' -> "STARs"; else -> "APPROACHES" }}")
+            byIdent.forEach { (ident, parts) ->
+                val transitions = parts.map { it.transition }.filter { it.isNotBlank() && it != "ALL" }.distinct().ifEmpty { listOf("") }
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(ident, color = Av.text, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.width(64.dp))
+                    transitions.forEach { t ->
+                        val on = sel?.first?.let { it.airport == ap && it.ident == ident && it.kind == k && it.transition == t } == true
+                        AvChip(t.ifBlank { "SHOW" }, selected = on) {
+                            CifpStore.selected.value = if (on) null else assembleProcedure(data.procedures, ident, k, t)?.let { it to data.fixes }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    sel?.let { (p, fixes) ->
+        H("LEGS")
+        p.legs.forEach { l ->
+            val fx = l.fix?.let { fixes[it] }
+            Cols((l.fix ?: "(${l.pathTerm})") to 70, l.pathTerm to 34, (com.adityaapte.virtualcockpit.navmath.Arinc424.altText(l) ?: "") to 90,
+                (l.courseDeg?.let { "%03.0f°".format(it) } ?: "") to 50, color = if (fx == null && l.fix != null) Av.amber else Av.text)
+        }
+        Text("FAA CIFP (public domain). Legs without a fix (heading or altitude legs) are listed, not drawn. Not for navigation.", color = Av.dim, fontSize = 9.sp)
+    }
 }

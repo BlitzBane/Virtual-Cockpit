@@ -346,6 +346,35 @@ fun MapScreen(
             }
         )
 
+        // FAA procedure picked on FMS › PROC: cyan line through its fixes, labels with altitude constraints.
+        val proc by CifpStore.selected.collectAsState()
+        LaunchedEffect(proc, styleReady) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val feats = mutableListOf<Feature>()
+            proc?.let { (p, fixes) ->
+                val pts = p.legs.mapNotNull { l -> l.fix?.let { fixes[it] }?.let { f -> Triple(f, l, Point.fromLngLat(f.lon, f.lat)) } }
+                if (pts.size >= 2) feats += Feature.fromGeometry(LineString.fromLngLats(pts.map { it.third }))
+                pts.forEach { (f, l, pt) ->
+                    feats += Feature.fromGeometry(pt).apply {
+                        addStringProperty("label", f.ident + (com.adityaapte.virtualcockpit.navmath.Arinc424.altText(l)?.let { "\n$it" } ?: ""))
+                    }
+                }
+            }
+            val fc = FeatureCollection.fromFeatures(feats)
+            val src = style.getSourceAs<GeoJsonSource>("proc_src")
+            if (src != null) src.setGeoJson(fc) else {
+                style.addSource(GeoJsonSource("proc_src", fc))
+                style.addLayerBelow(LineLayer("proc_line", "proc_src").withProperties(lineColor("#3FD6FF"), lineWidth(2.5f)), AIRCRAFT_LAYER_ID)
+                val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
+                style.addLayerBelow(CircleLayer("proc_pt", "proc_src").withProperties(circleColor("#3FD6FF"), circleRadius(3f)).withFilter(isPt), AIRCRAFT_LAYER_ID)
+                style.addLayerBelow(SymbolLayer("proc_lbl", "proc_src").withProperties(
+                    textField(get("label")), textSize(10f), textAnchor("top-left"), textOffset(arrayOf(0.5f, 0.3f)),
+                    textColor("#9EE9FF"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
+                ).withFilter(isPt), AIRCRAFT_LAYER_ID)
+            }
+        }
+
         LaunchedEffect(directTo, styleReady) {
             val map = mapRef.value ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect

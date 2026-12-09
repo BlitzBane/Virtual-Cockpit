@@ -226,6 +226,8 @@ object FlightPackDownloader {
         }
         if (ChartStore.isIndian(p.from.ident) && ChartStore.isIndian(p.to.ident))
             add(Step("awy", "Airway route (AAI ENR 4.4)"))
+        val us = listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }
+        if (us.isNotEmpty()) add(Step("cifp", "${us.joinToString(" ")} SIDs, STARs, approaches (FAA CIFP)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
         add(Step("terrain", "Terrain profile + MORA (Copernicus DEM)"))
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
@@ -241,6 +243,7 @@ object FlightPackDownloader {
             key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
             key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
             key == "wx" -> WeatherStore.route(ctx, p.id) != null
+            key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             else -> false
@@ -278,6 +281,7 @@ object FlightPackDownloader {
                 if (via.isEmpty()) St.DONE to "No sensible airway route found: straight line"
                 else St.DONE to "${via.size} fixes · ${upd.routeText}"
             }
+            key == "cifp" -> St.DONE to CifpStore.fetch(ctx, listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.distinct(), progress)
             key == "terrain" -> {
                 // After the airway step, so the profile follows the route that will be flown.
                 St.DONE to TerrainStore.fetch(ctx, FlightPlanStore.get(ctx, p.id) ?: p, progress)
