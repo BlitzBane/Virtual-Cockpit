@@ -98,5 +98,35 @@ object Fms {
         return null
     }
 
+    /** Sub-solar point (lat = declination, lon) at a time. */
+    fun subsolar(epochMs: Long): Pair<Double, Double> {
+        val n = epochMs / 86_400_000.0 + 2440587.5 - 2451545.0
+        val l = Math.toRadians((280.460 + 0.9856474 * n) % 360.0)
+        val g = Math.toRadians((357.528 + 0.9856003 * n) % 360.0)
+        val lambda = l + Math.toRadians(1.915) * sin(g) + Math.toRadians(0.020) * sin(2 * g)
+        val eps = Math.toRadians(23.439 - 0.0000004 * n)
+        val dec = asin(sin(eps) * sin(lambda))
+        val ra = atan2(cos(eps) * sin(lambda), cos(lambda))
+        val gmst = ((18.697374558 + 24.06570982441908 * n) % 24.0) * 15.0
+        var lon = Math.toDegrees(ra) - gmst
+        lon = ((lon + 540.0) % 360.0) - 180.0
+        return Math.toDegrees(dec) to lon
+    }
+
+    /** Night-side polygon (lon, lat ring) for a map overlay: terminator line closed over the dark pole. */
+    fun nightPolygon(epochMs: Long, stepDeg: Double = 2.0): List<Pair<Double, Double>> {
+        val (dec, sLon) = subsolar(epochMs)
+        val d = if (kotlin.math.abs(dec) < 0.01) 0.01 else dec
+        val pts = mutableListOf<Pair<Double, Double>>()
+        var lon = -180.0
+        while (lon <= 180.0) {
+            val lat = Math.toDegrees(kotlin.math.atan(-cos(Math.toRadians(lon - sLon)) / kotlin.math.tan(Math.toRadians(d))))
+            pts += lon to lat.coerceIn(-85.0, 85.0)
+            lon += stepDeg
+        }
+        val pole = if (d > 0) -85.0 else 85.0     // the pole in darkness
+        return pts + listOf(180.0 to pole, -180.0 to pole) + pts.first()
+    }
+
     @Suppress("unused") private val unusedPi = PI + acos(1.0)
 }

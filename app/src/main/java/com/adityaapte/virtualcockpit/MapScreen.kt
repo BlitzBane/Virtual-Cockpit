@@ -346,6 +346,23 @@ fun MapScreen(
             }
         )
 
+        // Day/night terminator: night side shaded, refreshed every minute.
+        var nightTick by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); nightTick++ } }
+        LaunchedEffect(nightTick, styleReady) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val ring = com.adityaapte.virtualcockpit.navmath.Fms.nightPolygon(System.currentTimeMillis()).map { Point.fromLngLat(it.first, it.second) }
+            val fc = FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(listOf(ring)))))
+            val src = style.getSourceAs<GeoJsonSource>("night_src")
+            if (src != null) src.setGeoJson(fc) else {
+                style.addSource(GeoJsonSource("night_src", fc))
+                val below = listOf("fir_line", DIRECT_TO_LAYER_ID, AIRCRAFT_LAYER_ID).firstOrNull { style.getLayer(it) != null }
+                val layer = org.maplibre.android.style.layers.FillLayer("night_fill", "night_src").withProperties(fillColor("#000814"), fillOpacity(0.35f))
+                if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+            }
+        }
+
         // FAA procedure picked on FMS › PROC: cyan line through its fixes, labels with altitude constraints.
         val proc by CifpStore.selected.collectAsState()
         LaunchedEffect(proc, styleReady) {

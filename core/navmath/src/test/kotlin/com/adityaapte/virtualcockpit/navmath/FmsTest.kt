@@ -40,4 +40,12 @@ class FmsTest {
         assertTrue(ground.first - high.first in 8 * 60_000L..25 * 60_000L, "dip advance ${(ground.first - high.first) / 60000} min")
         assertEquals(3.03, Fms.horizonDipDeg(35000.0), 0.05)
     }
+
+    @Test fun terminator() {
+        val t = java.time.Instant.parse("2026-12-21T12:00:00Z").toEpochMilli()
+        val (dec, lon) = Fms.subsolar(t)
+        assertEquals(-23.4, dec, 0.1); assertEquals(0.0, lon, 1.5)   // noon UTC near Greenwich
+        val poly = Fms.nightPolygon(t)
+        assertEquals(85.0, poly[poly.size - 2].second, 0.0)          // northern winter: north pole dark
+    }
 }
