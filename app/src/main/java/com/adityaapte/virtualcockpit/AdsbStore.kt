@@ -80,7 +80,6 @@ object AdsbStore {
                 else -> "$ap $n tracks"
             }
         }.ifBlank { "No airports" }
-    }
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
