@@ -71,8 +71,8 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
             FmsPage.entries.filter { p -> when (p) {
                 FmsPage.VSD -> AppFeature.TERRAIN.name !in off
                 FmsPage.AIR -> AppFeature.WINDS.name !in off
-                FmsPage.ATC -> AppFeature.FIR.name !in off
-                FmsPage.PROC -> AppFeature.PROCEDURES.name !in off
+                FmsPage.ATC -> AppFeature.FIR.name !in off || AppFeature.NAT_TRACKS.name !in off
+                FmsPage.PROC -> AppFeature.PROCEDURES.name !in off || AppFeature.TYPICAL_TRACKS.name !in off
                 else -> true
             } }.forEach { p -> AvChip(p.label, selected = page == p) { page = p } }
         }
@@ -280,6 +280,20 @@ private fun sunSide(nav: NavData, now: Long): String {
 private fun AtcPage(nav: NavData, tick: Int) {
     val ctx = LocalContext.current
     val lat = nav.lat; val lon = nav.lon
+    if (featureOn(AppFeature.NAT_TRACKS)) {
+        val nat = remember(tick / 30) { NatStore.load(ctx) }
+        if (nat != null) {
+            val now = System.currentTimeMillis()
+            val valid = nat.validToUtcMs?.let { now < it } ?: true
+            H("NORTH ATLANTIC TRACKS" + (nat.tmi?.let { " · TMI $it" } ?: ""))
+            R((nat.validFromUtcMs?.let { fmtUtc(it) } ?: "?") + " – " + (nat.validToUtcMs?.let { fmtUtc(it) } ?: "?") + if (valid) "" else "  EXPIRED",
+                if (valid) Av.text else Av.amber, 11)
+            nat.tracks.forEach { t ->
+                Text("${t.letter}  ${t.route}  ${if (t.westLevels.isNotEmpty()) "W " + t.westLevels.joinToString(" ") { (it / 10).toString() } else ""}${if (t.eastLevels.isNotEmpty()) "E " + t.eastLevels.joinToString(" ") { (it / 10).toString() } else ""}",
+                    color = Av.cyan, fontSize = 11.sp, fontFamily = Av.mono)
+            }
+        }
+    }
     var firs by remember { mutableStateOf<List<com.adityaapte.virtualcockpit.navmath.Region>?>(null) }
     LaunchedEffect(Unit) { firs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FirStore.all(ctx) } }
     val f = firs
@@ -398,6 +412,33 @@ fun assembleProcedure(all: List<com.adityaapte.virtualcockpit.navmath.Arinc424.P
 }
 
 @Composable
+private fun TypicalTracks(airports: List<String>, dep: String?, arr: String?) {
+    val ctx = LocalContext.current
+    val sel by AdsbStore.selected.collectAsState()
+    H("TYPICAL TRACKS (as flown, not published procedures)")
+    if (!AdsbStore.hasTypical(ctx)) { R("Not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return }
+    sel?.let { t ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            R("ON MAP: ${t.airport} ${t.label}", Av.magenta, 12)
+            AvChip("CLEAR") { AdsbStore.selected.value = null }
+        }
+    }
+    airports.forEach { ap ->
+        val list = remember(ap) { AdsbStore.typical(ctx, ap) }
+            .filter { (ap == dep && it.kind == "DEP") || (ap == arr && it.kind == "ARR") }
+        if (list.isEmpty()) { R("$ap: no typical tracks yet (needs at least 3 flights seen by adsb.lol feeders).", Av.dim, 11); return@forEach }
+        list.forEach { t ->
+            val on = sel == t
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AvChip(if (on) "HIDE" else "SHOW", selected = on) { AdsbStore.selected.value = if (on) null else t }
+                R("$ap ${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)
+            }
+        }
+    }
+    R(AdsbStore.ATTRIBUTION + ". Paths actually flown in the last 30 days; ATC vectors vary.", Av.dim, 10)
+}
+
+@Composable
 private fun ProcPage(nav: NavData) {
     val ctx = LocalContext.current
     val dt = nav.directTo
@@ -405,9 +446,10 @@ private fun ProcPage(nav: NavData) {
     val arr = dt.to?.ident
     val sel by CifpStore.selected.collectAsState()
     val airports = listOfNotNull(dep, arr).distinct().filter { CifpStore.isUs(it) }
+    val indian = listOfNotNull(dep, arr).distinct().filter { ChartStore.isIndian(it) }
+    if (indian.isNotEmpty() && featureOn(AppFeature.TYPICAL_TRACKS)) TypicalTracks(indian, dep, arr)
     if (airports.isEmpty()) {
-        R("Procedures come from the FAA CIFP, so only US airports have them.", Av.dim, 11)
-        R("India publishes SIDs, STARs and approaches only as chart images (not as data), so they are not drawn.", Av.dim, 11)
+        if (indian.isEmpty()) R("Procedures come from the FAA CIFP, so only US airports have them.", Av.dim, 11)
         return
     }
     sel?.let { (p, _) ->

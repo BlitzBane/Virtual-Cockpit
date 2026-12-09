@@ -227,6 +227,10 @@ object FlightPackDownloader {
         if (ChartStore.isIndian(p.from.ident) && ChartStore.isIndian(p.to.ident))
             add(Step("awy", "Airway route (AAI ENR 4.4)"))
         val us = listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }
+        if (listOf(p.from.ident, p.to.ident).any { ChartStore.isIndian(it) } && Features.isOn(AppFeature.TYPICAL_TRACKS))
+            add(Step("typ", "Typical departure/arrival tracks (adsb.lol)"))
+        if (com.adityaapte.virtualcockpit.navmath.NatTracks.crossesNat(p.from.lat, p.from.lon, p.to.lat, p.to.lon) && Features.isOn(AppFeature.NAT_TRACKS))
+            add(Step("nat", "North Atlantic Tracks (FAA, refresh near departure)"))
         if (us.isNotEmpty()) add(Step("cifp", "${us.joinToString(" ")} SIDs, STARs, approaches (FAA CIFP)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
         add(Step("terrain", "Terrain profile + MORA (Copernicus DEM)"))
@@ -246,6 +250,8 @@ object FlightPackDownloader {
             key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
+            key == "nat" -> NatStore.load(ctx)?.validToUtcMs?.let { it > System.currentTimeMillis() } == true
+            key == "typ" -> AdsbStore.hasTypical(ctx) && System.currentTimeMillis() - java.io.File(ctx.filesDir, "adsb/india-typical.json").lastModified() < 7 * 86_400_000L
             else -> false
         }
     }
@@ -281,6 +287,8 @@ object FlightPackDownloader {
                 if (via.isEmpty()) St.DONE to "No sensible airway route found: straight line"
                 else St.DONE to "${via.size} fixes · ${upd.routeText}"
             }
+            key == "nat" -> { progress("Fetching the NAT message…"); St.DONE to NatStore.fetch(ctx) }
+            key == "typ" -> { progress("Downloading typical tracks…"); St.DONE to AdsbStore.fetchTypical(ctx) }
             key == "cifp" -> St.DONE to CifpStore.fetch(ctx, listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.distinct(), progress)
             key == "terrain" -> {
                 // After the airway step, so the profile follows the route that will be flown.

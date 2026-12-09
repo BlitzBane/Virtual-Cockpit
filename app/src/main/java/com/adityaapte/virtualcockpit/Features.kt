@@ -55,6 +55,9 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     TERRAIN("Terrain, MORA and profile", "Flight Pack", "Not shown"),
     FIR("FIR boundaries and ATC", "Flight Pack", "Not shown"),
     PROCEDURES("SIDs, STARs and approaches (US)", "Flight Pack", "Not shown"),
+    NAT_TRACKS("North Atlantic Tracks", "Flight Pack", "Not shown"),
+    TYPICAL_TRACKS("Typical departure/arrival tracks (India, adsb.lol)", "Flight Pack", "Not shown"),
+    TRAFFIC_REPLAY("Traffic in Relive replay (adsb.lol)", "Internet", "Own track only"),
     NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
     LIVEATC("LiveATC button", "Internet", "Not shown"),
 }

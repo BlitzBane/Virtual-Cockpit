@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +150,8 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
     var error by remember { mutableStateOf<String?>(null) }
     var pos by remember { mutableStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
+    var traffic by remember(info.id) { mutableStateOf<List<AdsbStore.Traffic>>(emptyList()) }
+    var trafficMsg by remember(info.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(info.id) {
         flight = withContext(Dispatchers.IO) {
@@ -184,7 +188,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                     StatsGrid(f)
                     PhasesRow(f)
                     val idx = ((f.points.size - 1) * pos).roundToInt().coerceIn(0, f.points.size - 1)
-                    TrackView(f.points, idx, Modifier.fillMaxWidth().aspectRatio(1.3f))
+                    TrackView(f.points, idx, Modifier.fillMaxWidth().aspectRatio(1.3f), traffic)
                     AltitudeProfile(f.points, idx, Modifier.fillMaxWidth().height(110.dp))
                     CabinTimeline(f, idx)
                     val p = f.points[idx]
@@ -198,7 +202,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                         value = pos, onValueChange = { pos = it; playing = false },
                         colors = SliderDefaults.colors(thumbColor = Av.cyan, activeTrackColor = Av.cyan, inactiveTrackColor = Av.line)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AvButton(if (playing) "PAUSE" else "PLAY ×60", selected = playing) {
                             if (!playing && pos >= 1f) pos = 0f
                             playing = !playing
@@ -206,7 +210,25 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                         AvButton("GPX") { scope.launch { share(ctx, f, "gpx") } }
                         AvButton("KML (3D)") { scope.launch { share(ctx, f, "kml") } }
                         AvButton("SHARE CARD") { scope.launch { shareCard(ctx, f) } }
+                        if (featureOn(AppFeature.TRAFFIC_REPLAY)) AvButton("TRAFFIC") {
+                            scope.launch {
+                                trafficMsg = "Getting traffic from adsb.lol…"
+                                trafficMsg = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val days = AdsbStore.days(f.points.first().utcMs, f.points.last().utcMs)
+                                        val missing = days.filter { !AdsbStore.hasTraffic(ctx, it) && !AdsbStore.fetchTraffic(ctx, it) }
+                                        val own = f.points.map { Triple(it.utcMs, it.lat, it.lon) }
+                                        traffic = AdsbStore.near(ctx, own)
+                                        when {
+                                            missing.size == days.size -> "Not available yet: adsb.lol publishes each day's data the next day (India only)."
+                                            else -> "${traffic.size} aircraft near your track" + if (missing.isNotEmpty()) " (missing ${missing.joinToString()})" else ""
+                                        }
+                                    }.getOrElse { "Couldn't get traffic: ${it.message}" }
+                                }
+                            }
+                        }
                     }
+                    trafficMsg?.let { Text(it + if (traffic.isNotEmpty()) " · " + AdsbStore.ATTRIBUTION else "", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono) }
                     Text(
                         "GPX opens in most map apps. KML opens in Google Earth and draws the flight at altitude. " +
                             "The raw recording (all sensors) is in Settings › Flight recorder › SHARE.",
@@ -248,7 +270,7 @@ private fun StatsGrid(f: LoggedFlight) {
 
 /** Track drawn in a simple equirectangular projection, north up. No map tiles: works offline, always. */
 @Composable
-private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier) {
+private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier, traffic: List<AdsbStore.Traffic> = emptyList()) {
     val bounds = remember(points) {
         var s = 90.0; var n = -90.0; var w = 180.0; var e = -180.0
         points.forEach { s = minOf(s, it.lat); n = maxOf(n, it.lat); w = minOf(w, it.lon); e = maxOf(e, it.lon) }
@@ -275,6 +297,22 @@ private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier) {
         drawPath(flown, Color.White, style = Stroke(4f))
         drawCircle(Av.green, 8f, xy(points.first()))
         drawCircle(Av.amber, 8f, xy(points.last()))
+        // Traffic at the replay moment: dot, 3-minute trail and callsign (adsb.lol).
+        if (traffic.isNotEmpty()) {
+            val now = points[idx].utcMs
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 22f; color = 0xFFFFC21A.toInt(); typeface = android.graphics.Typeface.MONOSPACE }
+            fun txy(lat: Double, lon: Double) = Offset(ox + ((lon - w) * k).toFloat() * scale, oy + (n - lat).toFloat() * scale)
+            traffic.forEach { tr ->
+                val recent = tr.pts.filter { it.utcMs in (now - 180_000)..now }
+                val cur = recent.lastOrNull()?.takeIf { now - it.utcMs < 90_000 } ?: return@forEach
+                val o = txy(cur.lat, cur.lon)
+                if (o.x < 0 || o.y < 0 || o.x > size.width || o.y > size.height) return@forEach
+                for (i in 1 until recent.size) drawLine(Av.amber.copy(alpha = 0.5f), txy(recent[i - 1].lat, recent[i - 1].lon), txy(recent[i].lat, recent[i].lon), 2f)
+                drawCircle(Av.amber, 5f, o)
+                val lbl = (tr.callsign ?: tr.reg ?: tr.hex) + (cur.altFt?.let { " " + if (it >= 10000) "FL%03d".format(it / 100) else "$it" } ?: " GND")
+                drawContext.canvas.nativeCanvas.drawText(lbl, o.x + 8f, o.y - 6f, paint)
+            }
+        }
         drawCircle(Color.Black, 13f, xy(points[idx]))
         drawCircle(Av.cyan, 10f, xy(points[idx]))
     }

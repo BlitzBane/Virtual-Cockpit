@@ -407,6 +407,62 @@ fun MapScreen(
             }
         }
 
+        // North Atlantic Tracks (FAA message saved by the Flight Pack): thin lines with the track letter.
+        val natOn = com.adityaapte.virtualcockpit.AppFeature.NAT_TRACKS.name !in featOff
+        LaunchedEffect(styleReady, natOn, nightTick / 30) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val nat = if (natOn) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { NatStore.load(ctx) } else null
+            val feats = mutableListOf<Feature>()
+            nat?.tracks?.forEach { t ->
+                val pts = t.coords.map { Point.fromLngLat(it.lon!!, it.lat!!) }
+                if (pts.size >= 2) {
+                    feats += Feature.fromGeometry(LineString.fromLngLats(pts))
+                    feats += Feature.fromGeometry(pts.first()).apply { addStringProperty("label", "NAT ${t.letter}") }
+                    feats += Feature.fromGeometry(pts.last()).apply { addStringProperty("label", "NAT ${t.letter}") }
+                }
+            }
+            val fc = FeatureCollection.fromFeatures(feats)
+            val src = style.getSourceAs<GeoJsonSource>("nat_src")
+            if (src != null) src.setGeoJson(fc) else {
+                style.addSource(GeoJsonSource("nat_src", fc))
+                style.addLayerBelow(LineLayer("nat_line", "nat_src").withProperties(lineColor("#7FD7FF"), lineWidth(1.4f), lineOpacity(0.8f)), AIRCRAFT_LAYER_ID)
+                val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
+                style.addLayerBelow(SymbolLayer("nat_lbl", "nat_src").withProperties(
+                    textField(get("label")), textSize(10f), textColor("#7FD7FF"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
+                ).withFilter(isPt), AIRCRAFT_LAYER_ID)
+            }
+        }
+
+        // Typical as-flown track (adsb.lol) picked on FMS › PROC: dashed magenta line, altitude labels every few points.
+        val typ by AdsbStore.selected.collectAsState()
+        val typOn = com.adityaapte.virtualcockpit.AppFeature.TYPICAL_TRACKS.name !in featOff
+        LaunchedEffect(typ, styleReady, typOn) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val feats = mutableListOf<Feature>()
+            typ?.takeIf { typOn }?.let { t ->
+                feats += Feature.fromGeometry(LineString.fromLngLats(t.pts.map { Point.fromLngLat(it.second, it.first) }))
+                t.pts.forEachIndexed { i, p ->
+                    if (i % 6 == 5) feats += Feature.fromGeometry(Point.fromLngLat(p.second, p.first)).apply {
+                        addStringProperty("label", if (p.third >= 10000) "FL%03d".format(p.third / 100) else "${(p.third / 100) * 100}")
+                    }
+                }
+            }
+            val fc = FeatureCollection.fromFeatures(feats)
+            val src = style.getSourceAs<GeoJsonSource>("typ_src")
+            if (src != null) src.setGeoJson(fc) else {
+                style.addSource(GeoJsonSource("typ_src", fc))
+                style.addLayerBelow(LineLayer("typ_line", "typ_src").withProperties(lineColor("#FF5AD9"), lineWidth(2.5f),
+                    org.maplibre.android.style.layers.PropertyFactory.lineDasharray(arrayOf(2f, 1.5f))), AIRCRAFT_LAYER_ID)
+                val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
+                style.addLayerBelow(SymbolLayer("typ_lbl", "typ_src").withProperties(
+                    textField(get("label")), textSize(10f), textAnchor("top-left"), textOffset(arrayOf(0.5f, 0.3f)),
+                    textColor("#FFB3EE"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
+                ).withFilter(isPt), AIRCRAFT_LAYER_ID)
+            }
+        }
+
         LaunchedEffect(directTo, styleReady) {
             val map = mapRef.value ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect
