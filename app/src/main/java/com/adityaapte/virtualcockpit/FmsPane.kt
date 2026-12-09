@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -51,7 +52,7 @@ fun fmtUtc(ms: Long): String = utc.format(Date(ms))
 /** Altitude to use for FMS figures: the displayed altitude, else GPS MSL. */
 fun fmsAltFt(nav: NavData): Double? = nav.indicatedAltitudeFt ?: nav.mslAltitudeM?.let { it / 0.3048 }
 
-private enum class FmsPage(val label: String) { PROG("PROG"), AIR("AIR DATA"), ATC("ATC"), DIVERT("NEAREST"), SUN("SUN") }
+private enum class FmsPage(val label: String) { PROG("PROG"), VSD("TERRAIN"), AIR("AIR DATA"), ATC("ATC"), DIVERT("NEAREST"), SUN("SUN") }
 
 /**
  * Airliner-style FMS pages for following a flight from the cabin: progress (fixes, ETAs, TOC/TOD,
@@ -70,6 +71,7 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             when (page) {
                 FmsPage.PROG -> ProgPage(nav, tick)
+                FmsPage.VSD -> TerrainPage(nav, tick)
                 FmsPage.AIR -> AirPage(nav, tick)
                 FmsPage.ATC -> AtcPage(nav, tick)
                 FmsPage.DIVERT -> DivertPage(nav, tick)
@@ -318,4 +320,61 @@ private fun AtcPage(nav: NavData, tick: Int) {
     Text("FIRs: VAT-Spy data project (CC BY-SA 4.0), simulation data close to the real boundaries. Area control frequencies are not in open data. Frequencies: OurAirports.",
         color = Av.dim, fontSize = 9.sp)
     @Suppress("UNUSED_EXPRESSION") tick
+}
+
+/** Vertical situation: terrain along the route (corridor max), TAWS colours, aircraft, cruise and 3° path. */
+@Composable
+private fun TerrainPage(nav: NavData, tick: Int) {
+    val ctx = LocalContext.current
+    val plan = remember(nav.directTo.to?.ident, tick / 15) { currentPlan(ctx, nav) }
+    val data = remember(plan?.id, tick / 15) { plan?.let { TerrainStore.load(ctx, it.id) } }
+    if (plan == null || data == null || data.profile.isEmpty()) { R("No terrain saved for this flight. Download the Flight Pack on PLAN.", Av.dim, 11); return }
+    val lat = nav.lat; val lon = nav.lon
+    val alt = fmsAltFt(nav)
+    val total = data.profile.last().first
+    val togo = if (lat != null && lon != null) nav.directTo.remainingNm(lat, lon) else null
+    val pos = togo?.let { (total - it).coerceIn(0.0, total) }
+    val crz = cruiseFl(ctx) * 100.0
+    val destElev = remember(plan.to.ident) { AipStore.load(ctx, plan.to.ident)?.data?.elevationFt ?: 0.0 }
+    val top = maxOf(crz, data.profile.maxOf { it.second }, alt ?: 0.0) + 4000
+    val here = pos?.let { p -> data.profile.minByOrNull { kotlin.math.abs(it.first - p) } }
+    val cellMora = if (lat != null && lon != null) data.gridMora[kotlin.math.floor(lat).toInt() to kotlin.math.floor(lon).toInt()] else null
+    R("TERRAIN  ${plan.title}   highest ${data.profile.maxOf { it.second }.roundToInt()} ft", Av.cyan, 13)
+    R("Below now ${here?.second?.roundToInt() ?: "---"} ft · grid MORA ${cellMora ?: "---"} ft · ALT ${alt?.roundToInt() ?: "---"} ft", Av.text, 12)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(200.dp).background(Color(0xFF071019))) {
+        val w = size.width; val h = size.height
+        fun x(a: Double) = (a / total * w).toFloat()
+        fun y(ft: Double) = (h - ft / top * h).toFloat()
+        // Terrain columns, coloured TAWS-style against the current altitude.
+        val colW = (w / data.profile.size).coerceAtLeast(1f) + 1f
+        data.profile.forEach { (a, e) ->
+            val c = alt?.let { when (com.adityaapte.virtualcockpit.navmath.Terrain.taws(e, it)) {
+                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.WARNING -> Color(0xFFE53935)
+                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.CAUTION -> Color(0xFFFFB300)
+                else -> Color(0xFF6D5A3A) } } ?: Color(0xFF6D5A3A)
+            drawRect(c, androidx.compose.ui.geometry.Offset(x(a), y(e)), androidx.compose.ui.geometry.Size(colW, h - y(e)))
+        }
+        // Cruise level and the 3° descent path into the destination.
+        val todNm = Fms.todDistNm(crz, destElev)
+        drawLine(Color(0xFF3FD6FF), androidx.compose.ui.geometry.Offset(0f, y(crz)), androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), 2f,
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+        drawLine(Color(0xFF3FD6FF), androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), androidx.compose.ui.geometry.Offset(x(total - 10), y(destElev + 1500)), 2f,
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+        // Aircraft.
+        if (pos != null && alt != null) {
+            drawCircle(Color.White, 7f, androidx.compose.ui.geometry.Offset(x(pos), y(alt)))
+            drawLine(Color.White, androidx.compose.ui.geometry.Offset(x(pos), y(alt)), androidx.compose.ui.geometry.Offset(x(pos) + 30f, y(alt)), 3f)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("■ within 500 ft", color = Color(0xFFE53935), fontSize = 10.sp)
+        Text("■ within 2000 ft", color = Color(0xFFFFB300), fontSize = 10.sp)
+        Text("- - cruise / 3° path", color = Color(0xFF3FD6FF), fontSize = 10.sp)
+    }
+    // MORA per 1° cell along the route.
+    H("GRID MORA ALONG ROUTE (1° cells)")
+    Text(data.gridMora.entries.sortedBy { it.key.first * 1000 + it.key.second }.joinToString("  ") { (k, v) -> "${k.first}/${k.second}:${v / 100}" },
+        color = Av.text, fontSize = 11.sp, fontFamily = Av.mono)
+    Text("Elevations sampled 2 NM along and up to 8 NM either side (Copernicus DEM via Open-Meteo). MORA = highest + 1,000 ft (2,000 ft above 5,000 ft). Estimates, not charted values.",
+        color = Av.dim, fontSize = 9.sp)
 }

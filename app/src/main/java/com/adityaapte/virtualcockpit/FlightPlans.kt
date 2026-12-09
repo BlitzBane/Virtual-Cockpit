@@ -87,6 +87,7 @@ object FlightPlanStore {
     fun update(ctx: Context, p: FlightPlan) = synchronized(lock) { write(ctx, all(ctx).map { if (it.id == p.id) p else it }) }
     fun delete(ctx: Context, id: String) = synchronized(lock) {
         WeatherStore.deletePlan(ctx, id)
+        TerrainStore.deletePlan(ctx, id)
         write(ctx, all(ctx).filterNot { it.id == id })
     }
 
@@ -226,6 +227,7 @@ object FlightPackDownloader {
         if (ChartStore.isIndian(p.from.ident) && ChartStore.isIndian(p.to.ident))
             add(Step("awy", "Airway route (AAI ENR 4.4)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
+        add(Step("terrain", "Terrain profile + MORA (Copernicus DEM)"))
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
     }
 
@@ -239,6 +241,7 @@ object FlightPackDownloader {
             key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
             key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
             key == "wx" -> WeatherStore.route(ctx, p.id) != null
+            key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             else -> false
         }
@@ -274,6 +277,10 @@ object FlightPackDownloader {
                 FlightPlanStore.update(ctx, upd)
                 if (via.isEmpty()) St.DONE to "No sensible airway route found: straight line"
                 else St.DONE to "${via.size} fixes · ${upd.routeText}"
+            }
+            key == "terrain" -> {
+                // After the airway step, so the profile follows the route that will be flown.
+                St.DONE to TerrainStore.fetch(ctx, FlightPlanStore.get(ctx, p.id) ?: p, progress)
             }
             key == "wx" -> {
                 progress("Fetching METAR, TAF and winds aloft…")
