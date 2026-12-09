@@ -12,6 +12,8 @@ on:
       - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Ad2.kt"
       - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Approach.kt"
       - "core/navmath/src/test/kotlin/com/adityaapte/virtualcockpit/navmath/Ad2LiveValidationTest.kt"
+      - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Airways.kt"
+      - "core/navmath/src/test/kotlin/com/adityaapte/virtualcockpit/navmath/Enr44LiveValidationTest.kt"
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
@@ -47,7 +49,13 @@ jobs:
               echo "$ICAO: fetch failed"
             fi
           done < tools/aai/airports.txt
+          if curl -sfL --max-time 120 -o /tmp/ENR44.pdf "https://aim-india.aai.aero.in/eaip/$AMDT/pdf/eAIP/ENR%204.4.pdf"; then
+            java -jar /tmp/pdfbox.jar ExtractText /tmp/ENR44.pdf /tmp/ad2txt/ENR44.txt && echo "ENR 4.4: extracted"
+          fi
       - name: Parser tests on live AD 2 text
         env:
           AD2_TEXT_DIR: /tmp/ad2txt
-        run: ./gradlew --no-daemon :core:navmath:test --tests '*Ad2LiveValidationTest*'
+        run: ./gradlew --no-daemon :core:navmath:test --tests '*Ad2LiveValidationTest*' --tests '*Enr44LiveValidationTest*'
+      - name: Airway report (parsed facts only)
+        if: always()
+        run: cat core/navmath/build/enr44-report.txt || true
