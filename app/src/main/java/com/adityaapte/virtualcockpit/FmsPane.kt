@@ -64,7 +64,7 @@ fun natStatus(from: Long?, to: Long?, now: Long = System.currentTimeMillis()): S
 /** Altitude to use for FMS figures: the displayed altitude, else GPS MSL. */
 fun fmsAltFt(nav: NavData): Double? = nav.indicatedAltitudeFt ?: nav.mslAltitudeM?.let { it / 0.3048 }
 
-private enum class FmsPage(val label: String) { PROG("PROG"), VSD("TERRAIN"), AIR("AIR DATA"), ATC("ATC"), PROC("PROC"), DIVERT("NEAREST"), SUN("SUN") }
+private enum class FmsPage(val label: String) { PROC("PROC"), PROG("PROG"), VSD("TERRAIN"), AIR("AIR DATA"), ATC("ATC"), DIVERT("NEAREST"), SUN("SUN") }
 
 /**
  * Airliner-style FMS pages for following a flight from the cabin: progress (fixes, ETAs, TOC/TOD,
@@ -431,82 +431,76 @@ fun assembleProcedure(all: List<com.adityaapte.virtualcockpit.navmath.Arinc424.P
     return parts.first().copy(transition = transition, legs = dedup)
 }
 
-@Composable
-private fun TypicalTracks(airports: List<String>, dep: String?, arr: String?) {
-    val ctx = LocalContext.current
-    val sel by AdsbStore.selected.collectAsState()
-    H("TYPICAL TRACKS (as flown, not published procedures)")
-    if (airports.none { AdsbStore.hasTypical(ctx, it) }) { R("Not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return }
-    sel?.let { t ->
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            R("ON MAP: ${t.airport} ${t.label}", Av.magenta, 12)
-            AvChip("CLEAR") { AdsbStore.selected.value = null }
-        }
-    }
-    airports.forEach { ap ->
-        val list = remember(ap) { AdsbStore.typical(ctx, ap) }
-            .filter { (ap == dep && it.kind == "DEP") || (ap == arr && it.kind == "ARR") }
-        if (list.isEmpty()) { R("$ap: no typical tracks yet (needs at least 3 flights seen by adsb.lol feeders).", Av.dim, 11); return@forEach }
-        list.forEach { t ->
-            val on = sel == t
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AvChip(if (on) "HIDE" else "SHOW", selected = on) { AdsbStore.selected.value = if (on) null else t }
-                R("$ap ${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)
-            }
-        }
-    }
-    R(AdsbStore.ATTRIBUTION + ". Paths actually flown in the last 7 days; ATC vectors vary.", Av.dim, 10)
-}
-
+/**
+ * FMS › PROC: one DEPARTURE and one ARRIVAL pick. Departures = published SIDs (FAA CIFP, US only) and
+ * typical as-flown departure tracks; arrivals = STARs and approaches (CIFP) and typical arrival tracks.
+ * A pick is spliced into the active route (the magenta line joins its end / start).
+ */
 @Composable
 private fun ProcPage(nav: NavData) {
     val ctx = LocalContext.current
     val dt = nav.directTo
     val dep = dt.from?.ident?.takeIf { it != "POS" } ?: currentPlan(ctx, nav)?.from?.ident
     val arr = dt.to?.ident
-    val sel by CifpStore.selected.collectAsState()
-    val airports = listOfNotNull(dep, arr).distinct().filter { CifpStore.isUs(it) }
-    val ends = listOfNotNull(dep, arr).distinct()
-    if (ends.isNotEmpty() && featureOn(AppFeature.TYPICAL_TRACKS)) TypicalTracks(ends, dep, arr)
-    if (airports.isEmpty()) {
-        if (ends.isNotEmpty()) R("Published SIDs, STARs and approaches: the FAA CIFP is the only free source, so only US airports have them. Elsewhere the typical as-flown tracks above stand in.", Av.dim, 10)
-        return
-    }
-    sel?.let { (p, _) ->
+    if (dep == null && arr == null) { R("No route. Pick a flight on PLAN.", Av.dim); return }
+    val depSel by ProcSelection.dep.collectAsState()
+    val arrSel by ProcSelection.arr.collectAsState()
+    dep?.let { ProcSide("DEP", it, depSel) }
+    arr?.let { ProcSide("ARR", it, arrSel) }
+    Text("Typical tracks: ${AdsbStore.ATTRIBUTION}, paths actually flown in the last 7 days (ATC vectors vary). " +
+        "Published procedures: FAA CIFP (public domain), US airports only. Not for navigation.", color = Av.dim, fontSize = 9.sp)
+}
+
+@Composable
+private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
+    val ctx = LocalContext.current
+    val isDep = side == "DEP"
+    H(if (isDep) "DEPARTURE · $ap" else "ARRIVAL · $ap")
+    if (sel != null && sel.airport == ap) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            R("ON MAP: ${p.airport} ${p.kindName} ${p.label}", Av.cyan, 12)
-            AvChip("CLEAR") { CifpStore.selected.value = null }
+            R("IN ROUTE: ${sel.label}", if (sel.source == "CIFP") Av.cyan else Av.magenta, 12)
+            AvChip("CLEAR") { ProcSelection.set(ctx, side, ap, null) }
         }
-    }
-    airports.forEach { ap ->
+        if (sel.source == "CIFP") sel.pts.zip(sel.marks).forEach { (w, m) -> Cols(w.ident to 80, m to 100, color = Av.text) }
+        else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", Av.dim, 10)
+    } else R(if (isDep) "None picked: the route starts straight from $ap." else "None picked: the route ends straight at $ap.", Av.dim, 10)
+
+    // Published procedures (FAA CIFP).
+    if (featureOn(AppFeature.PROCEDURES) && CifpStore.isUs(ap)) {
         val data = remember(ap) { CifpStore.load(ctx, ap) }
-        if (data == null) { R("$ap: not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11); return@forEach }
-        val kinds = if (ap == dep && ap != arr) listOf('D') else if (ap == arr && ap != dep) listOf('E', 'F') else listOf('D', 'E', 'F')
-        kinds.forEach { k ->
+        if (data == null) R("$ap procedures not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
+        else (if (isDep) listOf('D') else listOf('E', 'F')).forEach { k ->
             val byIdent = data.procedures.filter { it.kind == k }.groupBy { it.ident }
             if (byIdent.isEmpty()) return@forEach
-            H("$ap ${when (k) { 'D' -> "SIDs"; 'E' -> "STARs"; else -> "APPROACHES" }}")
+            Text(when (k) { 'D' -> "SIDs"; 'E' -> "STARs"; else -> "APPROACHES" }, color = Av.dim, fontSize = 10.sp, fontFamily = Av.mono)
             byIdent.forEach { (ident, parts) ->
                 val transitions = parts.map { it.transition }.filter { it.isNotBlank() && it != "ALL" }.distinct().ifEmpty { listOf("") }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(ident, color = Av.text, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.width(64.dp))
                     transitions.forEach { t ->
-                        val on = sel?.first?.let { it.airport == ap && it.ident == ident && it.kind == k && it.transition == t } == true
-                        AvChip(t.ifBlank { "SHOW" }, selected = on) {
-                            CifpStore.selected.value = if (on) null else assembleProcedure(data.procedures, ident, k, t)?.let { it to data.fixes }
+                        val on = sel?.let { it.source == "CIFP" && it.airport == ap && it.ident == ident && it.kind == k && it.transition == t } == true
+                        AvChip(t.ifBlank { "SELECT" }, selected = on) {
+                            val pick = if (on) null else assembleProcedure(data.procedures, ident, k, t)?.let { ProcSelection.fromCifp(side, it, data.fixes) }
+                            ProcSelection.set(ctx, side, ap, pick)
                         }
                     }
                 }
             }
         }
     }
-    sel?.let { (p, fixes) ->
-        H("LEGS")
-        p.legs.forEach { l ->
-            val fx = l.fix?.let { fixes[it] }
-            Cols((l.fix ?: "(${l.pathTerm})") to 70, l.pathTerm to 34, (com.adityaapte.virtualcockpit.navmath.Arinc424.altText(l) ?: "") to 90,
-                (l.courseDeg?.let { "%03.0f°".format(it) } ?: "") to 50, color = if (fx == null && l.fix != null) Av.amber else Av.text)
-        }
-        Text("FAA CIFP (public domain). Legs without a fix (heading or altitude legs) are listed, not drawn. Not for navigation.", color = Av.dim, fontSize = 9.sp)
+    // Typical as-flown tracks (adsb.lol), any airport.
+    if (featureOn(AppFeature.TYPICAL_TRACKS)) {
+        val list = remember(ap) { AdsbStore.typical(ctx, ap) }.filter { it.kind == side }
+        if (list.isNotEmpty()) {
+            Text("TYPICAL TRACKS (as flown, not published)", color = Av.dim, fontSize = 10.sp, fontFamily = Av.mono)
+            list.forEach { t ->
+                val on = sel?.let { it.source == "TYP" && it.airport == ap && it.label == "Typical ${t.label}" } == true
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AvChip(if (on) "SELECTED" else "SELECT", selected = on) { ProcSelection.set(ctx, side, ap, if (on) null else ProcSelection.fromTypical(t)) }
+                    R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)
+                }
+            }
+        } else if (!AdsbStore.hasTypical(ctx, ap)) R("$ap typical tracks not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
+        else R("$ap: no typical ${if (isDep) "departures" else "arrivals"} yet (needs 3+ flights seen by adsb.lol feeders).", Av.dim, 11)
     }
 }

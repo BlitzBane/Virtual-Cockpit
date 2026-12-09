@@ -75,8 +75,9 @@ private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
     val from = decodeWp(prefs.getString(KEY_ROUTE_FROM, null))
     val to = decodeWp(prefs.getString(KEY_ROUTE_TO, null))
     val active = prefs.getBoolean(KEY_ROUTE_ACTIVE, false) && from != null && to != null
-    val via = prefs.getString(KEY_ROUTE_VIA, null)?.split(';')?.mapNotNull { decodeWp(it) }.orEmpty()
-    return DirectToPlan(from = from, to = to, isActive = active, via = via, leg = prefs.getInt(KEY_ROUTE_LEG, 0))
+    fun list(k: String) = prefs.getString(k, null)?.split(';')?.mapNotNull { decodeWp(it) }.orEmpty()
+    return DirectToPlan(from = from, to = to, isActive = active, via = list(KEY_ROUTE_VIA), leg = prefs.getInt(KEY_ROUTE_LEG, 0),
+        sid = list("route_sid"), star = list("route_star"))
 }
 
 private fun loadNavSource(prefs: android.content.SharedPreferences): NavSource =
@@ -88,6 +89,8 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
         .putString(KEY_ROUTE_TO, encodeWp(dt.to))
         .putBoolean(KEY_ROUTE_ACTIVE, dt.isActive && src == NavSource.GPS)
         .putString(KEY_ROUTE_VIA, dt.via.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
+        .putString("route_sid", dt.sid.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
+        .putString("route_star", dt.star.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
         .putInt(KEY_ROUTE_LEG, dt.leg)
         .apply()
 }
@@ -118,6 +121,28 @@ fun AppRoot(
     var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
     LaunchedEffect(directTo, navSource) { saveRoute(prefs, directTo, navSource) }
+
+    // Departure / arrival procedures picked on FMS › PROC, spliced into the route; saved per airport.
+    val depSel by ProcSelection.dep.collectAsState()
+    val arrSel by ProcSelection.arr.collectAsState()
+    val routeKey = "${directTo.from?.ident}-${directTo.to?.ident}"
+    var procLoaded by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(routeKey) { ProcSelection.load(ctx, directTo.from?.ident, directTo.to?.ident); procLoaded = routeKey }
+    LaunchedEffect(depSel, arrSel, procLoaded, routeKey) {
+        // Wait for this route's saved picks, else the start-up (empty) values would wipe the saved route.
+        if (procLoaded != routeKey) return@LaunchedEffect
+        val sid = depSel?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
+        val star = arrSel?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
+        if (sid == directTo.sid && star == directTo.star) return@LaunchedEffect
+        var d = directTo.copy(sid = sid, star = star, leg = 0)
+        val la = nav.lat; val lo = nav.lon
+        if (d.isActive && d.hasAirways && la != null && lo != null) {
+            val pts = d.points.map { it.lat to it.lon }
+            d = d.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts,
+                com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo).first, la, lo))
+        }
+        directTo = d
+    }
 
     // Airway route: move to the next leg when its fix is reached or passed abeam.
     LaunchedEffect(nav.lat, nav.lon, directTo.isActive, navSource) {
@@ -192,14 +217,6 @@ fun AppRoot(
             isActive = true,
             directTo = directTo,
             navSource = navSource,
-            onSetFrom = { wp ->
-                directTo = directTo.copy(from = wp, isActive = false, via = emptyList(), leg = 0)
-                navSource = NavSource.HDG
-            },
-            onSetTo = { wp ->
-                directTo = directTo.copy(to = wp, isActive = false, via = emptyList(), leg = 0)
-                navSource = NavSource.HDG
-            },
             onActivateGps = activateGps,
             onUseHdg = {
                 navSource = NavSource.HDG

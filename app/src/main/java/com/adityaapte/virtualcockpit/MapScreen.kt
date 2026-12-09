@@ -82,8 +82,6 @@ fun MapScreen(
     isActive: Boolean,
     directTo: DirectToPlan,
     navSource: NavSource,
-    onSetFrom: (Waypoint) -> Unit,
-    onSetTo: (Waypoint) -> Unit,
     onActivateGps: () -> Unit,
     onUseHdg: () -> Unit,
     onClearPlan: () -> Unit,
@@ -127,10 +125,6 @@ fun MapScreen(
     val mapRef = remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
 
     // Selected airport overlay
-    var selectedAirport by remember { mutableStateOf<AirportPopupData?>(null) }
-    var selectedAirportExtras by remember { mutableStateOf<AirportExtras?>(null) }
-    var selectedAirportExtrasError by remember { mutableStateOf<String?>(null) }
-    var selectedAirportLoading by remember { mutableStateOf(false) }
     var zoomUi by remember { mutableStateOf<Double?>(null) }
     // Zoom the user asked for. The follow camera re-centres on every GPS fix, which used to cancel
     // a running zoom animation part-way (taps gave 0.1-0.2 levels). Every camera move now carries
@@ -213,24 +207,7 @@ fun MapScreen(
                             repo = repo,
                             airportsJobState = { airportsJob },
                             setAirportsJobState = { airportsJob = it },
-                            setStyleReady = { styleReady = it },
-                            onAirportSelected = { popup, icaoProp ->
-                                selectedAirport = popup
-                                selectedAirportExtras = null
-                                selectedAirportExtrasError = null
-                                selectedAirportLoading = true
-
-                                scope.launch {
-                                    try {
-                                        selectedAirportExtras = AirportAssetsDetails.load(ctx, icaoProp)
-                                    } catch (e: Exception) {
-                                        selectedAirportExtrasError =
-                                            e.message ?: "Failed to load airport details"
-                                    } finally {
-                                        selectedAirportLoading = false
-                                    }
-                                }
-                            }
+                            setStyleReady = { styleReady = it }
                         )
                         // --- Direct-To line source + layer (magenta) ---
                         if (style.getSource(DIRECT_TO_SOURCE_ID) == null) {
@@ -381,31 +358,40 @@ fun MapScreen(
             }
         }
 
-        // FAA procedure picked on FMS › PROC: cyan line through its fixes, labels with altitude constraints.
-        val proc by CifpStore.selected.collectAsState()
-        LaunchedEffect(proc, styleReady, procOn) {
+        // Procedures picked on FMS › PROC (one departure, one arrival): published ones (CIFP) in cyan
+        // with altitude constraints, typical as-flown tracks dashed magenta with altitudes. Their points
+        // are also in the route, so the magenta route line joins them.
+        val depPick by ProcSelection.dep.collectAsState()
+        val arrPick by ProcSelection.arr.collectAsState()
+        val typOn = com.adityaapte.virtualcockpit.AppFeature.TYPICAL_TRACKS.name !in featOff
+        LaunchedEffect(depPick, arrPick, styleReady, procOn, typOn, directTo.from?.ident, directTo.to?.ident) {
             val style = mapRef.value?.style ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect
-            val feats = mutableListOf<Feature>()
-            proc?.takeIf { procOn }?.let { (p, fixes) ->
-                val pts = p.legs.mapNotNull { l -> l.fix?.let { fixes[it] }?.let { f -> Triple(f, l, Point.fromLngLat(f.lon, f.lat)) } }
-                if (pts.size >= 2) feats += Feature.fromGeometry(LineString.fromLngLats(pts.map { it.third }))
-                pts.forEach { (f, l, pt) ->
-                    feats += Feature.fromGeometry(pt).apply {
-                        addStringProperty("label", f.ident + (com.adityaapte.virtualcockpit.navmath.Arinc424.altText(l)?.let { "\n$it" } ?: ""))
+            val picks = listOfNotNull(depPick?.takeIf { it.airport == directTo.from?.ident }, arrPick?.takeIf { it.airport == directTo.to?.ident })
+            for ((id, src, color, text) in listOf(
+                arrayOf("proc", "CIFP", "#3FD6FF", "#9EE9FF"), arrayOf("typ", "TYP", "#FF5AD9", "#FFB3EE"))) {
+                val feats = mutableListOf<Feature>()
+                picks.filter { it.source == src && (if (src == "CIFP") procOn else typOn) }.forEach { p ->
+                    val pts = p.pts.map { Point.fromLngLat(it.lon, it.lat) }
+                    if (pts.size >= 2) feats += Feature.fromGeometry(LineString.fromLngLats(pts))
+                    pts.forEachIndexed { i, pt ->
+                        val label = if (src == "CIFP") p.pts[i].ident + (p.marks.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+                                    else p.marks.getOrNull(i).orEmpty()
+                        if (label.isNotBlank()) feats += Feature.fromGeometry(pt).apply { addStringProperty("label", label) }
                     }
                 }
-            }
-            val fc = FeatureCollection.fromFeatures(feats)
-            val src = style.getSourceAs<GeoJsonSource>("proc_src")
-            if (src != null) src.setGeoJson(fc) else {
-                style.addSource(GeoJsonSource("proc_src", fc))
-                style.addLayerBelow(LineLayer("proc_line", "proc_src").withProperties(lineColor("#3FD6FF"), lineWidth(2.5f)), AIRCRAFT_LAYER_ID)
+                val fc = FeatureCollection.fromFeatures(feats)
+                val gs = style.getSourceAs<GeoJsonSource>("${id}_src")
+                if (gs != null) { gs.setGeoJson(fc); continue }
+                style.addSource(GeoJsonSource("${id}_src", fc))
+                val line = LineLayer("${id}_line", "${id}_src").withProperties(lineColor(color), lineWidth(2.5f))
+                if (src == "TYP") line.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)))
+                style.addLayerBelow(line, AIRCRAFT_LAYER_ID)
                 val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
-                style.addLayerBelow(CircleLayer("proc_pt", "proc_src").withProperties(circleColor("#3FD6FF"), circleRadius(3f)).withFilter(isPt), AIRCRAFT_LAYER_ID)
-                style.addLayerBelow(SymbolLayer("proc_lbl", "proc_src").withProperties(
+                if (src == "CIFP") style.addLayerBelow(CircleLayer("${id}_pt", "${id}_src").withProperties(circleColor(color), circleRadius(3f)).withFilter(isPt), AIRCRAFT_LAYER_ID)
+                style.addLayerBelow(SymbolLayer("${id}_lbl", "${id}_src").withProperties(
                     textField(get("label")), textSize(10f), textAnchor("top-left"), textOffset(arrayOf(0.5f, 0.3f)),
-                    textColor("#9EE9FF"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
+                    textColor(text), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
                 ).withFilter(isPt), AIRCRAFT_LAYER_ID)
             }
         }
@@ -501,35 +487,6 @@ fun MapScreen(
                 val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
                 style.addLayerBelow(SymbolLayer("nat_lbl", "nat_src").withProperties(
                     textField(get("label")), textSize(10f), textColor("#7FD7FF"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
-                ).withFilter(isPt), AIRCRAFT_LAYER_ID)
-            }
-        }
-
-        // Typical as-flown track (adsb.lol) picked on FMS › PROC: dashed magenta line, altitude labels every few points.
-        val typ by AdsbStore.selected.collectAsState()
-        val typOn = com.adityaapte.virtualcockpit.AppFeature.TYPICAL_TRACKS.name !in featOff
-        LaunchedEffect(typ, styleReady, typOn) {
-            val style = mapRef.value?.style ?: return@LaunchedEffect
-            if (!styleReady) return@LaunchedEffect
-            val feats = mutableListOf<Feature>()
-            typ?.takeIf { typOn }?.let { t ->
-                feats += Feature.fromGeometry(LineString.fromLngLats(t.pts.map { Point.fromLngLat(it.second, it.first) }))
-                t.pts.forEachIndexed { i, p ->
-                    if (i % 6 == 5) feats += Feature.fromGeometry(Point.fromLngLat(p.second, p.first)).apply {
-                        addStringProperty("label", if (p.third >= 10000) "FL%03d".format(p.third / 100) else "${(p.third / 100) * 100}")
-                    }
-                }
-            }
-            val fc = FeatureCollection.fromFeatures(feats)
-            val src = style.getSourceAs<GeoJsonSource>("typ_src")
-            if (src != null) src.setGeoJson(fc) else {
-                style.addSource(GeoJsonSource("typ_src", fc))
-                style.addLayerBelow(LineLayer("typ_line", "typ_src").withProperties(lineColor("#FF5AD9"), lineWidth(2.5f),
-                    org.maplibre.android.style.layers.PropertyFactory.lineDasharray(arrayOf(2f, 1.5f))), AIRCRAFT_LAYER_ID)
-                val isPt = Expression.eq(Expression.geometryType(), Expression.literal("Point"))
-                style.addLayerBelow(SymbolLayer("typ_lbl", "typ_src").withProperties(
-                    textField(get("label")), textSize(10f), textAnchor("top-left"), textOffset(arrayOf(0.5f, 0.3f)),
-                    textColor("#FFB3EE"), textHaloColor("#0B0F14"), textHaloWidth(1.4f)
                 ).withFilter(isPt), AIRCRAFT_LAYER_ID)
             }
         }
@@ -665,182 +622,6 @@ fun MapScreen(
                     ) { /* no-op */ }
                 }
 
-                // Airport details full-page overlay
-                if (selectedAirport != null) {
-                    val a = selectedAirport!!
-                    val extras = selectedAirportExtras
-                    val err = selectedAirportExtrasError
-                    val loading = selectedAirportLoading
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0xCC000000))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0xFF0B0F14))
-                                .padding(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        if (a.code.isNotBlank()) append(a.code).append("  ")
-                                        append(a.name.ifBlank { "Airport" })
-                                    },
-                                    color = Color(0xFFE8EDF2),
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.width(12.dp))
-
-                                Text(
-                                    text = "CLOSE",
-                                    color = Color(0xFF00E676),
-                                    modifier = Modifier
-                                        .clickable {
-                                            selectedAirport = null
-                                            selectedAirportExtras = null
-                                            selectedAirportExtrasError = null
-                                            selectedAirportLoading = false
-                                        }
-                                        .padding(8.dp)
-                                )
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-                            if (a.type.isNotBlank()) Text(
-                                "Type: ${a.type}",
-                                color = Color(0xFFB8C2CC)
-                            )
-                            Text(
-                                "Lat/Lon: ${"%.5f".format(a.lat)}, ${"%.5f".format(a.lon)}",
-                                color = Color(0xFFB8C2CC)
-                            )
-                            Spacer(Modifier.height(12.dp))
-
-                            // ---- Direct-To planner ----
-                            val wp = Waypoint(
-                                ident = a.code.ifBlank { a.name.take(6).uppercase() },
-                                name = a.name.ifBlank { "Airport" },
-                                lat = a.lat,
-                                lon = a.lon
-                            )
-
-                            val fromTxt = directTo.from?.ident ?: "—"
-                            val toTxt = directTo.to?.ident ?: "—"
-                            val modeTxt = if (navSource == NavSource.GPS && directTo.isActive) "GPS NAV" else "HDG"
-
-                            Text("PLAN: $fromTxt → $toTxt   ($modeTxt)", color = Color(0xFFE8EDF2))
-                            Spacer(Modifier.height(8.dp))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ControlChip(label = "SET FROM", modifier = Modifier) { onSetFrom(wp) }
-                                ControlChip(label = "SET TO", modifier = Modifier) { onSetTo(wp) }
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (directTo.to != null) {
-                                    ControlChip(
-                                        label = if (navSource == NavSource.GPS && directTo.isActive) "GPS: ON" else "ACTIVATE GPS",
-                                        modifier = Modifier
-                                    ) { onActivateGps() }
-                                }
-                                ControlChip(label = "USE HDG", modifier = Modifier) { onUseHdg() }
-                                if (directTo.from != null || directTo.to != null) {
-                                    ControlChip(label = "CLEAR", modifier = Modifier) { onClearPlan() }
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                if (loading) {
-                                    Text(
-                                        "Loading runways, frequencies, navaids…",
-                                        color = Color(0xFFE8EDF2)
-                                    )
-                                } else if (err != null) {
-                                    Text("Error: $err", color = Color(0xFFFF6B6B))
-                                } else {
-                                    Text(
-                                        "Runways (${extras?.runways?.size ?: 0})",
-                                        color = Color(0xFFE8EDF2)
-                                    )
-                                    val runways = extras?.runways.orEmpty()
-                                    if (runways.isEmpty()) {
-                                        Text("• None found", color = Color(0xFFB8C2CC))
-                                    } else {
-                                        runways.take(20).forEach { r ->
-                                            Text(
-                                                "• ${r.summary()}",
-                                                color = Color(0xFFB8C2CC)
-                                            )
-                                        }
-                                        if (runways.size > 20) Text(
-                                            "• …and ${runways.size - 20} more",
-                                            color = Color(0xFFB8C2CC)
-                                        )
-                                    }
-
-                                    Text(
-                                        "Frequencies (${extras?.freqs?.size ?: 0})",
-                                        color = Color(0xFFE8EDF2)
-                                    )
-                                    val freqs = extras?.freqs.orEmpty()
-                                    if (freqs.isEmpty()) {
-                                        Text("• None found", color = Color(0xFFB8C2CC))
-                                    } else {
-                                        freqs.take(30).forEach { f ->
-                                            Text(
-                                                "• ${f.summary()}",
-                                                color = Color(0xFFB8C2CC)
-                                            )
-                                        }
-                                        if (freqs.size > 30) Text(
-                                            "• …and ${freqs.size - 30} more",
-                                            color = Color(0xFFB8C2CC)
-                                        )
-                                    }
-
-                                    Text(
-                                        "Navaids (${extras?.navaids?.size ?: 0})",
-                                        color = Color(0xFFE8EDF2)
-                                    )
-                                    val navaids = extras?.navaids.orEmpty()
-                                    if (navaids.isEmpty()) {
-                                        Text("• None found", color = Color(0xFFB8C2CC))
-                                    } else {
-                                        navaids.take(30).forEach { n ->
-                                            Text(
-                                                "• ${n.summary()}",
-                                                color = Color(0xFFB8C2CC)
-                                            )
-                                        }
-                                        if (navaids.size > 30) Text(
-                                            "• …and ${navaids.size - 30} more",
-                                            color = Color(0xFFB8C2CC)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -856,8 +637,7 @@ private fun setupStyle(
     repo: AirportRepository,
     airportsJobState: () -> Job?,
     setAirportsJobState: (Job?) -> Unit,
-    setStyleReady: (Boolean) -> Unit,
-    onAirportSelected: (AirportPopupData, String) -> Unit
+    setStyleReady: (Boolean) -> Unit
 ) {
     // ---- Icons ----
     style.addImage(AIRCRAFT_ICON_ID, MapIcons.makeAircraftBitmap())
@@ -1039,50 +819,8 @@ private fun setupStyle(
 
     refreshAirports(map)
     map.addOnCameraIdleListener { refreshAirports(map) }
-
-    // ---- Tap airport -> open full-page overlay ----
-    map.addOnMapClickListener { latLng ->
-        val screenPt = map.projection.toScreenLocation(latLng)
-        val hits = map.queryRenderedFeatures(screenPt, AIRPORT_DOT_LAYER_ID)
-            .ifEmpty { map.queryRenderedFeatures(screenPt, AIRPORT_LABEL_LAYER_ID) }
-
-        val f = hits.firstOrNull()
-        if (f != null) {
-            val name = runCatching { f.getStringProperty("name") }.getOrNull().orEmpty()
-            val iata = runCatching { f.getStringProperty("iata") }.getOrNull().orEmpty()
-            val icaoProp = runCatching { f.getStringProperty("icao") }.getOrNull().orEmpty()
-            val type = runCatching { f.getStringProperty("type") }.getOrNull().orEmpty()
-
-            val code = when {
-                iata.isNotBlank() -> iata
-                icaoProp.isNotBlank() -> icaoProp
-                else -> ""
-            }
-
-            onAirportSelected(
-                AirportPopupData(
-                    code = code,
-                    name = name,
-                    type = type,
-                    lat = latLng.latitude,
-                    lon = latLng.longitude
-                ),
-                icaoProp
-            )
-            true
-        } else {
-            false
-        }
-    }
+    // Tapping an airport dot does nothing: origin and destination are set on PLAN only (Aditya, 9 Dec).
 }
-
-private data class AirportPopupData(
-    val code: String,
-    val name: String,
-    val type: String,
-    val lat: Double,
-    val lon: Double
-)
 
 @Composable
 private fun ControlChip(label: String, modifier: Modifier, onClick: () -> Unit) {
