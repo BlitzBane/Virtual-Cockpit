@@ -1,0 +1,56 @@
+name: ENR and CIFP format probe
+
+# Development probe for airway routing. Prints only the SHAPE of AAI eAIP ENR text
+# (letters -> A, digits -> 9, punctuation kept) and statistics, never the AIP text itself.
+# FAA CIFP is public domain; its record layout is printed as-is.
+on:
+  push:
+    paths:
+      - ".github/workflows/enr-probe.yml"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: AAI ENR shape
+        run: |
+          curl -sfL -o /tmp/pdfbox.jar https://repo1.maven.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.32/pdfbox-app-2.0.32.jar
+          AMDT=""
+          for k in 0 1 2 3; do
+            M=$(date -u -d "$(date -u +%Y-%m-15) +$((1-k)) month" +%m-%Y)
+            if curl -sf -o /dev/null --max-time 30 "https://aim-india.aai.aero.in/eaip/eaip-v2-$M/index-en-GB.html"; then AMDT="eaip-v2-$M"; break; fi
+          done
+          echo "Amendment: $AMDT"
+          for N in "ENR%203.1" "ENR%203.2" "ENR%203.3" "ENR%204.1" "ENR%204.4"; do
+            echo "=== $N"
+            if curl -sfL --max-time 120 -o /tmp/e.pdf "https://aim-india.aai.aero.in/eaip/$AMDT/pdf/eAIP/$N.pdf"; then
+              ls -la /tmp/e.pdf
+              java -jar /tmp/pdfbox.jar ExtractText /tmp/e.pdf /tmp/e.txt
+              wc -l /tmp/e.txt
+              # Shape only: A = letter, 9 = digit.
+              sed -n '1,400p' /tmp/e.txt | sed -E 's/[A-Za-z]/A/g; s/[0-9]/9/g' | sed -E 's/A{2,}/AA/g; s/9{4,}/9999/g' | awk '{c[$0]++; if (c[$0]<=3) print NR": "$0}' | head -220
+              echo "--- counts: lines with 5-letter tokens: $(grep -cE '\b[A-Z]{5}\b' /tmp/e.txt)  with DDMMSS.ssN: $(grep -cE '[0-9]{6}(\.[0-9]+)?[NS]' /tmp/e.txt)"
+            else
+              echo "fetch failed"
+            fi
+          done
+      - name: FAA CIFP layout
+        run: |
+          curl -sfL --max-time 60 "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/download/" -o /tmp/cifp.html || echo "index fetch failed"
+          grep -oE 'https://[^"]+CIFP_[0-9]+\.zip' /tmp/cifp.html | sort -u | head
+          U=$(grep -oE 'https://[^"]+CIFP_[0-9]+\.zip' /tmp/cifp.html | sort -u | tail -1)
+          echo "Using $U"
+          curl -sfL --max-time 300 -o /tmp/cifp.zip "$U" && unzip -o -q /tmp/cifp.zip -d /tmp/cifp && ls -la /tmp/cifp
+          F=$(ls /tmp/cifp/FAACIFP* | head -1); wc -l "$F"
+          echo "--- record type counts (col 5 section, 6/13 subsection)"
+          cut -c5-6,13 "$F" | sort | uniq -c | sort -rn | head -30
+          echo "--- airways sample (ER)"; grep -m 12 '^SUSAER' "$F"
+          echo "--- JFK samples"; grep -m 6 '^SUSAP KJFKK6D' "$F"; grep -m 6 '^SUSAP KJFKK6E' "$F"; grep -m 8 '^SUSAP KJFKK6F' "$F"; grep -m 3 '^SUSAP KJFKK6G' "$F"; grep -m 3 '^SUSAP KJFKK6A' "$F"
+          echo "--- enroute waypoints (EA)"; grep -m 5 '^SUSAEA' "$F"
+          echo "--- VHF navaids (D)"; grep -m 5 '^SUSAD ' "$F"
