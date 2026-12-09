@@ -66,7 +66,7 @@ object AirwayStore {
         val pts = points(ctx)
         if (pts.isEmpty()) return null
         val vors = runCatching {
-            AirportDatabase.get(ctx).airportDao().vorsInBox(
+            AirportDatabase.get(ctx).dao().vorsInBox(
                 pts.minOf { it.lat } - 1, pts.maxOf { it.lat } + 1, pts.minOf { it.lon } - 1, pts.maxOf { it.lon } + 1)
         }.getOrDefault(emptyList()).mapNotNull { v ->
             val id = v.ident ?: return@mapNotNull null
