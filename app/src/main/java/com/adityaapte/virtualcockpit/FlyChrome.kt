@@ -107,8 +107,8 @@ private fun RouteStatusLine(nav: NavData) {
             val dtgText = dtg?.let { "${it.roundToInt()} NM" } ?: "--- NM"
             "D→ ${to.ident}   $dtgText   ETA ${eta ?: "---"}" to Av.magenta
         }
-        to != null -> "TO ${to.ident} set · activate GPS NAV on the map" to Av.dim
-        else -> "NO ACTIVE ROUTE · tap an airport on the map to set From / To" to Av.dim
+        to != null -> "TO ${to.ident} · not active (Plan › ACTIVATE)" to Av.dim
+        else -> return // nothing to say: keep the line for real route data only
     }
     Text(
         text,

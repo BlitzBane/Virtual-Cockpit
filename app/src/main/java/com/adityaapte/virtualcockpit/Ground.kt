@@ -159,8 +159,8 @@ fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>,
     val id = loaded
     if (id == null || (data == null && aip == null)) {
         Text(
-            if (airports.isEmpty()) "Set From and To in Plan, then tap GET AD 2 and TAXI MAP for each airport while you have internet."
-            else "No airport data saved for ${airports.joinToString { it.first }}. In Plan › CHARTS tap GET AD 2 and TAXI MAP.",
+            if (airports.isEmpty()) "Select a flight in Plan and download its flight pack."
+            else "Nothing saved for ${airports.joinToString { it.first }}. Download the flight pack in Plan.",
             color = Av.dim, fontSize = 13.sp, modifier = modifier.background(Av.bg).padding(14.dp)
         )
         return

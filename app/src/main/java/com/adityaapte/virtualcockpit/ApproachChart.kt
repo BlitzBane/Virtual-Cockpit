@@ -81,17 +81,15 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
 
     Column(modifier.fillMaxSize().background(pal.bg).verticalScroll(rememberScrollState())) {
         // Title block.
-        Row(Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("ILS RWY ${appr.runway}", color = Av.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
-                Text("${ad.icao}${appr.category?.let { " · LOC $it" } ?: ""}", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
-            }
-            AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+        Row(Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("ILS RWY ${appr.runway}", color = Av.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+            Text("  ${ad.icao}${appr.category?.let { " · $it" } ?: ""}", color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
+            AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Text(
-            "GENERATED FROM AIP DATA · NOT OFFICIAL · NOT FOR NAVIGATION",
-            color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 3.dp),
+            "GENERATED · NOT OFFICIAL · NOT FOR NAVIGATION",
+            color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 1.dp),
         )
         // Briefing strip.
         FlowRow(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -119,11 +117,11 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
         val (locAid, gpAid, dmeAid) = ad.ils(runway)!!
         val restrictions = listOfNotNull(locAid.let { "LOC" to it.remarks }, gpAid?.let { "GP" to it.remarks }, dmeAid?.let { "DME" to it.remarks })
             .flatMap { (k, rs) -> rs.map { "$k: $it" } }
-        if (restrictions.isNotEmpty()) Column(
-            Modifier.fillMaxWidth().padding(6.dp).border(1.5.dp, Av.amber).background(Color(0x22FFB52E)).padding(8.dp)
+        if (restrictions.isNotEmpty()) Accordion(
+            "⚠ AIP RESTRICTIONS (${restrictions.size})", color = Av.amber,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, Av.amber.copy(alpha = 0.7f)).background(Color(0x22FFB52E))
         ) {
-            Text("AIP RESTRICTIONS (AD 2.19)", color = Av.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
-            restrictions.forEach { Text("• $it", color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            Column { restrictions.forEach { Text("• $it", color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) } }
         }
 
         // Plan view.
@@ -136,9 +134,9 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             Canvas(Modifier.fillMaxSize().clipToBounds()) { drawProfile(appr, nav, pal) }
         }
         Spacer6()
-        // DME / altitude table.
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, pal.dim.copy(alpha = 0.5f)).padding(6.dp)) {
-            Text("GLIDE PATH ${"%.2f".format(appr.glideAngleDeg)}° · altitude (ft MSL) by distance", color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        // Glide path table and background: collapsed, so the picture is the page.
+        Accordion("GLIDE PATH TABLE · ${"%.2f".format(appr.glideAngleDeg)}°", color = ink.copy(alpha = 0.85f), modifier = Modifier.fillMaxWidth()) {
+            Column {
             val pts = appr.profile.filter { it.distThrNm >= 1.0 }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Column {
@@ -156,17 +154,11 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
                 "Glide path crosses " + appr.crossings.joinToString(" · ") { (h, d) -> "${(appr.thrElevFt + h).roundToInt()} ft at ${"%.1f".format(d)} NM" },
                 color = pal.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
             )
+                    }
         }
-        Spacer6()
-        // What this is and is not: one line always, the rest behind DETAILS.
-        var details by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, Av.amber.copy(alpha = 0.6f)).padding(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Minima, missed approach, MSA and fixes: official chart only.", color = Av.amber, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(if (details) "HIDE ▴" else "DETAILS ▾", color = Av.cyan, fontSize = 12.sp, fontFamily = Av.mono,
-                    modifier = Modifier.clickable { details = !details }.padding(6.dp))
-            }
-            if (details) {
+        Accordion("NOT SHOWN · CHECKS · SOURCE", modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Text("Minima, missed approach, MSA and fixes: official chart only.", color = Av.amber, fontSize = 12.sp)
                 if (appr.checks.isNotEmpty()) {
                     Text("CHECKS", color = Av.green, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
                     appr.checks.forEach { Text("✓ $it", color = ink, fontSize = 12.sp) }

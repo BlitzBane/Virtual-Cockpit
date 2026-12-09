@@ -145,15 +145,15 @@ fun AirportDiagram(
 
     Column(modifier.fillMaxSize().background(pal.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(Av.panel).horizontalScroll(rememberScrollState()).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().background(Av.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            AvButton("−") { zoom = (zoom / 2f).coerceAtLeast(0.25f) }
-            AvButton("+") { zoom = (zoom * 2f).coerceAtMost(40f) }
-            AvButton("FIT", selected = !follow && zoom == 1f && pan == Offset.Zero && frozen == null) { follow = false; zoom = 1f; pan = Offset.Zero; frozen = null }
-            AvButton("ME", selected = follow, enabled = onField) { follow = true; pan = Offset.Zero; frozen = null; if (zoom < 2.5f) zoom = 2.5f }
-            AvButton(if (trackUp) "TRK UP" else "N UP", selected = trackUp) { trackUp = !trackUp }
-            AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+            AvChip("−") { zoom = (zoom / 2f).coerceAtLeast(0.25f) }
+            AvChip("+") { zoom = (zoom * 2f).coerceAtMost(40f) }
+            AvChip("FIT", selected = !follow && zoom == 1f && pan == Offset.Zero && frozen == null) { follow = false; zoom = 1f; pan = Offset.Zero; frozen = null }
+            AvChip("ME", selected = follow, enabled = onField) { follow = true; pan = Offset.Zero; frozen = null; if (zoom < 2.5f) zoom = 2.5f }
+            AvChip(if (trackUp) "TRK UP" else "N UP", selected = trackUp) { trackUp = !trackUp }
+            AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Canvas(Modifier.weight(1f).fillMaxWidth().clipToBounds().transformable(tState)) {
             val fitPpm = model.fitPpm(size.width, size.height, 58 * density)
@@ -164,16 +164,23 @@ fun AirportDiagram(
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
             drawDiagram(model, view, pal, txt, magVar, aip, here, nav?.validTrackDeg, moving)
         }
-        Text(
-            buildString {
-                if (aip != null) append("Runways: AAI eAIP AD 2${amendment?.let { " ($it)" } ?: ""}. ")
-                if (ground == null) append("Taxiways not saved: Plan › CHARTS › TAXI MAP. ")
-                else if (!hasTaxiNames) append("OpenStreetMap has no taxiway names mapped at this airport, so letters are not shown. ")
-                if (ground != null) append("Taxiways, stands, buildings: © OpenStreetMap contributors (ODbL). ")
-                append("Generated on this phone. Not an official chart; not for navigation.")
-            },
-            color = pal.dim, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().background(pal.bg).padding(horizontal = 6.dp, vertical = 4.dp),
-        )
+        // One short line (attribution + not for navigation); the rest only on demand.
+        Accordion(
+            (if (ground != null) "© OpenStreetMap · " else "") + "generated · not for navigation" + if (ground == null) " · no taxiways saved" else "",
+            color = if (ground == null) Av.amber else pal.dim,
+            modifier = Modifier.fillMaxWidth().background(pal.bg),
+        ) {
+            Text(
+                buildString {
+                    if (aip != null) append("Runways: AAI eAIP AD 2${amendment?.let { " ($it)" } ?: ""}. ")
+                    if (ground == null) append("Taxiways not saved: download the flight pack in Plan. ")
+                    else if (!hasTaxiNames) append("OpenStreetMap has no taxiway names mapped here, so letters are not shown. ")
+                    if (ground != null) append("Taxiways, stands, buildings: © OpenStreetMap contributors (ODbL). ")
+                    append("Drawn on this phone. Not an official chart.")
+                },
+                color = pal.dim, fontSize = 11.sp,
+            )
+        }
     }
 }
 

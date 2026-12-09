@@ -326,42 +326,33 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
     }
 
     Column(modifier.fillMaxSize().background(Av.bg)) {
+        // One toolbar row: airport, the charts for it (scrolls), then view toggles.
         Row(
-            Modifier.fillMaxWidth().background(Av.panel).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            airports.forEach { a -> AvButton(a, selected = a == apt) { apt = a } }
-            Box(Modifier.weight(1f))
-            if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
-            if (sel != null) AvButton("FULL") { full = true }
+            airports.forEach { a -> AvChip(a, selected = a == apt, color = Av.green) { apt = a } }
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { it0 ->
+                    AvChip(it0.label.take(28), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) Av.text else Av.cyan) { sel = it0 }
+                }
+            }
+            if (sel is ChartItem.Pdf) AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
+            if (sel != null) AvChip("FULL") { full = true }
         }
         if (items.isEmpty()) {
             Text(
                 when {
-                    airports.isEmpty() -> "Set From and To in Plan to see their charts here."
+                    airports.isEmpty() -> "Select a flight in Plan to see its charts here."
                     loading -> "Reading saved data for ${apt ?: ""}…"
                     else -> "Nothing saved for ${apt ?: "this airport"}. Download the flight pack in Plan while you have internet."
                 },
                 color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
             )
             return@Column
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items.forEach { it0 ->
-                val on = it0 == sel
-                val generated = it0 !is ChartItem.Pdf
-                Text(
-                    it0.label, color = if (on) Color.White else if (generated) Av.cyan else Av.text, fontSize = 12.sp, maxLines = 1,
-                    modifier = Modifier
-                        .background(if (on) Color(0xFF14263A) else Av.panel, RoundedCornerShape(6.dp))
-                        .border(1.dp, if (on) Av.magenta else Av.line, RoundedCornerShape(6.dp))
-                        .clickable { sel = it0 }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
         }
         val id = apt ?: return@Column
         val body: @Composable (Modifier) -> Unit = { m ->

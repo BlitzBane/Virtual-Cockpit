@@ -337,12 +337,29 @@ private fun FlyScreen(
             }
         }
 
+        val softkeys: @Composable (Modifier) -> Unit = { m ->
+            FlySoftkeys(
+                nav = nav,
+                onAltMode = { flight.setAltitudeMode(it) },
+                onQnh = onQnh,
+                onHeadingMode = { flight.setHeadingMode(it) },
+                onAttitudeMode = { flight.setAttitudeMode(it) },
+                onRecord = { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") },
+                onLock = onLock,
+                onLevel = { flight.levelNow() },
+                modifier = m
+            )
+        }
+
         Column(Modifier.fillMaxSize()) {
             AnnunciatorStrip(nav)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (layout) {
                     FlyLayout.SIDE_BY_SIDE -> Row(Modifier.fillMaxSize()) {
-                        pfd(Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            pfd(Modifier.weight(1f).fillMaxWidth())
+                            softkeys(Modifier)
+                        }
                         Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
                         mfd(Modifier.weight(1f).fillMaxHeight())
                     }
@@ -387,18 +404,9 @@ private fun FlyScreen(
                     }
                 }
             }
-            if (layout != FlyLayout.TABLETOP) {
-                FlySoftkeys(
-                    nav = nav,
-                    onAltMode = { flight.setAltitudeMode(it) },
-                    onQnh = onQnh,
-                    onHeadingMode = { flight.setHeadingMode(it) },
-                    onAttitudeMode = { flight.setAttitudeMode(it) },
-                    onRecord = { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") },
-                    onLock = onLock,
-                    onLevel = { flight.levelNow() }
-                )
-            }
+            // PFD settings keys (ALT, QNH, HDG, ATT, LEVEL, REC, LOCK) belong to the PFD: on the
+            // single screen only on the PFD tab; side by side they sit under the PFD half.
+            if (layout == FlyLayout.SINGLE && coverPane == CoverPane.PFD) softkeys(Modifier)
         }
     }
 }
