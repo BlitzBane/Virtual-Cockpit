@@ -94,6 +94,58 @@ object FlightTrack {
         return TrackStats(points.first().utcMs, points.last().utcMs, dist, maxGs, maxAlt, takeoff, landing, gaps, longest)
     }
 
+    enum class Phase { TAXI, TAKEOFF, CLIMB, CRUISE, DESCENT, LANDING }
+    data class PhaseSpan(val phase: Phase, val startMs: Long, val endMs: Long, val altFt: Double?) {
+        val durationS: Long get() = (endMs - startMs) / 1000
+    }
+
+    /**
+     * Splits a track into phases from GPS speed and the altitude trend over a 60 s window:
+     * TAXI on the ground, TAKEOFF / LANDING for the first / last 60 s above [airborneKt],
+     * CLIMB / DESCENT when the trend exceeds [trendFpm], CRUISE otherwise. Short blips
+     * (< 90 s) merge into the previous span.
+     */
+    fun phases(points: List<TrackPoint>, airborneKt: Double = 50.0, trendFpm: Double = 300.0): List<PhaseSpan> {
+        if (points.size < 2) return emptyList()
+        val st = stats(points, airborneKt) ?: return emptyList()
+        val to = st.takeoffUtcMs; val ld = st.landingUtcMs
+        fun altFt(p: TrackPoint) = p.altM?.let { it * M_TO_FT }
+        val raw = ArrayList<Pair<Phase, TrackPoint>>(points.size)
+        var j = 0
+        for (i in points.indices) {
+            val p = points[i]
+            while (j < i && p.utcMs - points[j].utcMs > 60_000) j++
+            val a0 = altFt(points[j]); val a1 = altFt(p)
+            val dtMin = (p.utcMs - points[j].utcMs) / 60_000.0
+            val trend = if (a0 != null && a1 != null && dtMin > 0.25) (a1 - a0) / dtMin else 0.0
+            val airborne = to != null && ld != null && p.utcMs in to..ld
+            val ph = when {
+                !airborne -> Phase.TAXI
+                p.utcMs - to!! < 60_000 -> Phase.TAKEOFF
+                ld!! - p.utcMs < 60_000 -> Phase.LANDING
+                trend > trendFpm -> Phase.CLIMB
+                trend < -trendFpm -> Phase.DESCENT
+                else -> Phase.CRUISE
+            }
+            raw += ph to p
+        }
+        val spans = ArrayList<PhaseSpan>()
+        for ((ph, p) in raw) {
+            val last = spans.lastOrNull()
+            if (last != null && last.phase == ph) spans[spans.size - 1] = last.copy(endMs = p.utcMs, altFt = maxOf(last.altFt ?: -1e9, altFt(p) ?: -1e9).takeIf { it > -1e8 })
+            else spans += PhaseSpan(ph, last?.endMs ?: p.utcMs, p.utcMs, altFt(p))
+        }
+        // Merge blips into the previous span, then join neighbours of the same phase.
+        val merged = ArrayList<PhaseSpan>()
+        for (s in spans) {
+            val last = merged.lastOrNull()
+            if (last != null && (s.durationS < 90 && s.phase != Phase.TAKEOFF && s.phase != Phase.LANDING || last.phase == s.phase))
+                merged[merged.size - 1] = last.copy(endMs = s.endMs, altFt = listOfNotNull(last.altFt, s.altFt).maxOrNull())
+            else merged += s
+        }
+        return merged
+    }
+
     private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

@@ -53,4 +53,26 @@ class FlightTrackTest {
         val kml = FlightTrack.toKml(pts, "x")
         assertTrue(kml.contains("80.1000000,13.1000000,60.0"))
     }
+
+    @Test
+    fun phasesOfASimpleFlight() {
+        val pts = ArrayList<TrackPoint>()
+        var t = 0L
+        fun add(n: Int, kt: Double, ftPerMin: Double, startFt: Double): Double {
+            var a = startFt
+            repeat(n) { pts += TrackPoint(t, 13.0 + t / 1e8, 80.0, a * 0.3048, kt / MPS_TO_KT, 0.0, 5.0); t += 10_000; a += ftPerMin / 6 }
+            return a
+        }
+        var a = add(60, 10.0, 0.0, 50.0)          // 10 min taxi
+        a = add(120, 300.0, 1800.0, a)             // 20 min climb
+        a = add(360, 450.0, 0.0, a)                // 60 min cruise
+        a = add(120, 300.0, -1800.0, a)            // 20 min descent
+        add(30, 10.0, 0.0, 50.0)                   // taxi in
+        val ph = FlightTrack.phases(pts).map { it.phase }
+        kotlin.test.assertEquals(listOf(FlightTrack.Phase.TAXI, FlightTrack.Phase.TAKEOFF, FlightTrack.Phase.CLIMB, FlightTrack.Phase.CRUISE,
+            FlightTrack.Phase.DESCENT, FlightTrack.Phase.LANDING, FlightTrack.Phase.TAXI), ph)
+        val cruise = FlightTrack.phases(pts).first { it.phase == FlightTrack.Phase.CRUISE }
+        kotlin.test.assertTrue(cruise.durationS in 3300..3700, "cruise ${cruise.durationS}")
+        kotlin.test.assertTrue((cruise.altFt ?: 0.0) > 35000)
+    }
 }

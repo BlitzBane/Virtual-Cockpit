@@ -66,7 +66,11 @@ private class LoggedFlight(
     val points: List<TrackPoint>,
     val stats: TrackStats?,
     val fromIdent: String?,
-    val toIdent: String?
+    val toIdent: String?,
+    val phases: List<FlightTrack.PhaseSpan> = emptyList(),
+    /** Cabin turbulence minutes (utcMs, rms g) and events (utcMs, kind, detail) during this recording. */
+    val turb: List<Pair<Long, Double>> = emptyList(),
+    val events: List<Triple<Long, String, String>> = emptyList(),
 ) {
     val title: String
         get() = if (fromIdent != null && toIdent != null) "$fromIdent → $toIdent" else info.id
@@ -82,8 +86,19 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
     var sessions by remember { mutableStateOf<List<FlightRecorder.SessionInfo>?>(null) }
     var open by remember { mutableStateOf<FlightRecorder.SessionInfo?>(null) }
 
+    var summaries by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(Unit) {
-        sessions = withContext(Dispatchers.IO) { runCatching { flight.recorder.sessions() }.getOrDefault(emptyList()) }
+        val list = withContext(Dispatchers.IO) { runCatching { flight.recorder.sessions() }.getOrDefault(emptyList()) }
+        sessions = list
+        // Auto logbook: summarise each finished recording once (route, air time, distance, cruise level).
+        val live = flight.recorder.currentSession?.name
+        summaries = withContext(Dispatchers.IO) { list.associate { it.id to (readSummary(ctx, it.id) ?: "") } }
+        for (si in list) {
+            if (si.id == live || summaries[si.id].orEmpty().isNotEmpty() || si.durationS == null) continue
+            val sum = withContext(Dispatchers.IO) { runCatching { summarise(loadFlight(ctx, si, useCache = true)) }.getOrNull() } ?: continue
+            withContext(Dispatchers.IO) { writeSummary(ctx, si.id, sum) }
+            summaries = summaries + (si.id to sum)
+        }
     }
 
     val sel = open
@@ -115,6 +130,7 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(localDateTime(s.startedUtc), color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        summaries[s.id]?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Av.text, fontSize = 13.sp, fontFamily = Av.mono) }
                         val dur = s.durationS?.let { hm(it) } ?: "in progress / not closed"
                         Text("$dur · ${"%.1f".format(s.bytes / 1e6)} MB · ${s.segments} segments", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
                     }
@@ -166,9 +182,11 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                 f.points.size < 2 -> Text("No GPS positions in this recording.", color = Av.amber, fontSize = 13.sp)
                 else -> {
                     StatsGrid(f)
+                    PhasesRow(f)
                     val idx = ((f.points.size - 1) * pos).roundToInt().coerceIn(0, f.points.size - 1)
                     TrackView(f.points, idx, Modifier.fillMaxWidth().aspectRatio(1.3f))
                     AltitudeProfile(f.points, idx, Modifier.fillMaxWidth().height(110.dp))
+                    CabinTimeline(f, idx)
                     val p = f.points[idx]
                     Text(
                         "${localTime(p.utcMs)}  ·  GS ${p.speedMps?.let { (it * MPS_TO_KT).roundToInt() } ?: "—"} kt  ·  " +
@@ -187,6 +205,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                         }
                         AvButton("GPX") { scope.launch { share(ctx, f, "gpx") } }
                         AvButton("KML (3D)") { scope.launch { share(ctx, f, "kml") } }
+                        AvButton("SHARE CARD") { scope.launch { shareCard(ctx, f) } }
                     }
                     Text(
                         "GPX opens in most map apps. KML opens in Google Earth and draws the flight at altitude. " +
@@ -303,7 +322,16 @@ private suspend fun loadFlight(ctx: Context, info: FlightRecorder.SessionInfo, u
         runCatching { repo.nearestAirports(it.lat, it.lon, 1, radiusDeg = 0.2, types = setOf("large_airport", "medium_airport", "small_airport")) }
             .getOrNull()?.firstOrNull()?.takeIf { a -> a.second < 5.0 }?.first?.icao
     }
-    return LoggedFlight(info, points, FlightTrack.stats(points), near(points.firstOrNull()), near(points.lastOrNull()))
+    val t0 = points.firstOrNull()?.utcMs ?: 0L; val t1 = points.lastOrNull()?.utcMs ?: 0L
+    val cab = File(ctx.filesDir, "cabin")
+    fun rows(name: String) = runCatching { File(cab, name).readLines() }.getOrDefault(emptyList()).mapNotNull { l ->
+        val c = l.split(','); val t = c.firstOrNull()?.toLongOrNull() ?: return@mapNotNull null
+        if (t in t0..t1) c else null
+    }
+    val turb = rows("turbulence.csv").mapNotNull { c -> c.getOrNull(1)?.toDoubleOrNull()?.let { c[0].toLong() to it } }
+    val events = rows("events.csv").map { c -> Triple(c[0].toLong(), c.getOrElse(1) { "" }, c.drop(2).joinToString(",")) }
+    return LoggedFlight(info, points, FlightTrack.stats(points), near(points.firstOrNull()), near(points.lastOrNull()),
+        FlightTrack.phases(points), turb, events)
 }
 
 private fun writeCache(f: File, pts: List<TrackPoint>) = runCatching {
@@ -350,3 +378,149 @@ private fun localDateTime(iso: String): String = runCatching {
 
 private fun localTime(ms: Long): String =
     DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
+
+// ---------------- auto logbook, phases, cabin timeline, share card ----------------
+
+private fun summaryFile(ctx: Context, id: String) = File(ctx.filesDir, "logbook/$id.txt")
+private fun readSummary(ctx: Context, id: String): String? = runCatching { summaryFile(ctx, id).takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
+private fun writeSummary(ctx: Context, id: String, text: String) = runCatching { summaryFile(ctx, id).apply { parentFile?.mkdirs() }.writeText(text) }
+
+private fun cruiseFl(f: LoggedFlight): String? =
+    f.phases.filter { it.phase == FlightTrack.Phase.CRUISE }.maxByOrNull { it.durationS }?.altFt?.let { "FL%03d".format(((it / 100) / 10).roundToInt() * 10) }
+
+private fun summarise(f: LoggedFlight): String {
+    val st = f.stats
+    val parts = listOfNotNull(
+        f.title.takeIf { f.fromIdent != null },
+        st?.airborneS?.let { "${hm(it)} air" },
+        st?.let { "${"%,d".format(it.distanceNm.roundToInt())} NM" },
+        cruiseFl(f),
+    )
+    return if (parts.isEmpty()) "No GPS positions" else parts.joinToString(" · ")
+}
+
+private val phaseColor = mapOf(
+    FlightTrack.Phase.TAXI to Color(0xFF8A96A8), FlightTrack.Phase.TAKEOFF to Color(0xFFFFC21A), FlightTrack.Phase.CLIMB to Color(0xFF45E07C),
+    FlightTrack.Phase.CRUISE to Color(0xFF3FD6FF), FlightTrack.Phase.DESCENT to Color(0xFFB388FF), FlightTrack.Phase.LANDING to Color(0xFFFF8A3D),
+)
+
+@Composable
+private fun PhasesRow(f: LoggedFlight) {
+    if (f.phases.isEmpty()) return
+    val t0 = f.points.first().utcMs; val span = max(1L, f.points.last().utcMs - t0).toFloat()
+    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        f.phases.forEach { p ->
+            val x0 = (p.startMs - t0) / span * size.width; val x1 = (p.endMs - t0) / span * size.width
+            drawRect(phaseColor[p.phase] ?: Color.Gray, Offset(x0, 0f), androidx.compose.ui.geometry.Size((x1 - x0).coerceAtLeast(1f), size.height))
+        }
+    }
+    val airborne = f.phases.filter { it.phase != FlightTrack.Phase.TAXI }
+    Text(airborne.joinToString("  ") { "${it.phase.name.lowercase()} ${hm(it.durationS)}" } + (cruiseFl(f)?.let { "  · cruise $it" } ?: ""),
+        color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+}
+
+@Composable
+private fun CabinTimeline(f: LoggedFlight, idx: Int) {
+    if (f.turb.isEmpty() && f.events.isEmpty()) return
+    val t0 = f.points.first().utcMs; val span = max(1L, f.points.last().utcMs - t0).toFloat()
+    if (f.turb.isNotEmpty()) {
+        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            val w = size.width / max(1f, span / 60_000f)
+            f.turb.forEach { (t, rms) ->
+                val x = (t - t0) / span * size.width
+                val col = when { rms < 0.05 -> Color(0xFF2E7D32); rms < 0.15 -> Color(0xFFFFC21A); rms < 0.30 -> Color(0xFFFF8A3D); else -> Color(0xFFE53935) }
+                val h = (rms / 0.4).coerceIn(0.08, 1.0).toFloat() * size.height
+                drawRect(col, Offset(x, size.height - h), androidx.compose.ui.geometry.Size(w.coerceAtLeast(1f), h))
+            }
+            f.events.forEach { (t, _, _) -> val x = (t - t0) / span * size.width; drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 2f) }
+            val cx = (f.points[idx].utcMs - t0) / span * size.width
+            drawLine(Color(0xFF3FD6FF), Offset(cx, 0f), Offset(cx, size.height), 2f)
+        }
+        val bad = f.turb.count { it.second >= 0.15 }
+        Text("Turbulence: ${f.turb.size} min logged, $bad min moderate or worse", color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+    }
+    f.events.take(30).forEach { (t, k, d) ->
+        Text("${localTime(t)}  ${k.replace('_', ' ').uppercase()}  $d", color = Av.text, fontSize = 12.sp, fontFamily = Av.mono)
+    }
+}
+
+/** A 1080 x 1350 picture of the flight (route, profile, stats) to share. Drawn offline, no map tiles. */
+private suspend fun shareCard(ctx: Context, f: LoggedFlight) {
+    val file = withContext(Dispatchers.Default) {
+        val W = 1080; val H = 1350
+        val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawColor(0xFF0B0F14.toInt())
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.MONOSPACE }
+        fun txt(t: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
+            paint.style = android.graphics.Paint.Style.FILL; paint.textSize = size; paint.color = color; paint.isFakeBoldText = bold
+            c.drawText(t, x, y, paint)
+        }
+        txt(f.title, 60f, 120f, 84f, 0xFFE8EEF6.toInt(), bold = true)
+        txt(localDateTime(f.info.startedUtc), 60f, 180f, 36f, 0xFF8A96A8.toInt())
+        // Route in an equirectangular box.
+        val pts = f.points
+        val box = android.graphics.RectF(60f, 230f, W - 60f, 830f)
+        paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = 0xFF1E2833.toInt()
+        c.drawRoundRect(box, 24f, 24f, paint)
+        if (pts.size >= 2) {
+            val n = pts.maxOf { it.lat }; val sLat = pts.minOf { it.lat }; val e = pts.maxOf { it.lon }; val w = pts.minOf { it.lon }
+            val k = cos(Math.toRadians((n + sLat) / 2))
+            val sx = (e - w) * k; val sy = n - sLat
+            val scale = (minOf((box.width() - 80) / max(sx, 1e-6), (box.height() - 80) / max(sy, 1e-6))).toFloat()
+            val ox = box.centerX() - (sx * scale / 2).toFloat(); val oy = box.centerY() - (sy * scale / 2).toFloat()
+            val path = android.graphics.Path()
+            pts.forEachIndexed { i, p ->
+                val x = ox + ((p.lon - w) * k * scale).toFloat(); val y = oy + ((n - p.lat) * scale).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            paint.color = 0xFFFF5AD9.toInt(); paint.strokeWidth = 7f; paint.strokeCap = android.graphics.Paint.Cap.ROUND; paint.strokeJoin = android.graphics.Paint.Join.ROUND
+            c.drawPath(path, paint)
+            paint.style = android.graphics.Paint.Style.FILL
+            listOf(pts.first() to (f.fromIdent ?: ""), pts.last() to (f.toIdent ?: "")).forEach { (p, id) ->
+                val x = ox + ((p.lon - w) * k * scale).toFloat(); val y = oy + ((n - p.lat) * scale).toFloat()
+                paint.color = 0xFFE8EEF6.toInt(); c.drawCircle(x, y, 12f, paint)
+                txt(id, x + 18f, y - 14f, 40f, 0xFFE8EEF6.toInt(), bold = true)
+            }
+            // Altitude profile coloured by phase.
+            val pr = android.graphics.RectF(60f, 870f, W - 60f, 1060f)
+            val t0 = pts.first().utcMs; val span = max(1L, pts.last().utcMs - t0).toFloat()
+            val maxAlt = max(1.0, pts.maxOf { it.altM ?: 0.0 })
+            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 5f
+            for (i in 1 until pts.size) {
+                val a = pts[i - 1]; val b = pts[i]
+                val ph = f.phases.firstOrNull { b.utcMs in it.startMs..it.endMs }?.phase
+                paint.color = (ph?.let { phaseColor[it] } ?: Color(0xFF3FD6FF)).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+                c.drawLine(pr.left + (a.utcMs - t0) / span * pr.width(), pr.bottom - ((a.altM ?: 0.0) / maxAlt).toFloat() * pr.height(),
+                    pr.left + (b.utcMs - t0) / span * pr.width(), pr.bottom - ((b.altM ?: 0.0) / maxAlt).toFloat() * pr.height(), paint)
+            }
+        }
+        val st = f.stats
+        val cells = listOf(
+            "AIRBORNE" to (st?.airborneS?.let { hm(it) } ?: "—"),
+            "DISTANCE" to (st?.let { "${"%,d".format(it.distanceNm.roundToInt())} NM" } ?: "—"),
+            "CRUISE" to (cruiseFl(f) ?: "—"),
+            "MAX GS" to (st?.maxGsKt?.let { "${it.roundToInt()} KT" } ?: "—"),
+        )
+        cells.forEachIndexed { i, (k, v) ->
+            val x = 60f + i * (W - 120f) / 4
+            txt(k, x, 1130f, 28f, 0xFF8A96A8.toInt())
+            txt(v, x, 1180f, 44f, 0xFF3FD6FF.toInt(), bold = true)
+        }
+        val td = f.events.lastOrNull { it.second == "touchdown_g" }?.third
+        val turbBad = f.turb.count { it.second >= 0.15 }
+        txt(listOfNotNull(td?.let { "Touchdown $it g" }, if (f.turb.isNotEmpty()) "Turbulence $turbBad min mod+" else null).joinToString("   ·   "), 60f, 1250f, 32f, 0xFFE8EEF6.toInt())
+        txt("Virtual Cockpit · phone GPS · not for navigation", 60f, 1310f, 26f, 0xFF5A6678.toInt())
+        val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
+        File(dir, "virtual-cockpit-${f.info.id}-card.png").apply { outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            .also { bmp.recycle() }
+    }
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Flight ${f.title}")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(send, "Share flight card"))
+}
