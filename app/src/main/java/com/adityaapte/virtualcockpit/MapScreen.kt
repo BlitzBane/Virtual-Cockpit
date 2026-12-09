@@ -354,6 +354,7 @@ fun MapScreen(
         var nightTick by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); nightTick++ } }
         val featOff by Features.off.collectAsState()
+        var tawsOn by remember { mutableStateOf(ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getBoolean("taws_map", true)) }
         val nightOn = com.adityaapte.virtualcockpit.AppFeature.NIGHT_MAP.name !in featOff
         val firOn = com.adityaapte.virtualcockpit.AppFeature.FIR.name !in featOff
         val procOn = com.adityaapte.virtualcockpit.AppFeature.PROCEDURES.name !in featOff
@@ -531,6 +532,35 @@ fun MapScreen(
             }
         }
 
+        // TAWS-style relative terrain colours from the Flight Pack's terrain samples (works offline).
+        val tawsFeature = com.adityaapte.virtualcockpit.AppFeature.TAWS_MAP.name !in featOff
+        val tawsPts = remember(directTo.to?.ident, directTo.from?.ident, nightTick / 5) { TerrainAwareness.points(ctx, nav) }
+        val altBucket = nav.indicatedAltitudeFt?.let { (it / 100).toInt() }
+        val airborne = TerrainAwareness.airborne(nav)
+        LaunchedEffect(tawsPts, altBucket, airborne, tawsOn, tawsFeature, styleReady) {
+            val style = mapRef.value?.style ?: return@LaunchedEffect
+            if (!styleReady) return@LaunchedEffect
+            val alt = nav.indicatedAltitudeFt
+            val feats = if (!tawsOn || !tawsFeature || !airborne || alt == null) emptyList() else tawsPts.mapNotNull { (la, lo, ft) ->
+                when (TerrainAwareness.level(ft, alt)) {
+                    TerrainAwareness.RED -> "#E0201B"
+                    TerrainAwareness.AMBER -> "#E6B800"
+                    else -> null
+                }?.let { c -> Feature.fromGeometry(Point.fromLngLat(lo, la)).apply { addStringProperty("c", c) } }
+            }
+            val fc = FeatureCollection.fromFeatures(feats)
+            val src = style.getSourceAs<GeoJsonSource>("taws_src")
+            if (src != null) { src.setGeoJson(fc); return@LaunchedEffect }
+            style.addSource(GeoJsonSource("taws_src", fc))
+            // A sample stands for about 2 x 4 NM: circles of ~2 NM radius, scaled with zoom (metres -> pixels at ~25 deg lat).
+            val radius = Expression.raw("[\"interpolate\",[\"exponential\",2],[\"zoom\"],4,0.42,14,427]")
+            val ids = style.layers.map { it.id }
+            val below = listOf(AIRPORT_DOT_LAYER_ID, DIRECT_TO_LAYER_ID, AIRCRAFT_LAYER_ID).filter { it in ids }.minByOrNull { ids.indexOf(it) }
+            val layer = CircleLayer("taws_layer", "taws_src").withProperties(
+                circleColor(get("c")), circleRadius(radius), circleOpacity(0.38f), circleBlur(0.6f))
+            if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
+        }
+
         LaunchedEffect(directTo, styleReady) {
             val map = mapRef.value ?: return@LaunchedEffect
             if (!styleReady) return@LaunchedEffect
@@ -545,6 +575,18 @@ fun MapScreen(
         // Overlay controls + airport details overlay
         if (isActive) {
             Box(Modifier.fillMaxSize()) {
+
+                // Terrain colours toggle (only with terrain data and the feature on).
+                if (tawsFeature && tawsPts.isNotEmpty()) ControlChip(
+                    label = if (tawsOn) "TERRAIN: ON" else "TERRAIN: OFF",
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 84.dp)
+                ) {
+                    tawsOn = !tawsOn
+                    ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("taws_map", tawsOn).apply()
+                }
+                if (tawsOn && tawsFeature && tawsPts.isNotEmpty() && !TerrainAwareness.airborne(nav)) Text(
+                    "Terrain colours show once airborne (above 50 kt)", color = Av.dim, fontSize = 10.sp,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 128.dp).background(Color(0xCC0B0F14)).padding(4.dp))
 
                 // Follow toggle
                 // Raised above the MapLibre logo/attribution row, which must stay visible.

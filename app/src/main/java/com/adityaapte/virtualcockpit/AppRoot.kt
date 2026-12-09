@@ -160,8 +160,30 @@ fun AppRoot(
         directTo = DirectToPlan()
     }
 
+    // HSI moving-map inset: nearby airports refreshed when the aircraft moves ~0.2 deg, terrain from the Flight Pack.
+    val hsiOn = featureOn(AppFeature.HSI_MAP)
+    val hsiPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var hsiRange by remember { mutableStateOf(hsiPrefs.getInt("hsi_range", 20)) }
+    var hsiAirports by remember { mutableStateOf<List<Triple<String, Double, Double>>>(emptyList()) }
+    val cellLat = navUi.lat?.let { kotlin.math.round(it * 5).toInt() }
+    val cellLon = navUi.lon?.let { kotlin.math.round(it * 5).toInt() }
+    LaunchedEffect(hsiOn, cellLat, cellLon) {
+        val la = navUi.lat; val lo = navUi.lon
+        if (!hsiOn || la == null || lo == null) return@LaunchedEffect
+        hsiAirports = runCatching {
+            AirportRepository.get(ctx).nearestAirports(la, lo, count = 25, radiusDeg = 1.6, types = setOf("large_airport", "medium_airport"))
+                .map { (a, _) -> Triple(a.icao.orEmpty(), a.lat, a.lon) }
+        }.getOrDefault(emptyList())
+    }
+    val hsiTerrain = remember(directTo.to?.ident, directTo.from?.ident, hsiOn) { if (hsiOn) TerrainAwareness.points(ctx, navUi) else emptyList() }
+    val hsiInset = if (hsiOn) HsiInset(hsiRange, hsiAirports, hsiTerrain) {
+        val steps = listOf(5, 10, 20, 40, 80)
+        hsiRange = steps[(steps.indexOf(hsiRange).coerceAtLeast(0) + 1) % steps.size]
+        hsiPrefs.edit().putInt("hsi_range", hsiRange).apply()
+    } else null
+
     val pfd: @Composable (Modifier) -> Unit = { m ->
-        PfdCanvas(nav = navUi, modifier = m, onQnhTap = { showQnh = true })
+        PfdCanvas(nav = navUi, modifier = m, inset = hsiInset, onQnhTap = { showQnh = true })
     }
     val map: @Composable (Modifier) -> Unit = { m ->
         MapScreen(

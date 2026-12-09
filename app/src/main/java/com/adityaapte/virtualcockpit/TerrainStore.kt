@@ -14,12 +14,14 @@ import java.net.URL
  * Stores the corridor profile and 1x1 degree MORA-style values. Not for navigation.
  */
 object TerrainStore {
-    data class Data(val profile: List<Pair<Double, Double>>, val gridMora: Map<Pair<Int, Int>, Int>, val routeKey: String)
+    data class Data(val profile: List<Pair<Double, Double>>, val gridMora: Map<Pair<Int, Int>, Int>, val routeKey: String,
+                    /** Every corridor sample: lat, lon, elevation ft (TAWS map layer and HSI inset). Empty in files from before 2.14. */
+                    val points: List<Triple<Double, Double, Int>> = emptyList())
 
     private fun file(ctx: Context, planId: String) = File(File(ctx.filesDir, "terrain").apply { mkdirs() }, "$planId.json")
     fun routeKey(p: FlightPlan) = (listOf(p.from) + p.activeVia + p.to).joinToString("-") { it.ident }
 
-    fun has(ctx: Context, p: FlightPlan) = load(ctx, p.id)?.routeKey == routeKey(p)
+    fun has(ctx: Context, p: FlightPlan) = load(ctx, p.id)?.let { it.routeKey == routeKey(p) && it.points.isNotEmpty() } == true
 
     fun fetch(ctx: Context, p: FlightPlan, progress: (String) -> Unit): String {
         val pts = (listOf(p.from) + p.activeVia + p.to).map { it.lat to it.lon }
@@ -67,6 +69,8 @@ object TerrainStore {
             .put("along", JSONArray(prof.map { Math.round(it.first * 10) / 10.0 }))
             .put("elev", JSONArray(prof.map { it.second.toInt() }))
             .put("grid", JSONArray(grid.map { (k, v) -> JSONArray().put(k.first).put(k.second).put(v) }))
+            .put("pts", JSONArray().apply { samples.forEachIndexed { i, sm ->
+                put(Math.round(sm.lat * 1e4)); put(Math.round(sm.lon * 1e4)); put(elev[i].toInt()) } })
             .toString())
         val top = prof.maxOfOrNull { it.second } ?: 0.0
         return "highest ${top.toInt()} ft · MORA up to ${grid.values.maxOrNull() ?: 0} ft"
@@ -77,7 +81,8 @@ object TerrainStore {
         val al = o.getJSONArray("along"); val el = o.getJSONArray("elev"); val g = o.getJSONArray("grid")
         Data(List(al.length()) { al.getDouble(it) to el.getDouble(it) },
             (0 until g.length()).associate { val r = g.getJSONArray(it); (r.getInt(0) to r.getInt(1)) to r.getInt(2) },
-            o.getString("route"))
+            o.getString("route"),
+            o.optJSONArray("pts")?.let { a -> (0 until a.length() / 3).map { i -> Triple(a.getInt(3 * i) / 1e4, a.getInt(3 * i + 1) / 1e4, a.getInt(3 * i + 2)) } }.orEmpty())
     }.getOrNull()
 
     fun deletePlan(ctx: Context, planId: String) { file(ctx, planId).delete() }

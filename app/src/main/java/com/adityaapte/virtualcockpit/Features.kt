@@ -55,6 +55,8 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     WIFI_AIRLINE("Airline from Wi-Fi name", "Wi-Fi", "Not shown"),
     WINDS("Winds, OAT, TAS and Mach", "Flight Pack", "Not shown"),
     TERRAIN("Terrain, MORA and profile", "Flight Pack", "Not shown"),
+    TAWS_MAP("Terrain colours on the map, relative to altitude (TAWS style)", "Flight Pack", "Not shown"),
+    HSI_MAP("Moving map inside the HSI rose", "GNSS", "Plain HSI"),
     FIR("FIR boundaries and ATC", "Flight Pack", "Not shown"),
     PROCEDURES("SIDs, STARs and approaches (US)", "Flight Pack", "Not shown"),
     NAT_TRACKS("North Atlantic Tracks", "Flight Pack", "Not shown"),

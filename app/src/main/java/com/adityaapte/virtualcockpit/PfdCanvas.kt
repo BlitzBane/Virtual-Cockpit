@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -54,6 +55,7 @@ import kotlin.math.sin
 fun PfdCanvas(
     nav: NavData,
     modifier: Modifier = Modifier,
+    inset: HsiInset? = null,
     onQnhTap: () -> Unit = {}
 ) {
     val hits = remember { PfdHits() }
@@ -66,15 +68,36 @@ fun PfdCanvas(
 
     Canvas(
         modifier.clipToBounds().pointerInput(Unit) {
-            detectTapGestures { p -> if (hits.qnh?.contains(p - hits.origin) == true) onQnhTap() }
+            detectTapGestures { p ->
+                val q = p - hits.origin
+                if (hits.qnh?.contains(q) == true) onQnhTap()
+                else if (hits.hsi?.contains(q) == true) hits.onHsiTap?.invoke()
+            }
         }
     ) {
-        drawPfd(nav, route, paint, hits)
+        hits.onHsiTap = inset?.onRangeTap
+        drawPfd(nav, route, paint, hits, inset)
     }
 }
 
+/**
+ * Moving map drawn inside the HSI rose (heading/track up, looking ahead like an arc map): route,
+ * nearby airports and the Flight Pack's terrain in TAWS colours. Plain canvas drawing from data
+ * already on the phone: no map tiles, no GL, cheap on battery. Tap the rose to change the range.
+ */
+class HsiInset(
+    val rangeNm: Int,
+    /** ident, lat, lon */
+    val airports: List<Triple<String, Double, Double>>,
+    /** lat, lon, elevation ft */
+    val terrain: List<Triple<Double, Double, Int>>,
+    val onRangeTap: () -> Unit,
+)
+
 private class PfdHits {
     var qnh: Rect? = null
+    var hsi: Rect? = null
+    var onHsiTap: (() -> Unit)? = null
     var origin: Offset = Offset.Zero
 }
 
@@ -167,7 +190,7 @@ private fun fmtThousands(v: Int): String = "%,d".format(v)
 private fun three(d: Double): String = (((d.roundToInt() % 360) + 360) % 360).let { if (it == 0) 360 else it }
     .toString().padStart(3, '0')
 
-private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits) {
+private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, inset: HsiInset?) {
     drawRect(Dark, Offset.Zero, size)
     // Keep the instrument's proportions: a wide tabletop pane gets a centred PFD instead of a
     // stretched one, and a very tall pane does not spread the tapes and arc apart.
@@ -177,11 +200,11 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
     val oy = 0f // top-aligned: the top strip sits right under the annunciators
     hits.origin = Offset(ox, oy)
     clipRect(ox, oy, ox + W, oy + H) {
-        translate(ox, oy) { drawPfdBox(nav, route, paint, hits, W, H) }
+        translate(ox, oy) { drawPfdBox(nav, route, paint, hits, W, H, inset) }
     }
 }
 
-private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, W: Float, H: Float) {
+private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, W: Float, H: Float, inset: HsiInset? = null) {
     val u = min(W, H * 1.1f) / 400f
     val fs = 13f * u
     val top = 28f * u
@@ -450,6 +473,10 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val hdgLabel = if (isTrk) "TRK" else "HDG"
     clipRect(0f, H * 0.715f, W, H) {
         drawCircle(Color(0xFF0B0F15), R, Offset(cx, hc))
+        if (inset != null && hdg != null && nav.lat != null && nav.lon != null) {
+            hits.hsi = Rect(cx - R, arcTop, cx + R, H)
+            drawHsiMap(nav, inset, paint, cx, hc, R - 36 * u, arcTop, H, hdg + (nav.declinationDeg ?: 0.0), u, fs)
+        } else hits.hsi = null
         drawCircle(Color(0x40FFFFFF), R, Offset(cx, hc), style = Stroke(1.5f * u))
         if (hdg != null) {
             for (d in 0 until 360 step 5) {
@@ -534,4 +561,60 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         "$dim · ${nav.satsUsed ?: 0} SV$acc"
     } else "NO FIX"
     text(paint, gnss, W - 10 * u, cyb + 20 * u, fs * 0.95f, if (nav.gpsValid) GreenText else Red, Anchor.END)
+}
+
+/** Draws [HsiInset] inside the rose: ownship at the bottom of the visible cap, map rotated to [upTrueDeg]. */
+private fun DrawScope.drawHsiMap(nav: NavData, inset: HsiInset, paint: Paint, cx: Float, hc: Float, rMap: Float,
+                                 arcTop: Float, H: Float, upTrueDeg: Double, u: Float, fs: Float) {
+    val lat0 = nav.lat ?: return
+    val lon0 = nav.lon ?: return
+    val oyS = H - 12 * u                                   // ownship, bottom centre of the visible cap
+    val pxPerNm = ((oyS - (hc - rMap)) / inset.rangeNm).toFloat()
+    val kx = cos(Math.toRadians(lat0))
+    val h = Math.toRadians(upTrueDeg)
+    val ch = cos(h); val sh = sin(h)
+    fun toScreen(lat: Double, lon: Double): Offset {
+        val dx = (lon - lon0) * 60.0 * kx
+        val dy = (lat - lat0) * 60.0
+        val x = dx * ch - dy * sh
+        val y = dx * sh + dy * ch
+        return Offset(cx + (x * pxPerNm).toFloat(), oyS - (y * pxPerNm).toFloat())
+    }
+    val clip = Path().apply { addOval(Rect(Offset(cx, hc), rMap)) }
+    val maxNm = inset.rangeNm * 1.6
+    clipPath(clip) {
+        // Terrain (TAWS colours), only airborne.
+        val alt = nav.indicatedAltitudeFt
+        if (alt != null && TerrainAwareness.airborne(nav)) {
+            val dotR = max(2f * u, (2.0 * pxPerNm).toFloat())
+            for ((la, lo, ft) in inset.terrain) {
+                if (abs(la - lat0) * 60 > maxNm || abs(lo - lon0) * 60 * kx > maxNm) continue
+                val c = when (TerrainAwareness.level(ft, alt)) {
+                    TerrainAwareness.RED -> Color(0x99E0201B)
+                    TerrainAwareness.AMBER -> Color(0x88E6B800)
+                    else -> continue
+                }
+                drawCircle(c, dotR, toScreen(la, lo))
+            }
+        }
+        // Route.
+        val pts = nav.directTo.points
+        if (pts.size >= 2) {
+            val path = Path()
+            pts.forEachIndexed { i, w -> val o = toScreen(w.lat, w.lon); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+            drawPath(path, Magenta, style = Stroke(2f * u, join = StrokeJoin.Round))
+        }
+        // Airports.
+        for ((id, la, lo) in inset.airports) {
+            if (distanceNm(lat0, lon0, la, lo) > maxNm) continue
+            val o = toScreen(la, lo)
+            drawCircle(Color(0xFF3FD6FF), 3.2f * u, o, style = Stroke(1.4f * u))
+            text(paint, id, o.x, o.y - 6 * u, fs * 0.72f, Color(0xFF3FD6FF), bold = false)
+        }
+    }
+    // Ownship and range.
+    drawPath(Path().apply {
+        moveTo(cx, oyS - 8 * u); lineTo(cx - 5 * u, oyS + 5 * u); lineTo(cx, oyS + 2 * u); lineTo(cx + 5 * u, oyS + 5 * u); close()
+    }, Color.White)
+    text(paint, "${inset.rangeNm} NM", cx - rMap * 0.55f, H - 6 * u, fs * 0.72f, Color(0xFF9AA4B2), Anchor.START, bold = false)
 }
