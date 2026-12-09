@@ -147,6 +147,7 @@ fun MapScreen(
         // Cache the MapLibreMap once (so update() doesn't call getMapAsync repeatedly)
         var mapLibre by remember { mutableStateOf<MapLibreMap?>(null) }
         var didInit by remember { mutableStateOf(false) }
+        var restyle by remember { mutableStateOf<(() -> Unit)?>(null) }
 
         // One-time init for MapLibre
         LaunchedEffect(Unit) {
@@ -270,8 +271,14 @@ fun MapScreen(
                 }
 
                 tryStyleChain()
+                restyle = { tryStyleChain() }
             }
         }
+
+        // A pack installed while the map is open (bundled world map on first launch, a finished
+        // download) is used straight away.
+        val packsChanged by BasemapPacks.changed.collectAsState()
+        LaunchedEffect(packsChanged) { if (packsChanged > 0) restyle?.invoke() }
 
         AndroidView(
             modifier = Modifier.fillMaxSize(),

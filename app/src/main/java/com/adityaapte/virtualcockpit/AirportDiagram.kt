@@ -166,7 +166,7 @@ fun AirportDiagram(
         }
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(
-            (if (ground != null) "© OpenStreetMap · " else "") + "generated · not for navigation" + if (ground == null) " · no taxiways saved" else "",
+            (if (ground != null) "© OpenStreetMap · not for nav" else "Not for nav · no taxiways saved"),
             color = if (ground == null) Av.amber else pal.dim,
             modifier = Modifier.fillMaxWidth().background(pal.bg),
         ) {

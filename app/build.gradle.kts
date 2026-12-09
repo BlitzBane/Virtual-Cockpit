@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 31
-        versionName = "2.1.4"
+        versionCode = 32
+        versionName = "2.1.5"
     }
 
     signingConfigs {
@@ -73,7 +73,7 @@ android {
 
     androidResources {
         // Keep the large CSVs uncompressed-friendly; default is fine for now
-        noCompress += listOf("csv")
+        noCompress += listOf("csv", "pmtiles")
     }
 }
 

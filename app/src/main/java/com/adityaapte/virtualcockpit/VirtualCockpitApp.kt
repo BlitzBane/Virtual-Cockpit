@@ -19,5 +19,7 @@ class VirtualCockpitApp : Application() {
     override fun onCreate() {
         super.onCreate()
         MapLibre.getInstance(this, "DUMMY_KEY", WellKnownTileServer.MapLibre)
+        // Bundled world overview map: copy into place once (about a second), off the main thread.
+        Thread({ runCatching { BasemapPacks.ensureBundled(this) } }, "bundled-map").start()
     }
 }

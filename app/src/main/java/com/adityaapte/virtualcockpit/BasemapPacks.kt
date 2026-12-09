@@ -119,10 +119,33 @@ object BasemapPacks {
         verify(part)?.let { part.delete(); error("copy check failed: $it") }
         file(ctx, p).delete()
         if (!part.renameTo(file(ctx, p))) { part.delete(); error("could not move the pack into place") }
+        changed.value++
         return p
     }
 
     fun installed(ctx: Context) = PACKS.filter { isInstalled(ctx, it) }
+
+    /** Bumps when a pack is installed in the background (the map re-applies its style). */
+    val changed = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /**
+     * The world overview (zoom 0-6) ships inside the app (assets/basemaps, fetched in CI), so the
+     * map works offline from the first launch. Copied once into the pack folder, where MapLibre
+     * reads it like a downloaded pack. Runs off the main thread; safe to call on every start.
+     */
+    @Synchronized
+    fun ensureBundled(ctx: Context) {
+        val p = PACKS.first { it.id == "world-low" }
+        if (isInstalled(ctx, p)) return
+        val asset = "basemaps/${p.id}.pmtiles"
+        val tmp = File(dir(ctx), "${p.id}.pmtiles.bundled")
+        val ok = runCatching {
+            ctx.assets.open(asset).use { input -> tmp.outputStream().use { out -> input.copyTo(out, 1 shl 20) } }
+        }.isSuccess
+        if (!ok || verify(tmp) != null) { tmp.delete(); return }   // not bundled in this build
+        file(ctx, p).delete()
+        if (tmp.renameTo(file(ctx, p))) changed.value++ else tmp.delete()
+    }
 
     fun enabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true)
     fun setEnabled(ctx: Context, on: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
@@ -218,6 +241,7 @@ object BasemapPacks {
             target.delete()
             if (part.renameTo(target) && verify(target) == null) {
                 prefs.edit().remove(idKey(p)).apply()
+                changed.value++
                 return State.Installed(target.length())
             }
         }
@@ -234,7 +258,7 @@ object BasemapPacks {
         part.delete()
         return if (why == null) {
             target.delete()
-            if (tmp.renameTo(target)) State.Installed(target.length())
+            if (tmp.renameTo(target)) { changed.value++; State.Installed(target.length()) }
             else { tmp.delete(); State.Failed("Downloaded, but could not move the pack into place.") }
         } else {
             tmp.delete()

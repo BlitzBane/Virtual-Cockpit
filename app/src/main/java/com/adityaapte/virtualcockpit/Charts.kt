@@ -326,22 +326,19 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
     }
 
     Column(modifier.fillMaxSize().background(Av.bg)) {
-        // One toolbar row: airport, the charts for it (scrolls), then view toggles.
-        Row(
+        // Toolbar: airport, its charts, then view toggles. Wraps instead of scrolling, so no chip
+        // is ever hidden on a narrow phone.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 6.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             airports.forEach { a -> AvChip(a, selected = a == apt, color = Av.green) { apt = a } }
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { it0 ->
-                    AvChip(it0.label.take(28), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) Av.text else Av.cyan) { sel = it0 }
-                }
+            items.forEach { it0 ->
+                AvChip(it0.label.take(24), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) Av.text else Av.cyan) { sel = it0 }
             }
             if (sel is ChartItem.Pdf) AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
-            if (sel != null) AvChip("FULL") { full = true }
+            if (sel != null) AvChip("FULL ⤢") { full = true }
         }
         if (items.isEmpty()) {
             Text(
@@ -385,8 +382,8 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             }
         }
         if (sel is ChartItem.Pdf) Text(
-            "Reference only · not for navigation · check the AIRAC date",
-            color = Av.amber, fontSize = 11.sp, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(6.dp)
+            "Reference only · not for nav · check AIRAC",
+            color = Av.amber, fontSize = 10.sp, maxLines = 1, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }

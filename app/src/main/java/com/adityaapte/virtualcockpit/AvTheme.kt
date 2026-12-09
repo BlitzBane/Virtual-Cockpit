@@ -125,7 +125,8 @@ fun Accordion(title: String, color: Color = Av.dim, startOpen: Boolean = false, 
             Modifier.clickable { open = !open }.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text((if (open) "▾ " else "▸ ") + title, color = color, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text((if (open) "▾ " else "▸ ") + title, color = color, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         if (open) androidx.compose.foundation.layout.Box(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp)) { content() }
     }

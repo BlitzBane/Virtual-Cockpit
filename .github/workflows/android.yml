@@ -43,6 +43,17 @@ jobs:
           cp "app/src/main/assets/fonts/Noto Sans Regular/"*.pbf "$d/"
           ls -la "app/src/main/assets/fonts/Noto Sans Regular"
 
+      # World overview basemap (zoom 0-6, ~45 MB, OpenStreetMap / Protomaps, ODbL) bundled in the
+      # app so the map works offline from first launch. Copied to the packs folder on first start.
+      - name: Fetch bundled world map
+        run: |
+          set -e
+          d="app/src/main/assets/basemaps"; mkdir -p "$d"
+          curl -sfL --retry 5 -o "$d/world-low.pmtiles" \
+            "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/basemap-packs/world-low.pmtiles"
+          head -c 7 "$d/world-low.pmtiles" | grep -q PMTiles
+          ls -la "$d"
+
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 
