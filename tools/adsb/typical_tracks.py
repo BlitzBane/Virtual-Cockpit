@@ -42,7 +42,8 @@ def main():
     for (apt, kind, rwy, b), tracks in groups.items():
         if len(tracks) < MIN_FLIGHTS:
             continue
-        tracks = tracks[:200]
+        total = len(tracks)
+        tracks = tracks[:200]   # medoid search is quadratic
         # Medoid: the real flown track closest on average to the others.
         best, bs = None, 1e18
         for i, t in enumerate(tracks):
@@ -52,7 +53,7 @@ def main():
         spread = sorted(track_dist(best, u) for u in tracks)[len(tracks) // 2]
         if spread > 8:   # too scattered to call a typical path (vectors)
             continue
-        res[apt].append({"kind": kind, "rwy": rwy, "dir": b, "n": len(tracks), "spreadNm": round(spread, 1), "pts": best})
+        res[apt].append({"kind": kind, "rwy": rwy, "dir": b, "n": total, "spreadNm": round(spread, 1), "pts": best})
     for apt in res:
         res[apt].sort(key=lambda r: (r["kind"], r["rwy"], -r["n"]))
     doc = {"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "files": len(files),

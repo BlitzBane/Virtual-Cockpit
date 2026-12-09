@@ -13,7 +13,12 @@ object NatTracks {
     data class Track(val letter: String, val points: List<Point>, val eastLevels: List<Int>, val westLevels: List<Int>) {
         val coords get() = points.filter { it.hasPos }
         val direction get() = when { westLevels.isNotEmpty() && eastLevels.isEmpty() -> "WEST"; eastLevels.isNotEmpty() && westLevels.isEmpty() -> "EAST"; else -> "" }
-        val route get() = points.joinToString(" ") { it.name ?: "%02d/%02d".format(it.lat!!.toInt(), (-it.lon!!).toInt()) }
+        val route get() = points.joinToString(" ") { p ->
+            p.name ?: run {
+                val d = p.lat!!.toInt(); val m = Math.round((p.lat - d) * 60).toInt()
+                (if (m == 0) "%02d".format(d) else "%02d%02d".format(d, m)) + "/%02d".format(Math.round(-p.lon!!).toInt())
+            }
+        }
     }
     data class Message(val tracks: List<Track>, val validFromUtcMs: Long?, val validToUtcMs: Long?, val tmi: String?)
 
