@@ -28,7 +28,10 @@ object TerrainStore {
         val samples = Terrain.samples(pts, 2.0, listOf(-8.0, -4.0, 0.0, 4.0, 8.0))
         // Preferred: the worldwide tiles built in CI (a few MB along any route, seconds to fetch).
         DemTiles.elevationsFt(ctx, samples.map { it.lat to it.lon }, progress)?.let { elevFt ->
-            return save(ctx, p, samples, elevFt, "ETOPO 2022 tiles")
+            // Grid MORA from the highest point of the WHOLE 1 x 1 degree cell, not just the corridor samples.
+            val cells = samples.map { kotlin.math.floor(it.lat).toInt() to kotlin.math.floor(it.lon).toInt() }.distinct()
+            val cellMax = cells.associateWith { (la, lo) -> DemTiles.cellMaxFt(ctx, la, lo) ?: 0.0 }
+            return save(ctx, p, samples, elevFt, "terrain tiles", cellMax)
         }
         // Fallback: Open-Meteo point elevations (slow on long routes because of its rate limit).
         // Elevations already fetched (any plan) are cached by position, so a retry after an error or
@@ -70,9 +73,12 @@ object TerrainStore {
         return save(ctx, p, samples, elev, "Open-Meteo")
     }
 
-    private fun save(ctx: Context, p: FlightPlan, samples: List<Terrain.Sample>, elev: List<Double>, src: String): String {
+    private fun save(ctx: Context, p: FlightPlan, samples: List<Terrain.Sample>, elev: List<Double>, src: String,
+                     cellMaxFt: Map<Pair<Int, Int>, Double>? = null): String {
         val prof = Terrain.profile(samples, elev)
-        val grid = Terrain.gridMora(samples, elev)
+        val grid = Terrain.gridMora(samples, elev).let { g ->
+            if (cellMaxFt == null) g else g.mapValues { (k, v) -> cellMaxFt[k]?.let { maxOf(v, Terrain.mora(it)) } ?: v }
+        }
         file(ctx, p.id).writeText(JSONObject()
             .put("route", routeKey(p))
             .put("along", JSONArray(prof.map { Math.round(it.first * 10) / 10.0 }))
@@ -106,7 +112,7 @@ object DemTiles {
     private const val BASE = "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/terrain-dem60/"
     private const val TILE = 10
     private const val RES = 60
-    const val ATTRIBUTION = "Terrain: ETOPO 2022, NOAA NCEI (public domain)"
+    const val ATTRIBUTION = "Terrain: Copernicus GLO-90 (DLR/Airbus, EU/ESA) and ETOPO 2022 (NOAA NCEI)"
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "dem").apply { mkdirs() }
 
@@ -157,6 +163,21 @@ object DemTiles {
         if (loaded.size > 12) loaded.clear()   // a 10-degree tile is 720 KB in memory
         loaded[name] = arr
         return arr
+    }
+
+    /** Highest point (ft) of the 1 x 1 degree cell with south-west corner ([lat], [lon]); null if its tile is unavailable. */
+    fun cellMaxFt(ctx: Context, lat: Int, lon: Int): Double? {
+        val have = index(ctx) ?: return null
+        val n = tileName(lat + 0.5, lon + 0.5)
+        if (n !in have) return 0.0
+        val t = runCatching { tile(ctx, n) }.getOrNull() ?: return null
+        val s = n.substringBefore('_').toInt(); val w = n.substringAfter('_').toInt()
+        val size = TILE * RES
+        val r0 = (s + TILE - (lat + 1)) * RES
+        val c0 = (lon - w) * RES
+        var m = 0
+        for (r in r0 until r0 + RES) for (c in c0 until c0 + RES) { val v = t[r * size + c].toInt(); if (v > m) m = v }
+        return m / 0.3048
     }
 
     /**

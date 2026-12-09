@@ -158,7 +158,7 @@ fun SettingsScreen(
                     "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
                     "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
                     "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
-                    "Terrain: ETOPO 2022, NOAA NCEI (public domain; land largely from Copernicus GLO-30). Fallback: Copernicus DEM GLO-90 via the Open-Meteo elevation API (© DLR/ESA, Copernicus programme).\n" +
+                    "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
                     "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                     "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                     "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
