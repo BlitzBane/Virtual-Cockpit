@@ -70,8 +70,12 @@ def load_airports(ap_csv, rw_csv):
                         la, lo = float(r[f"{end}_latitude_deg"]), float(r[f"{end}_longitude_deg"])
                         lb, lob = float(r[f"{opp}_latitude_deg"]), float(r[f"{opp}_longitude_deg"])
                         hdg = brg(la, lo, lb, lob)
+                    try:
+                        tla, tlo = float(r[f"{end}_latitude_deg"]), float(r[f"{end}_longitude_deg"])
+                    except ValueError:
+                        tla = tlo = None
                     if r[f"{end}_ident"]:
-                        aps[icao]["rwys"].append((r[f"{end}_ident"], hdg))
+                        aps[icao]["rwys"].append((r[f"{end}_ident"], hdg, tla, tlo))
                 except (ValueError, KeyError):
                     pass
     return {k: v for k, v in aps.items() if v["rwys"]}
@@ -97,12 +101,22 @@ def nearest_airport(aps, grid, lat, lon, within):
     return best
 
 
-def runway_for(ap, trk):
-    best, bd = None, 30.0
-    for ident, hdg in ap["rwys"]:
+def runway_for(ap, trk, lat, lon):
+    """Runway whose direction matches the track within 30 deg; among parallels (same heading), the one
+    whose extended centreline passes closest to (lat, lon), the first/last low point of the flight."""
+    best, bkey = None, None
+    for ident, hdg, tla, tlo in ap["rwys"]:
         d = abs((trk - hdg + 540) % 360 - 180)
-        if d < bd:
-            best, bd = ident, d
+        if d >= 30:
+            continue
+        if tla is None:
+            xt = 99.0
+        else:
+            dist = dist_nm(tla, tlo, lat, lon)
+            xt = abs(dist * math.sin(math.radians(brg(tla, tlo, lat, lon) - hdg)))
+        key = (round(d / 10), xt)   # heading first (10 deg bins), then lateral offset
+        if bkey is None or key < bkey:
+            best, bkey = ident, key
     return best
 
 
@@ -188,7 +202,7 @@ def fragments(air, aps, dep, arr):
             if dist_nm(p[1], p[2], a["lat"], a["lon"]) > FRAG_NM or p[3] > FRAG_MAX_FT:
                 break
             seq.append((p[1], p[2], p[3]))
-        rw, rs = runway_for(a, f0[5]), resample(seq)
+        rw, rs = runway_for(a, f0[5], f0[1], f0[2]), resample(seq)
         if rw and rs and len(seq) >= 10:
             out.append({"apt": dep, "kind": "DEP", "rwy": rw, "exit": round(brg(a["lat"], a["lon"], seq[-1][0], seq[-1][1])), "t": f0[0], "pts": rs})
     if arr:
@@ -199,7 +213,7 @@ def fragments(air, aps, dep, arr):
                 break
             seq.append((p[1], p[2], p[3]))
         seq.reverse()
-        rw, rs = runway_for(a, f1[5]), resample(seq)
+        rw, rs = runway_for(a, f1[5], f1[1], f1[2]), resample(seq)
         if rw and rs and len(seq) >= 10:
             out.append({"apt": arr, "kind": "ARR", "rwy": rw, "entry": round(brg(a["lat"], a["lon"], seq[0][0], seq[0][1])), "t": f1[0], "pts": rs})
     return out
