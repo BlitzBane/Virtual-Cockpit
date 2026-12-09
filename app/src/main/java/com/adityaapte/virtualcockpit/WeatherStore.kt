@@ -21,6 +21,8 @@ object WeatherStore {
     private const val UA = "VirtualCockpit/2 (Android flight companion)"
     private const val AWC = "https://aviationweather.gov/api/data"
     private const val OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
+    /** Pseudo pressure level for the surface values; Weather.flightLevel maps it to FL000. */
+    const val SURFACE = 1013
     val LEVELS = listOf(500, 300, 250, 200)          // ~FL180, FL300, FL340, FL390
     const val FRESH_MS = 45 * 60_000L
 
@@ -70,7 +72,9 @@ object WeatherStore {
     private fun fetchWinds(ctx: Context, p: FlightPlan): Boolean {
         val fr = listOf(0.0, 0.25, 0.5, 0.75, 1.0)
         val pts = fr.map { intermediatePoint(p.from.lat, p.from.lon, p.to.lat, p.to.lon, it) }
-        val vars = LEVELS.flatMap { l -> listOf("wind_speed_${l}hPa", "wind_direction_${l}hPa", "temperature_${l}hPa") }
+        // Plus the surface (10 m wind, 2 m temperature), stored as level SURFACE = FL000, so air data near the ground is right.
+        val vars = LEVELS.flatMap { l -> listOf("wind_speed_${l}hPa", "wind_direction_${l}hPa", "temperature_${l}hPa") } +
+            listOf("wind_speed_10m", "wind_direction_10m", "temperature_2m")
         val url = OPEN_METEO + "?latitude=" + pts.joinToString(",") { "%.3f".format(java.util.Locale.US, it.first) } +
             "&longitude=" + pts.joinToString(",") { "%.3f".format(java.util.Locale.US, it.second) } +
             "&hourly=" + vars.joinToString(",") + "&wind_speed_unit=kn&forecast_days=3&timeformat=unixtime&timezone=GMT"
@@ -86,6 +90,8 @@ object WeatherStore {
                 .put("dir", h.optJSONArray("wind_direction_${l}hPa"))
                 .put("kt", h.optJSONArray("wind_speed_${l}hPa"))
                 .put("t", h.optJSONArray("temperature_${l}hPa")))
+            lv.put("$SURFACE", JSONObject().put("dir", h.optJSONArray("wind_direction_10m")).put("kt", h.optJSONArray("wind_speed_10m"))
+                .put("t", h.optJSONArray("temperature_2m")))
             out.put(JSONObject().put("f", fr.getOrElse(i) { 0.0 }).put("lat", pts.getOrNull(i)?.first ?: 0.0)
                 .put("lon", pts.getOrNull(i)?.second ?: 0.0).put("levels", lv))
         }
@@ -109,7 +115,7 @@ object WeatherStore {
         val pts = o.getJSONArray("points").let { a ->
             List(a.length()) { i ->
                 val p = a.getJSONObject(i); val lv = p.getJSONObject("levels")
-                WindPoint(p.getDouble("f"), p.getDouble("lat"), p.getDouble("lon"), LEVELS.mapNotNull { l ->
+                WindPoint(p.getDouble("f"), p.getDouble("lat"), p.getDouble("lon"), (LEVELS + SURFACE).mapNotNull { l ->
                     lv.optJSONObject("$l")?.let { s -> LevelSeries(l, nums(s.optJSONArray("dir")), nums(s.optJSONArray("kt")), nums(s.optJSONArray("t"))) }
                 })
             }

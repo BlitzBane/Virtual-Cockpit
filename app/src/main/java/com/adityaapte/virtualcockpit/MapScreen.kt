@@ -105,7 +105,8 @@ fun MapScreen(
         ?: nav.trackDeg ?: 0.0).toFloat()
     val toWp = directTo.to
     val dtgNm: Double? = if (lat != null && lon != null && toWp != null) {
-        distanceNm(lat, lon, toWp.lat, toWp.lon)
+        // Along the active route (airways / as flown), like the status line; straight line otherwise.
+        directTo.remainingNm(lat, lon) ?: distanceNm(lat, lon, toWp.lat, toWp.lon)
     } else null
 
     val gsKtForEta: Double? = nav.groundSpeedKt
@@ -1083,10 +1084,37 @@ private fun distanceOk(a: Point, b: Point): Boolean {
     return (dx * dx + dy * dy) > 1e-10
 }
 
+/**
+ * Route legs drawn as great circles (what aircraft fly), every ~40 NM, with longitudes unwrapped
+ * across the antimeridian so the line does not jump round the world (MapLibre accepts |lon| > 180).
+ */
+private fun greatCirclePath(pts: List<Pair<Double, Double>>): List<Point> {
+    val out = ArrayList<Point>()
+    var prevLon: Double? = null
+    fun add(lat: Double, lon0: Double) {
+        var lon = lon0
+        prevLon?.let { p -> while (lon - p > 180) lon -= 360; while (lon - p < -180) lon += 360 }
+        prevLon = lon
+        out += Point.fromLngLat(lon, lat)
+    }
+    if (pts.isEmpty()) return out
+    add(pts[0].first, pts[0].second)
+    for (i in 1 until pts.size) {
+        val (la1, lo1) = pts[i - 1]; val (la2, lo2) = pts[i]
+        val d = distanceNm(la1, lo1, la2, lo2)
+        val n = (d / 40.0).toInt().coerceIn(1, 400)
+        for (k in 1..n) {
+            val (la, lo) = if (k == n) la2 to lo2 else com.adityaapte.virtualcockpit.navmath.intermediatePoint(la1, lo1, la2, lo2, k.toDouble() / n)
+            add(la, lo)
+        }
+    }
+    return out
+}
+
 private fun directToFeatureCollection(directTo: DirectToPlan): FeatureCollection {
     val pts = directTo.points
     if (directTo.from == null || directTo.to == null) return FeatureCollection.fromFeatures(emptyArray())
-    val feats = mutableListOf(Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })))
+    val feats = mutableListOf(Feature.fromGeometry(LineString.fromLngLats(greatCirclePath(pts.map { it.lat to it.lon }))))
     // As-flown paths use synthetic points (WP01..): draw the line only.
     directTo.via.filterNot { it.name == "DCT" && Regex("WP\\d\\d").matches(it.ident) }.forEach { w ->
         feats += Feature.fromGeometry(Point.fromLngLat(w.lon, w.lat)).apply {

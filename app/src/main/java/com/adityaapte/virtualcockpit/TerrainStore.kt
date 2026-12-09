@@ -11,7 +11,7 @@ import java.net.URL
 /**
  * Terrain along a flight, saved in the Flight Pack: elevations sampled every 2 NM on the route and
  * 4 and 8 NM either side, from the Open-Meteo elevation API (Copernicus DEM GLO-90, free).
- * Stores the corridor profile and 1x1 degree MORA-style values. Not for navigation.
+ * Stores the corridor profile, 1x1 degree MORA-style values and every sample. Not for navigation.
  */
 object TerrainStore {
     data class Data(val profile: List<Pair<Double, Double>>, val gridMora: Map<Pair<Int, Int>, Int>, val routeKey: String,
@@ -26,6 +26,11 @@ object TerrainStore {
     fun fetch(ctx: Context, p: FlightPlan, progress: (String) -> Unit): String {
         val pts = (listOf(p.from) + p.activeVia + p.to).map { it.lat to it.lon }
         val samples = Terrain.samples(pts, 2.0, listOf(-8.0, -4.0, 0.0, 4.0, 8.0))
+        // Preferred: the worldwide tiles built in CI (a few MB along any route, seconds to fetch).
+        DemTiles.elevationsFt(ctx, samples.map { it.lat to it.lon }, progress)?.let { elevFt ->
+            return save(ctx, p, samples, elevFt, "ETOPO 2022 tiles")
+        }
+        // Fallback: Open-Meteo point elevations (slow on long routes because of its rate limit).
         // Elevations already fetched (any plan) are cached by position, so a retry after an error or
         // Open-Meteo's rate limit (HTTP 429) only asks for what is missing.
         val cacheFile = File(ctx.filesDir, "terrain_cache.json")
@@ -62,6 +67,10 @@ object TerrainStore {
             if (cache.length() > 20_000) cacheFile.delete() else cacheFile.writeText(cache.toString())
         }
         val elev = samples.map { cache.optDouble(key(it.lat, it.lon), 0.0) / 0.3048 }
+        return save(ctx, p, samples, elev, "Open-Meteo")
+    }
+
+    private fun save(ctx: Context, p: FlightPlan, samples: List<Terrain.Sample>, elev: List<Double>, src: String): String {
         val prof = Terrain.profile(samples, elev)
         val grid = Terrain.gridMora(samples, elev)
         file(ctx, p.id).writeText(JSONObject()
@@ -73,7 +82,7 @@ object TerrainStore {
                 put(Math.round(sm.lat * 1e4)); put(Math.round(sm.lon * 1e4)); put(elev[i].toInt()) } })
             .toString())
         val top = prof.maxOfOrNull { it.second } ?: 0.0
-        return "highest ${top.toInt()} ft · MORA up to ${grid.values.maxOrNull() ?: 0} ft"
+        return "highest ${top.toInt()} ft · MORA up to ${grid.values.maxOrNull() ?: 0} ft · $src"
     }
 
     fun load(ctx: Context, planId: String): Data? = runCatching {
@@ -86,4 +95,92 @@ object TerrainStore {
     }.getOrNull()
 
     fun deletePlan(ctx: Context, planId: String) { file(ctx, planId).delete() }
+}
+
+/**
+ * Worldwide terrain tiles from this app's "terrain-dem60" release (tools/terrain): 10 x 10 degree
+ * tiles of 60 arc-second MAXIMUM elevation from ETOPO 2022 (NOAA NCEI, public domain). Kept in
+ * files/dem and reused by every plan.
+ */
+object DemTiles {
+    private const val BASE = "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/terrain-dem60/"
+    private const val TILE = 10
+    private const val RES = 60
+    const val ATTRIBUTION = "Terrain: ETOPO 2022, NOAA NCEI (public domain)"
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "dem").apply { mkdirs() }
+
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15_000; readTimeout = 60_000; instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "VirtualCockpit/2")
+    }
+
+    private fun index(ctx: Context): Set<String>? {
+        val f = File(dir(ctx), "index.json")
+        if (!f.isFile) {
+            val c = open(BASE + "dem60-index.json")
+            try {
+                if (c.responseCode != 200) return null
+                val tmp = File(f.parentFile, "index.tmp")
+                c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                tmp.renameTo(f)
+            } catch (e: java.io.IOException) { return null } finally { c.disconnect() }
+        }
+        return runCatching { JSONObject(f.readText()).getJSONArray("tiles").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull()
+    }
+
+    private fun tileName(lat: Double, lon: Double): String {
+        val s = (Math.floor(lat.coerceIn(-90.0, 89.9999) / TILE) * TILE).toInt()
+        val w = (Math.floor((((lon + 540.0) % 360.0) - 180.0) / TILE) * TILE).toInt()
+        return "${s}_$w"
+    }
+
+    private val loaded = java.util.concurrent.ConcurrentHashMap<String, ShortArray>()
+
+    private fun tile(ctx: Context, name: String): ShortArray? {
+        loaded[name]?.let { return it }
+        val f = File(dir(ctx), "$name.bin")
+        if (!f.isFile) {
+            val c = open(BASE + "dem60-$name.bin")
+            try {
+                if (c.responseCode != 200) return null
+                val tmp = File(f.parentFile, "$name.tmp")
+                c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                tmp.renameTo(f)
+            } finally { c.disconnect() }
+        }
+        val n = TILE * RES
+        val bytes = java.util.zip.GZIPInputStream(f.inputStream(), 1 shl 16).use { it.readBytes() }
+        if (bytes.size != n * n * 2) { f.delete(); return null }
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.BIG_ENDIAN).asShortBuffer()
+        val arr = ShortArray(n * n).also { bb.get(it) }
+        if (loaded.size > 12) loaded.clear()   // a 10-degree tile is 720 KB in memory
+        loaded[name] = arr
+        return arr
+    }
+
+    /**
+     * Elevation in feet for each point (max of the ~1.85 km cell it falls in), or null when the tiles
+     * cannot be reached (offline, not published yet): the caller then falls back to Open-Meteo.
+     */
+    fun elevationsFt(ctx: Context, pts: List<Pair<Double, Double>>, progress: (String) -> Unit = {}): List<Double>? {
+        val have = index(ctx) ?: return null
+        val names = pts.map { tileName(it.first, it.second) }
+        val need = names.distinct().filter { it in have }
+        need.forEachIndexed { i, n ->
+            progress("Terrain tiles ${i + 1}/${need.size}")
+            if (!File(dir(ctx), "$n.bin").isFile && runCatching { tile(ctx, n) }.getOrNull() == null) return null
+        }
+        val size = TILE * RES
+        return pts.mapIndexed { i, (lat, lon) ->
+            val n = names[i]
+            if (n !in have) return@mapIndexed 0.0                       // all-sea tile
+            val t = tile(ctx, n) ?: return null
+            val s = n.substringBefore('_').toInt(); val w = n.substringAfter('_').toInt()
+            val lonN = ((lon + 540.0) % 360.0) - 180.0
+            val r = ((s + TILE - lat) * RES).toInt().coerceIn(0, size - 1)
+            val c = ((lonN - w) * RES).toInt().coerceIn(0, size - 1)
+            t[r * size + c] / 0.3048
+        }
+    }
 }

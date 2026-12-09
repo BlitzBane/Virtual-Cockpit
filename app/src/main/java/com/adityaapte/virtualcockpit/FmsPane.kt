@@ -188,10 +188,10 @@ private fun AirPage(nav: NavData, tick: Int) {
         if (d == null || k == null || t == null || d.isNaN() || k.isNaN() || t.isNaN()) null
         else Triple(com.adityaapte.virtualcockpit.navmath.Weather.flightLevel(s.hPa), d to k, t)
     }
-    val fl = (alt / 100).roundToInt()
+    val fl = (alt / 100).roundToInt().coerceAtLeast(0)
     val w = Fms.interpolate(lv, fl) ?: run { R("Forecast has no levels here.", Av.dim); return }
     val (wd, wk, oat) = w
-    val isa = Fms.isaTempC(alt)
+    val isa = Fms.isaTempC(alt.coerceAtLeast(0.0))
     H("FORECAST AT FL%03d · %s, %d NM away".format(fl, fmtUtc(winds.times[i]), distanceNm(lat, lon, pt.lat, pt.lon).roundToInt()))
     R("WIND ${com.adityaapte.virtualcockpit.navmath.Weather.formatWind(wd, wk)} kt", Av.cyan, 15)
     R("OAT ${oat.roundToInt()}°C   ISA ${if (oat - isa >= 0) "+" else ""}${(oat - isa).roundToInt()}°C")
@@ -315,7 +315,9 @@ private fun AtcPage(nav: NavData, tick: Int) {
         H("BOUNDARIES AHEAD          DIST   ETA")
         val now = System.currentTimeMillis()
         ahead.forEach { c ->
-            Cols(("→ " + (c.to?.id ?: "----") + " " + (c.to?.name ?: "outside").take(12)) to 190, "${c.alongNm.roundToInt()}" to 50,
+            val label = c.to?.let { r -> r.id + (r.name.takeIf { it.isNotBlank() && !it.equals(r.id, true) }?.let { " " + it.take(14) } ?: "") }
+                ?: "leaving FIR data"
+            Cols(("→ " + label) to 190, "${c.alongNm.roundToInt()}" to 50,
                 (gs?.let { fmtUtc(now + (c.alongNm / it * 3_600_000).toLong()) } ?: "---") to 60, color = Av.text)
         }
     } else if (dt.to != null) R("No FIR boundary before ${dt.to?.ident}.", Av.dim)

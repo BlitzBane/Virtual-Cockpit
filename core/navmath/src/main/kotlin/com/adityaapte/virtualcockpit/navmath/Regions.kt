@@ -69,6 +69,32 @@ object Regions {
             }
             along += len
         }
+        return clean(out)
+    }
+
+    /**
+     * Tidies raw crossings: regions without an id count as "no FIR"; a dip out of a region and back
+     * within [sliverNm] (gaps and overlaps between neighbouring polygons) is dropped; repeats merge.
+     */
+    fun clean(raw: List<Crossing>, sliverNm: Double = 25.0): List<Crossing> {
+        fun key(r: Region?) = r?.id?.takeIf { it.isNotBlank() }
+        val c = raw.map { if (key(it.to) == null && it.to != null) it.copy(to = null) else it }.toMutableList()
+        var changed = true
+        while (changed) {
+            changed = false
+            var i = 0
+            while (i < c.size - 1) {
+                val a = c[i]; val b = c[i + 1]
+                if (b.alongNm - a.alongNm < sliverNm && key(b.to) == key(a.from)) { c.removeAt(i + 1); c.removeAt(i); changed = true; continue }
+                i++
+            }
+        }
+        val out = mutableListOf<Crossing>()
+        for (x in c) {
+            val prevTo = out.lastOrNull()?.to
+            if (out.isNotEmpty() && key(prevTo) == key(x.to)) continue
+            out += x
+        }
         return out
     }
 }

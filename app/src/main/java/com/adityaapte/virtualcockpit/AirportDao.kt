@@ -29,6 +29,19 @@ interface AirportDao {
         limit: Int
     ): List<AirportEntity>
 
+    /** Visible airports of the given types, biggest first (so a limit drops small fields, not a whole region). */
+    @Query("""
+        SELECT * FROM airports
+        WHERE lat BETWEEN :south AND :north
+          AND lon BETWEEN :west AND :east
+          AND type IN (:types)
+        ORDER BY CASE type WHEN 'large_airport' THEN 0 WHEN 'medium_airport' THEN 1 WHEN 'small_airport' THEN 2 ELSE 3 END
+        LIMIT :limit
+    """)
+    suspend fun inBoundsTyped(
+        south: Double, north: Double, west: Double, east: Double, types: List<String>, limit: Int
+    ): List<AirportEntity>
+
     @Query("SELECT * FROM airports WHERE icao = :icao LIMIT 1")
     suspend fun airportByIcao(icao: String): AirportEntity?
 

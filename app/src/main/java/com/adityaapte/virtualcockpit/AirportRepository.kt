@@ -64,18 +64,20 @@ class AirportRepository private constructor(
         zoom: Double
     ): List<AirportEntity> = withContext(Dispatchers.IO) {
 
-        val limit = when {
-            zoom < 6.0 -> 150
-            zoom < 8.0 -> 300
-            zoom < 10.0 -> 700
-            else -> 1500
+        // Declutter by size as the map zooms out. Without a type filter and order, the row limit used
+        // to keep whichever rows the lat index returned first: every dot bunched on one side.
+        val (types, limit) = when {
+            zoom < 5.0 -> listOf("large_airport") to 400
+            zoom < 7.0 -> listOf("large_airport", "medium_airport") to 600
+            zoom < 9.0 -> listOf("large_airport", "medium_airport", "small_airport") to 900
+            else -> listOf("large_airport", "medium_airport", "small_airport", "heliport", "seaplane_base") to 1500
         }
 
         if (west <= east) {
-            dao.inBounds(south, north, west, east, limit)
+            dao.inBoundsTyped(south, north, west, east, types, limit)
         } else {
-            val left = dao.inBounds(south, north, west, 180.0, limit)
-            val right = dao.inBounds(south, north, -180.0, east, limit)
+            val left = dao.inBoundsTyped(south, north, west, 180.0, types, limit)
+            val right = dao.inBoundsTyped(south, north, -180.0, east, types, limit)
             (left + right).distinctBy { it.id }.take(limit)
         }
     }

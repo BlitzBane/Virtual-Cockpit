@@ -248,8 +248,9 @@ object FlightPackDownloader {
             add(Step("nat", "North Atlantic Tracks (FAA, refresh near departure)"))
         if (us.isNotEmpty()) add(Step("cifp", "${us.joinToString(" ")} SIDs, STARs, approaches (FAA CIFP)"))
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
-        add(Step("terrain", "Terrain profile + MORA (Copernicus DEM)"))
+        // Weather first: it is small and time-critical; terrain can take longer on long routes.
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
+        add(Step("terrain", "Terrain profile + MORA"))
     }
 
     private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }

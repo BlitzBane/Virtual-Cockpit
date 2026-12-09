@@ -28,13 +28,25 @@ object NatStore {
         var m: NatTracks.Message? = null
         for (u in URLS) {
             val body = get(u) ?: continue
-            val t = body.replace("\\r\\n", "\n").replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n")
-            val parsed = NatTracks.parse(t)
-            if (parsed.tracks.isNotEmpty()) { text = t; m = parsed; break }
+            // The NMS feed is a JSON list holding the eastbound and the westbound message: parse each
+            // and keep the one valid now (else the one valid latest), so the tracks and times match.
+            val candidates = runCatching {
+                val a = org.json.JSONArray(body.trim())
+                (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("condition_message")?.takeIf { m -> m.isNotBlank() } }
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?: listOf(body.replace("\\r\\n", "\n").replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n"))
+            val now = System.currentTimeMillis()
+            val parsed = candidates.map { it to NatTracks.parse(it) }.filter { it.second.tracks.isNotEmpty() }
+            val pick = parsed.firstOrNull { (_, pm) -> (pm.validFromUtcMs ?: 0) <= now + 3 * 3_600_000L && now < (pm.validToUtcMs ?: Long.MAX_VALUE) }
+                ?: parsed.maxByOrNull { it.second.validToUtcMs ?: 0L }
+            if (pick != null) { text = pick.first; m = pick.second; break }
         }
         if (text == null || m == null) error("No NAT tracks found at the FAA")
         file(ctx).writeText(text)
-        return "${m.tracks.size} tracks (${m.tracks.joinToString("") { it.letter }})" + (m.validToUtcMs?.let { " valid to ${fmtUtc(it)}" } ?: "")
+        val expired = m.validToUtcMs?.let { it < System.currentTimeMillis() } == true
+        return "${m.tracks.size} tracks (${m.tracks.joinToString("") { it.letter }})" +
+            (m.validToUtcMs?.let { " valid ${m.validFromUtcMs?.let { f -> fmtUtc(f) } ?: "?"}–${fmtUtc(it)}" } ?: "") +
+            (if (expired) " · EXPIRED (next message not out yet)" else "")
     }
 
     fun load(ctx: Context): NatTracks.Message? = runCatching { NatTracks.parse(file(ctx).readText()) }.getOrNull()?.takeIf { it.tracks.isNotEmpty() }
