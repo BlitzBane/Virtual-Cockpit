@@ -62,7 +62,10 @@ object FlightPlanStore {
     }
 
     fun update(ctx: Context, p: FlightPlan) = synchronized(lock) { write(ctx, all(ctx).map { if (it.id == p.id) p else it }) }
-    fun delete(ctx: Context, id: String) = synchronized(lock) { write(ctx, all(ctx).filterNot { it.id == id }) }
+    fun delete(ctx: Context, id: String) = synchronized(lock) {
+        WeatherStore.deletePlan(ctx, id)
+        write(ctx, all(ctx).filterNot { it.id == id })
+    }
 
     private fun write(ctx: Context, list: List<FlightPlan>) {
         val arr = JSONArray()
@@ -135,16 +138,28 @@ object FlightPackDownloader {
 
     /** What is already on the phone for this plan, without downloading anything. */
     fun status(ctx: Context, p: FlightPlan): PackState = PackState(p.id, steps(ctx, p).map { s ->
-        if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+        if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = if (s.key == "wx") wxAge(ctx, p) else "On this phone") else s
     }, false)
 
-    fun start(ctx: Context, plan: FlightPlan, force: Boolean = false) {
+    private fun wxAge(ctx: Context, p: FlightPlan): String {
+        val ms = WeatherStore.route(ctx, p.id)?.fetchedMs ?: return "On this phone"
+        val min = (System.currentTimeMillis() - ms) / 60_000
+        return "Fetched " + when { min < 1 -> "just now"; min < 120 -> "$min min ago"; else -> "${min / 60} h ago" }
+    }
+
+    /** Refreshes only the weather of a plan (other steps untouched). */
+    fun refreshWeather(ctx: Context, plan: FlightPlan) = start(ctx, plan, force = false, only = setOf("wx"))
+
+    fun start(ctx: Context, plan: FlightPlan, force: Boolean = false, only: Set<String>? = null) {
         if (isRunning(plan.id)) return
         val app = ctx.applicationContext
         // Anything already on the phone (from this flight or another one sharing an airport)
         // is ticked before the run starts, so the count never drops and only gaps download.
         val initial = steps(app, plan).map { s ->
-            if (!force && alreadyDone(app, plan, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+            if (only != null && s.key !in only) {
+                if (alreadyDone(app, plan, s.key)) s.copy(st = St.DONE, detail = "On this phone") else s
+            } else if (only == null && !force && alreadyDone(app, plan, s.key) && !(s.key == "wx" && !WeatherStore.isFresh(app, plan)))
+                s.copy(st = St.DONE, detail = "On this phone") else s
         }
         publish(PackState(plan.id, initial, true))
         jobs[plan.id] = scope.launch {
@@ -154,9 +169,9 @@ object FlightPackDownloader {
                 publish(PackState(plan.id, cur, true))
             }
             for (s in initial) {
-                if (s.st == St.DONE) continue
+                if (s.st == St.DONE || (only != null && s.key !in only)) continue
                 // Another flight's download may have fetched this airport since we started.
-                if (!force && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
+                if (!force && s.key != "wx" && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
                 var attempt = 0
                 while (true) {
                     set(s.key, St.RUNNING, if (attempt == 0) null else "Retry $attempt of ${BACKOFF_MS.size}")
@@ -181,6 +196,7 @@ object FlightPackDownloader {
             add(Step("taxi:${w.ident}", "${w.ident} taxi map (OpenStreetMap)"))
         }
         add(Step("route", "Route map ${p.from.ident} → ${p.to.ident}"))
+        add(Step("wx", "Weather: METAR, TAF, winds aloft"))
     }
 
     private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
@@ -192,6 +208,7 @@ object FlightPackDownloader {
             key.startsWith("ad2:") -> AipStore.has(ctx, icao) && ChartStore.list(ctx, icao).isNotEmpty()
             key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
             key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
+            key == "wx" -> WeatherStore.route(ctx, p.id) != null
             else -> false
         }
     }
@@ -216,6 +233,10 @@ object FlightPackDownloader {
                 routeMap(ctx, p, progress)
                 FlightPlanStore.get(ctx, p.id)?.let { FlightPlanStore.update(ctx, it.copy(routeMapDone = true)) }
                 St.DONE to "Corridor ±45 NM, zoom 10"
+            }
+            key == "wx" -> {
+                progress("Fetching METAR, TAF and winds aloft…")
+                St.DONE to WeatherStore.fetch(ctx, p)
             }
             else -> St.SKIPPED to null
         }

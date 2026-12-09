@@ -61,6 +61,18 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
             )
         }
 
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val wx = remember(ad.icao) { WeatherStore.airport(ctx, ad.icao) }
+        if (wx != null && (wx.metar != null || wx.taf != null)) {
+            val min = (System.currentTimeMillis() - wx.fetchedMs) / 60_000
+            Accordion("WX  ·  saved ${if (min < 120) "$min min" else "${min / 60} h"} ago", color = if (min > 180) Av.amber else Av.dim) {
+                Column {
+                    wx.metar?.let { Text(it, color = Av.text, fontSize = 11.sp, fontFamily = Av.mono) }
+                    wx.taf?.let { Text(it, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono) }
+                }
+            }
+        }
+
         Section("RUNWAYS") {
             // Fits a phone width without sideways scrolling; notes go on a line under the runway.
             Column {

@@ -354,6 +354,42 @@ private fun SelectedFlight(
                 AvButton("BROWSE") { onBrowse(w.ident) }
             }
         }
+        WeatherSection(p, pack)
+    }
+}
+
+/** Saved METAR/TAF and winds aloft for a flight; readable in airplane mode. */
+@Composable
+fun WeatherSection(p: FlightPlan, pack: FlightPackDownloader.PackState?) {
+    val ctx = LocalContext.current
+    val wxDone = pack?.steps?.firstOrNull { it.key == "wx" }?.st
+    val ids = listOf(p.from.ident, p.to.ident).distinct()
+    val airports = remember(p.id, wxDone) { ids.mapNotNull { WeatherStore.airport(ctx, it) } }
+    val winds = remember(p.id, wxDone) { WeatherStore.route(ctx, p.id) }
+    if (airports.isEmpty() && winds == null) return
+    val fetched = winds?.fetchedMs ?: airports.maxOf { it.fetchedMs }
+    val ageMin = (System.currentTimeMillis() - fetched) / 60_000
+    val age = when { ageMin < 1 -> "just now"; ageMin < 120 -> "$ageMin min ago"; else -> "${ageMin / 60} h ago" }
+    Accordion("WEATHER  ·  saved $age", color = if (ageMin > 180) Av.amber else Av.dim) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            airports.forEach { a ->
+                Text(a.metar ?: "${a.icao}: no METAR published", color = if (a.metar != null) Av.text else Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+                a.taf?.let { Text(it, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono) }
+            }
+            winds?.let { WeatherStore.summary(it, System.currentTimeMillis()) }?.let { (t, rows) ->
+                val hh = java.text.SimpleDateFormat("HH'Z' dd MMM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(t))
+                Text("WINDS ALOFT  ·  forecast for $hh, mid-route", color = Av.dim, fontSize = 11.sp)
+                rows.forEach { r ->
+                    val comp = if (r.tailKt >= 0) "tail ${r.tailKt}" else "head ${-r.tailKt}"
+                    Text("FL%03d  %-7s  %-8s  %s".format(r.fl, r.wind, comp, r.tempC?.let { "$it°C" } ?: ""),
+                        color = Av.cyan, fontSize = 12.sp, fontFamily = Av.mono)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("NOAA aviationweather.gov · Open-Meteo (CC BY 4.0) · not for nav", color = Av.dim, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                AvChip("REFRESH", enabled = pack?.running != true) { FlightPackDownloader.refreshWeather(ctx, p) }
+            }
+        }
     }
 }
 

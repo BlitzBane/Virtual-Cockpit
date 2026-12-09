@@ -154,6 +154,7 @@ fun SettingsScreen(
             Body(
                 "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
                     "Flight-number routes: Virtual Radar Server standing data (CC0).\n" +
+                    "Weather: NOAA aviationweather.gov (public domain); winds aloft: Open-Meteo.com (CC BY 4.0).\n" +
                     "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                     "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                     "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
