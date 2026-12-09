@@ -29,8 +29,16 @@ jobs:
             || curl -sfL --retry 3 -A "VirtualCockpit-CI" -o /tmp/nat.html https://www.notams.faa.gov/common/nat.html
           ls -la /tmp/nat.html
           file /tmp/nat.html
-          # Public NOTAM text: print its shape so the parser can be checked against it.
-          head -c 2500 /tmp/nat.html; echo
+          # nms.aim.faa.gov is a single-page app: list the script bundles and the API paths they call.
+          for js in $(grep -o 'src="[^"]*\.js"' /tmp/nat.html | sed 's/src="//; s/"$//'); do
+            echo "bundle: $js"
+            curl -sfL "https://nms.aim.faa.gov/$js" -o /tmp/b.js || continue
+            grep -oE '"(https?://[^"]{0,80}|/[a-zA-Z0-9_/.-]{0,80})(nat|NAT|track|Track|api|notam)[a-zA-Z0-9_/.?=&-]{0,80}"' /tmp/b.js | sort -u | head -60
+            grep -oE '.{60}[Nn]at[A-Z][a-zA-Z]*.{60}' /tmp/b.js | head -20
+          done
+          for u in https://nms.aim.faa.gov/api/nat https://nms.aim.faa.gov/nmsapi/nat https://nms.aim.faa.gov/api/v1/nat https://nms.aim.faa.gov/nat/tracks; do
+            echo "probe $u: $(curl -s -o /tmp/p.out -w '%{http_code} %{content_type}' "$u")"; head -c 300 /tmp/p.out; echo
+          done
       - name: Parse
         env:
           NAT_HTML: /tmp/nat.html
