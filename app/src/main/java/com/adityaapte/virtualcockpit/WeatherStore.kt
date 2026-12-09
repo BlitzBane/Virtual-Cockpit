@@ -21,7 +21,7 @@ object WeatherStore {
     private const val UA = "VirtualCockpit/2 (Android flight companion)"
     private const val AWC = "https://aviationweather.gov/api/data"
     private const val OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
-    val LEVELS = intArrayOf(500, 300, 250, 200)          // ~FL180, FL300, FL340, FL390
+    val LEVELS = listOf(500, 300, 250, 200)          // ~FL180, FL300, FL340, FL390
     const val FRESH_MS = 45 * 60_000L
 
     data class AirportWx(val icao: String, val metar: String?, val taf: String?, val fetchedMs: Long)
