@@ -52,7 +52,7 @@ object FlightRoutes {
         for ((cs, codes) in hits) {
             val wps = codes.map { repo.findWaypoint(it) }
             if (wps.any { it == null }) { unresolved = Result.Unresolved(cs, codes); continue }
-            FlightNumbers.legs(wps.map { it!! }).forEach { (a, b) -> legs += Leg(cs, a, b) }
+            wps.map { it!! }.zipWithNext().forEach { (a, b) -> legs += Leg(cs, a, b) }
         }
         if (legs.isNotEmpty()) Result.Found(legs) else unresolved ?: Result.NotFound
     }
