@@ -367,6 +367,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             onDismissRequest = { full = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
+            androidx.compose.runtime.DisposableEffect(Unit) { ScreenIdle.hold(true); onDispose { ScreenIdle.hold(false) } }
             // Edge-to-edge dialog: keep the controls clear of the status bar, cutout and nav bar.
             Column(Modifier.fillMaxSize().background(Av.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(

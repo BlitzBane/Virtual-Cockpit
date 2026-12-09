@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * fallback takes over. Channel names match [CabinSensors.State.channels].
  */
 enum class AppFeature(val label: String, val channel: String, val fallback: String, val core: String? = null, val defaultOn: Boolean = true) {
+    KEEP_SCREEN_ON("Keep the screen on while the app is open", "Display", "Phone's normal screen timeout and lock"),
+    SCREEN_DIM("Dim after 2 min without a touch (saves battery; tap to brighten)", "Display", "Full brightness all the time"),
     GPS_ATTITUDE("GPS attitude (airliner bank/pitch)", "GNSS", "Phone-sensor attitude", DataSources.GPS_ATTITUDE),
     DEAD_RECKONING("Dead reckoning when GPS drops", "GNSS", "Position freezes at the last fix"),
     WINDOW_SIDE("Window side from satellite shadowing", "GNSS", "Not shown"),
@@ -114,7 +116,7 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
             color = Av.dim, fontSize = 10.sp)
         AppFeature.entries.groupBy { it.channel }.forEach { (channel, list) ->
             val avail = when (channel) {
-                "Flight Pack", "Internet", "Wi-Fi" -> true
+                "Display", "Flight Pack", "Internet", "Wi-Fi" -> true
                 else -> channels[channel]
             }
             val status = when (avail) { true -> "available"; false -> "not on this phone"; null -> "checking" }
