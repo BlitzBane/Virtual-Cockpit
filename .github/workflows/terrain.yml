@@ -7,8 +7,7 @@ name: Worldwide terrain tiles
 on:
   push:
     paths:
-      - "tools/terrain/**"
-      - ".github/workflows/terrain.yml"
+      - "tools/terrain/build_dem.py"
   workflow_dispatch:
 
 jobs:
