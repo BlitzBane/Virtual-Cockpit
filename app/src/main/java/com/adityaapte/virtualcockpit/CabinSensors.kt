@@ -74,11 +74,14 @@ object CabinSensors {
     val state: StateFlow<State> = _s.asStateFlow()
     private var started = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Written by the sensor thread, read by the 1 s tick on Dispatchers.Default: always under [lock].
+    private val lock = Any()
     private val gWin = ArrayDeque<Pair<Long, Double>>()
     private val pressHist = ArrayDeque<Pair<Long, Double>>()
+    private fun gSnapshot(): List<Double> = synchronized(lock) { gWin.map { it.second } }
     private val watch = InterferenceWatch()
     private var lastLogMinute = -1L
-    private var rollPeak = 0.0
+    @Volatile private var rollPeak = 0.0
     private var maxGsSeen = 0.0
     private var audio: AudioRecord? = null
     private val tone = EngineTone()
@@ -122,8 +125,10 @@ object CabinSensors {
                 when (e.sensor.type) {
                     Sensor.TYPE_ACCELEROMETER -> {
                         val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / 9.80665
-                        gWin.addLast(now to g)
-                        while (gWin.isNotEmpty() && gWin.first().first < now - 10_000) gWin.removeFirst()
+                        synchronized(lock) {
+                            gWin.addLast(now to g)
+                            while (gWin.isNotEmpty() && gWin.first().first < now - 10_000) gWin.removeFirst()
+                        }
                         _s.update { it.copy(g = g, gMin = minOf(it.gMin ?: g, g), gMax = maxOf(it.gMax ?: g, g)) }
                     }
                     Sensor.TYPE_LINEAR_ACCELERATION -> {
@@ -132,10 +137,13 @@ object CabinSensors {
                     }
                     Sensor.TYPE_PRESSURE -> {
                         val p = e.values[0].toDouble()
-                        pressHist.addLast(now to p)
-                        while (pressHist.isNotEmpty() && pressHist.first().first < now - 30_000) pressHist.removeFirst()
+                        val first = synchronized(lock) {
+                            pressHist.addLast(now to p)
+                            while (pressHist.isNotEmpty() && pressHist.first().first < now - 30_000) pressHist.removeFirst()
+                            pressHist.first()
+                        }
                         val alt = Cabin.pressureAltitudeFt(p)
-                        val rate = pressHist.first().let { (t0, p0) -> if (now - t0 > 10_000) (alt - Cabin.pressureAltitudeFt(p0)) / ((now - t0) / 60_000.0) else null }
+                        val rate = first.let { (t0, p0) -> if (now - t0 > 10_000) (alt - Cabin.pressureAltitudeFt(p0)) / ((now - t0) / 60_000.0) else null }
                         _s.update { it.copy(cabinHpa = p, cabinAltFt = alt, cabinRateFpm = rate) }
                     }
                     Sensor.TYPE_LIGHT -> _s.update { it.copy(lux = e.values[0].toDouble()) }
@@ -191,7 +199,8 @@ object CabinSensors {
     }
 
     private fun tick(ctx: Context, now: Long, nav: NavData) {
-        val rms = Cabin.rmsG(gWin.map { it.second })
+        val gs10 = gSnapshot()
+        val rms = Cabin.rmsG(gs10)
         val cls = Cabin.turbulence(rms)
         val gs = nav.groundSpeedKt ?: 0.0
         var s = _s.value.copy(rmsG = rms, turb = cls)
@@ -210,7 +219,7 @@ object CabinSensors {
         if (gs in 60.0..120.0 && maxGsSeen < 120 && tone.median() != null) { tone.captureTakeoff(); s = s.copy(toneRefHz = tone.referenceHz) }
         // Touchdown: after having flown (>150 kt), the peak g of the last 10 s when GS drops below 100 kt.
         if (tdOn && maxGsSeen > 150 && gs < 100 && gs > 20 && s.touchdownG == null) {
-            val peak = gWin.maxOfOrNull { it.second }
+            val peak = gs10.maxOrNull()
             s = s.copy(touchdownG = peak)
             peak?.let { p -> logEvent("touchdown_g", "%.2f".format(p)) }
         }

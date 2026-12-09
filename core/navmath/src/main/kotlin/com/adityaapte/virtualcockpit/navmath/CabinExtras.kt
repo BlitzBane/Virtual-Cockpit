@@ -91,19 +91,19 @@ object Spectrum {
  * tone heard on the takeoff roll gives a relative N1 (takeoff N1 is typically about 90-95 %).
  */
 class EngineTone(private val takeoffN1Pct: Double = 92.0) {
-    var referenceHz: Double? = null; private set
+    @Volatile var referenceHz: Double? = null; private set
     private val recent = ArrayDeque<Double>()
 
     /** Feed one tonal peak; returns the median tone of the last few blocks. */
-    fun onPeak(hz: Double?): Double? {
+    @Synchronized fun onPeak(hz: Double?): Double? {
         if (hz != null) { recent.addLast(hz); while (recent.size > 7) recent.removeFirst() }
         return median()
     }
-    fun median(): Double? = recent.takeIf { it.size >= 3 }?.sorted()?.let { it[it.size / 2] }
+    @Synchronized fun median(): Double? = recent.takeIf { it.size >= 3 }?.sorted()?.let { it[it.size / 2] }
     /** Call once during the takeoff roll (high power): the current tone becomes the reference. */
-    fun captureTakeoff() { median()?.let { referenceHz = it } }
-    fun setReference(hz: Double?) { referenceHz = hz }
-    fun n1Pct(hz: Double?): Double? {
+    @Synchronized fun captureTakeoff() { median()?.let { referenceHz = it } }
+    @Synchronized fun setReference(hz: Double?) { referenceHz = hz }
+    @Synchronized fun n1Pct(hz: Double?): Double? {
         val r = referenceHz ?: return null
         val h = hz ?: return null
         return (h / r * takeoffN1Pct).coerceIn(0.0, 110.0)
