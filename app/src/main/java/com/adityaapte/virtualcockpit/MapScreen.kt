@@ -704,7 +704,7 @@ private fun setupStyle(
 
     style.addLayer(
         SymbolLayer(AIRPORT_LABEL_LAYER_ID, AIRPORT_SRC_ID).withProperties(
-            textField(get("label")),
+            textField(Expression.step(Expression.zoom(), get("label"), Expression.stop(ZOOM_ALLOW_NAMES, get("full")))),
             textSize(
                 Expression.interpolate(
                     Expression.linear(), Expression.zoom(),
@@ -771,8 +771,7 @@ private fun setupStyle(
                     zoom = zoom
                 )
 
-                val allowNames =
-                    (zoom >= ZOOM_ALLOW_NAMES) && (rows.size < MAX_ONSCREEN_FOR_NAMES)
+                val allowNames = rows.size < MAX_ONSCREEN_FOR_NAMES
 
                 val features = rows.map { a ->
                     val iata = a.iata?.trim().orEmpty()
@@ -785,16 +784,14 @@ private fun setupStyle(
                         else -> ""
                     }
 
-                    val label = when {
-                        zoom < ZOOM_SHOW_CODES -> ""
-                        allowNames && code.isNotBlank() -> "$code - ${a.name}"
-                        allowNames -> a.name
-                        code.isNotBlank() -> code
-                        else -> a.name
-                    }
+                    // Both texts go on the feature; the layer picks by the zoom shown NOW, so a
+                    // refresh done at another zoom can no longer leave the labels blank.
+                    val short = code.ifBlank { a.name }
+                    val full = if (allowNames && code.isNotBlank()) "$code - ${a.name}" else if (allowNames) a.name else short
 
                     Feature.fromGeometry(Point.fromLngLat(a.lon, a.lat)).also { f ->
-                        f.addStringProperty("label", label)
+                        f.addStringProperty("label", short)
+                        f.addStringProperty("full", full)
                         f.addStringProperty("name", a.name)
                         if (iata.isNotBlank()) f.addStringProperty("iata", iata)
                         if (icao.isNotBlank()) f.addStringProperty("icao", icao)

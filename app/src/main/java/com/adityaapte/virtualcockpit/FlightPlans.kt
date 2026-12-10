@@ -94,6 +94,7 @@ object FlightPlanStore {
 
     fun update(ctx: Context, p: FlightPlan) = synchronized(lock) { write(ctx, all(ctx).map { if (it.id == p.id) p else it }) }
     fun delete(ctx: Context, id: String) = synchronized(lock) {
+        get(ctx, id)?.let { log(ctx, "delete $id ${it.from.ident}-${it.to.ident} ${it.flight.orEmpty()}") }
         WeatherStore.deletePlan(ctx, id)
         TerrainStore.deletePlan(ctx, id)
         write(ctx, all(ctx).filterNot { it.id == id })
@@ -114,17 +115,46 @@ object FlightPlanStore {
             })
         }
         val f = file(ctx)
+        // Safety net: the previous file is kept as plans.json.bak1..3 (newest first), and a write that
+        // would drop more than one plan at once is logged, so a lost list can be found and restored.
+        val before = _plans.value.orEmpty()
+        if (before.size - list.size > 1) log(ctx, "WRITE DROPS ${before.size - list.size} plans: ${before.map { it.id }} -> ${list.map { it.id }}")
+        if (f.isFile && f.length() > 2) runCatching {
+            for (n in 3 downTo 2) File(f.parentFile, "plans.json.bak${n - 1}").takeIf { it.isFile }?.renameTo(File(f.parentFile, "plans.json.bak$n"))
+            f.copyTo(File(f.parentFile, "plans.json.bak1"), overwrite = true)
+        }
         val tmp = File(f.parentFile, f.name + ".tmp")
         tmp.writeText(arr.toString())
         tmp.renameTo(f)
         _plans.value = list
     }
 
-    private fun read(ctx: Context): List<FlightPlan> = runCatching {
+    /** Append-only diagnostics of plan deletions (files/plans_log.txt, small). */
+    private fun log(ctx: Context, msg: String) = runCatching {
+        val f = File(ctx.filesDir, "plans_log.txt")
+        if (f.length() > 64_000) f.delete()
+        f.appendText("${java.time.Instant.now()} $msg\n")
+    }
+
+    /**
+     * Reads plans.json one plan at a time (a bad entry is skipped, not the whole list). If the file
+     * cannot be parsed at all, it is kept aside as plans.json.corrupt-<time> and the newest backup is
+     * used, so the next save can never overwrite the saved flights with an empty list.
+     */
+    private fun read(ctx: Context): List<FlightPlan> {
         val f = file(ctx)
         if (!f.isFile) return emptyList()
+        parse(f)?.let { return it }
+        log(ctx, "plans.json unreadable, trying backups")
+        runCatching { f.copyTo(File(f.parentFile, "plans.json.corrupt-${System.currentTimeMillis()}")) }
+        for (n in 1..3) parse(File(f.parentFile, "plans.json.bak$n"))?.let { log(ctx, "restored from bak$n"); return it }
+        return emptyList()
+    }
+
+    private fun parse(f: File): List<FlightPlan>? = runCatching {
+        if (!f.isFile) return null
         val arr = JSONArray(f.readText())
-        (0 until arr.length()).mapNotNull { i ->
+        (0 until arr.length()).mapNotNull { i -> runCatching {
             val o = arr.getJSONObject(i)
             FlightPlan(
                 id = o.getString("id"),
@@ -143,8 +173,8 @@ object FlightPlanStore {
                 asFlownInfo = o.optString("asFlownInfo").ifBlank { null },
                 routeMode = o.optString("routeMode").ifBlank { null },
             )
-        }
-    }.getOrDefault(emptyList())
+        }.getOrNull() }
+    }.getOrNull()
 
     private fun wpJson(w: Waypoint) = JSONObject().put("ident", w.ident).put("name", w.name).put("lat", w.lat).put("lon", w.lon)
     private fun wpFrom(o: JSONObject): Waypoint? = runCatching {
@@ -187,6 +217,7 @@ object FlightPackDownloader {
         "wx" -> wxAge(ctx, p)
         "typ" -> AdsbStore.typicalSummary(ctx, listOf(p.from.ident, p.to.ident))
         "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlownInfo ?: "On this phone"
+        "nat" -> NatStore.summary(ctx) ?: "On this phone"
         "terrain" -> TerrainStore.load(ctx, p.id)?.summary?.takeIf { it.isNotBlank() }?.let { "On this phone · $it" } ?: "On this phone"
         else -> "On this phone"
     }

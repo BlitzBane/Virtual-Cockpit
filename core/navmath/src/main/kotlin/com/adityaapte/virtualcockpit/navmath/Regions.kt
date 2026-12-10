@@ -76,7 +76,7 @@ object Regions {
      * Tidies raw crossings: regions without an id count as "no FIR"; a dip out of a region and back
      * within [sliverNm] (gaps and overlaps between neighbouring polygons) is dropped; repeats merge.
      */
-    fun clean(raw: List<Crossing>, sliverNm: Double = 25.0): List<Crossing> {
+    fun clean(raw: List<Crossing>, sliverNm: Double = 25.0, holeNm: Double = 600.0): List<Crossing> {
         // An id without letters (VAT-Spy helper shapes such as "4457") is not a FIR: count it as "no FIR".
         fun key(r: Region?) = r?.id?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
         val c = raw.map { if (key(it.to) == null && it.to != null) it.copy(to = null) else it }.toMutableList()
@@ -89,6 +89,17 @@ object Regions {
                 if (b.alongNm - a.alongNm < sliverNm && key(b.to) == key(a.from)) { c.removeAt(i + 1); c.removeAt(i); changed = true; continue }
                 i++
             }
+        }
+        // A stretch with no FIR polygon between two FIRs (VAT-Spy leaves holes where it only has
+        // sub-sectors, e.g. between Bodo Oceanic and Reykjavik) is not a real boundary: X -> none -> Y
+        // becomes X -> Y at the first crossing when the hole is under [holeNm].
+        var i = 0
+        while (i < c.size - 1) {
+            val a = c[i]; val b = c[i + 1]
+            if (key(a.to) == null && key(a.from) != null && key(b.to) != null && b.alongNm - a.alongNm < holeNm) {
+                c[i] = a.copy(to = b.to); c.removeAt(i + 1); continue
+            }
+            i++
         }
         val out = mutableListOf<Crossing>()
         for (x in c) {

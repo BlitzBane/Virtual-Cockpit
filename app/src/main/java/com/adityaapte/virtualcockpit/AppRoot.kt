@@ -80,6 +80,26 @@ private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
         sid = list("route_sid"), star = list("route_star"))
 }
 
+/**
+ * The leg to fly after the route's fixes change (procedure picked, airways toggled). With a valid
+ * GPS fix: the nearest leg, moved on past fixes already passed. Without one (e.g. just after a
+ * restart): the same next fix as before, found by name, so the sequence never jumps back to the start.
+ */
+private fun rejoin(old: DirectToPlan, new: DirectToPlan, nav: NavData): DirectToPlan {
+    if (!new.hasAirways) return new.copy(leg = 0)
+    val pts = new.points
+    val la = nav.lat; val lo = nav.lon
+    if (new.isActive && nav.gpsValid && la != null && lo != null) {
+        val ll = pts.map { it.lat to it.lon }
+        return new.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(ll,
+            com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(ll, la, lo).first, la, lo))
+    }
+    if (!old.hasAirways || !old.isActive) return new.copy(leg = 0)
+    val next = old.legTo?.ident
+    val idx = pts.indexOfFirst { it.ident == next }
+    return new.copy(leg = if (idx >= 1) idx - 1 else 0)
+}
+
 private fun loadNavSource(prefs: android.content.SharedPreferences): NavSource =
     if (loadRoute(prefs).isActive) NavSource.GPS else NavSource.HDG
 
@@ -133,15 +153,8 @@ fun AppRoot(
         if (procLoaded != routeKey) return@LaunchedEffect
         val sid = depSel?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
         val star = arrSel?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
-        if (sid == directTo.sid && star == directTo.star) return@LaunchedEffect
-        var d = directTo.copy(sid = sid, star = star, leg = 0)
-        val la = nav.lat; val lo = nav.lon
-        if (d.isActive && d.hasAirways && la != null && lo != null) {
-            val pts = d.points.map { it.lat to it.lon }
-            d = d.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts,
-                com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo).first, la, lo))
-        }
-        directTo = d
+        if (sid.map { it.ident } == directTo.sid.map { it.ident } && star.map { it.ident } == directTo.star.map { it.ident }) return@LaunchedEffect
+        directTo = rejoin(directTo, directTo.copy(sid = sid, star = star), nav)
     }
 
     // Airway route: move to the next leg when its fix is reached or passed abeam.
@@ -272,14 +285,7 @@ fun AppRoot(
                         },
                         onSetVia = { via ->
                             // Switching AIRWAYS/DIRECT keeps GPS NAV on and rejoins the right leg.
-                            val la = nav.lat; val lo = nav.lon
-                            var d = directTo.copy(via = via, leg = 0)
-                            if (d.isActive && d.hasAirways && la != null && lo != null) {
-                                val pts = d.points.map { it.lat to it.lon }
-                                d = d.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts,
-                                    com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo).first, la, lo))
-                            }
-                            directTo = d
+                            if (via.map { it.ident } != directTo.via.map { it.ident }) directTo = rejoin(directTo, directTo.copy(via = via), nav)
                         }
                     )
                     Section.RELIVE -> ReliveScreen(flight = flight)

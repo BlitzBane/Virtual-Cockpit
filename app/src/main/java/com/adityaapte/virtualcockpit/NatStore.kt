@@ -50,5 +50,12 @@ object NatStore {
             (if (status == "EXPIRED") " (next message not out yet)" else "")
     }
 
+    /** Pack row text for the saved message, with its status now (not at fetch time). */
+    fun summary(ctx: Context): String? = load(ctx)?.let { m ->
+        "${m.tracks.size} tracks (${m.tracks.joinToString("") { it.letter }})" +
+            (m.validToUtcMs?.let { " valid ${m.validFromUtcMs?.let { f -> fmtUtcDay(f) } ?: "?"}–${fmtUtcDay(it)}" } ?: "") +
+            " · " + (natStatus(m.validFromUtcMs, m.validToUtcMs) ?: "validity unknown") + " now"
+    }
+
     fun load(ctx: Context): NatTracks.Message? = runCatching { NatTracks.parse(file(ctx).readText()) }.getOrNull()?.takeIf { it.tracks.isNotEmpty() }
 }

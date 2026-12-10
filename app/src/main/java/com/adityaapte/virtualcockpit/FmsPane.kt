@@ -327,7 +327,7 @@ private fun AtcPage(nav: NavData, tick: Int) {
         H("BOUNDARIES AHEAD          DIST   ETA")
         val now = System.currentTimeMillis()
         ahead.forEach { c ->
-            val label = c.to?.let { r -> r.id + (r.name.takeIf { it.isNotBlank() && !it.equals(r.id, true) }?.let { " " + it.take(14) } ?: "") }
+            val label = c.to?.let { r -> r.id + (r.name.substringBefore(" (").trim().takeIf { it.isNotBlank() && !it.equals(r.id, true) }?.let { " " + it.take(16) } ?: "") }
                 ?: "leaving FIR data"
             Cols(("→ " + label) to 190, "${c.alongNm.roundToInt()}" to 50,
                 (gs?.let { fmtUtc(now + (c.alongNm / it * 3_600_000).toLong()) } ?: "---") to 60, color = Av.text)

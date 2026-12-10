@@ -21,4 +21,15 @@ class RegionsTest {
         assertEquals(80.0, c[0].lon, 0.02)
         assertTrue(kotlin.math.abs(c[0].alongNm - distanceNm(15.0, 75.0, 15.0, 80.0)) < 2.0)
     }
+
+    @Test fun holeBetweenFirsIsNotARow() {
+        // AAAA, then 4 degrees with no polygon (VAT-Spy hole), then BBBB: one crossing A -> B.
+        val a = box("AAAA", 70.0, 10.0, 80.0, 20.0); val b = box("BBBB", 84.0, 10.0, 94.0, 20.0)
+        val c = Regions.crossings(listOf(a, b), listOf(15.0 to 75.0, 15.0 to 90.0))
+        assertEquals(listOf("BBBB"), c.map { it.to?.id })
+        assertEquals(80.0, c[0].lon, 0.05)
+        // A long gap (> 600 NM) stays "no FIR".
+        val far = box("DDDD", 100.0, 10.0, 110.0, 20.0)
+        assertEquals(listOf(null, "DDDD"), Regions.crossings(listOf(a, far), listOf(15.0 to 75.0, 15.0 to 105.0)).map { it.to?.id })
+    }
 }
