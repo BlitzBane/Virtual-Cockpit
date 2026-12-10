@@ -70,15 +70,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Panes that pan by themselves (the map): a page swipe there only starts at the screen edge. */
-private val EDGE_ZONE = 28.dp
-
 /**
  * Swipeable panes without a tab row (Aditya, 10 Dec): drag sideways or tap a dot to change pane;
  * the pane name fades in over the content and out again. Only the selected pane is composed
  * (the map is heavy), so the swipe moves the current pane and springs the next one in.
- * Horizontal drags that a child consumes (chip rows, the map) are left to the child;
- * on [edgeOnly] panes a swipe must start in the outer [EDGE_ZONE].
+ *
+ * On [mapLike] panes (map, charts, taxi) ONE finger swipes panes from anywhere and TWO fingers
+ * move / zoom / rotate the map (Aditya, 10 Dec): single-finger drags are taken before the map sees
+ * them (it gets a cancel), a second finger landing before that leaves the whole gesture to the map,
+ * and taps are never touched. On other panes the child goes first (chip rows and lists still scroll).
  */
 @Composable
 fun <T> SwipePanes(
@@ -86,20 +86,34 @@ fun <T> SwipePanes(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    edgeOnly: (T) -> Boolean = { false },
+    mapLike: (T) -> Boolean = { false },
+    /** Map-like panes where a one-finger VERTICAL drag is blocked too (the map). Elsewhere it goes to the
+     *  child, so lists and generated ILS pictures in CHARTS still scroll. */
+    blockOneFingerPan: (T) -> Boolean = { false },
     content: @Composable (T) -> Unit,
 ) {
     val idx = panes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val offset = remember { Animatable(0f) }
     val nameAlpha = remember { Animatable(0f) }
+    val hintAlpha = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val hintPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
     val slop = LocalViewConfiguration.current.touchSlop
-    val edgePx = with(density) { EDGE_ZONE.toPx() }
     val idxNow by rememberUpdatedState(idx)
     val panesNow by rememberUpdatedState(panes)
     val onSelectNow by rememberUpdatedState(onSelect)
-    val edgeOnlyNow by rememberUpdatedState(edgeOnly)
+    val mapLikeNow by rememberUpdatedState(mapLike)
+    val blockNow by rememberUpdatedState(blockOneFingerPan)
+    var lastHintMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    fun showHint() {
+        val now = System.currentTimeMillis()
+        if (now - lastHintMs < 30_000) return
+        lastHintMs = now
+        scope.launch {
+            hintAlpha.animateTo(1f, tween(180)); delay(1800); hintAlpha.animateTo(0f, tween(500))
+        }
+    }
     // Name overlay only when the pane changes (not on first show).
     var shownIdx by remember { mutableIntStateOf(-1) }
     LaunchedEffect(idx) {
@@ -110,6 +124,12 @@ fun <T> SwipePanes(
             nameAlpha.animateTo(0f, tween(450))
         }
         shownIdx = idx
+        // First time a map-like pane is shown: say once how to move the map.
+        val key = panes.getOrNull(idx)?.first
+        if (key != null && mapLike(key) && !hintPrefs.getBoolean("hint_two_finger", false)) {
+            hintPrefs.edit().putBoolean("hint_two_finger", true).apply()
+            delay(900); showHint()
+        }
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -120,29 +140,41 @@ fun <T> SwipePanes(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val atEdge = down.position.x < edgePx || down.position.x > size.width - edgePx
                         val key = panesNow.getOrNull(idxNow)?.first
-                        if (key != null && edgeOnlyNow(key) && !atEdge) return@awaitEachGesture
-                        // Edge swipes are claimed before the child sees them; elsewhere the child goes first.
-                        val pass = if (atEdge) PointerEventPass.Initial else PointerEventPass.Main
+                        val onMap = key != null && mapLikeNow(key)
+                        // Map-like panes: claimed before the map sees the drag; elsewhere the child goes first.
+                        val pass = if (onMap) PointerEventPass.Initial else PointerEventPass.Main
                         var dx = 0f; var dy = 0f
-                        var dragging = false
+                        var claimed = false      // map-like: one-finger drag taken from the map
+                        var dragging = false     // horizontal pane swipe in progress
                         val id = down.id
                         while (true) {
                             val ev = awaitPointerEvent(pass)
                             val ch = ev.changes.firstOrNull { it.id == id } ?: break
                             if (!ch.pressed) break
-                            if (!dragging) {
-                                if (ch.isConsumed) return@awaitEachGesture      // a child scrolled or panned
-                                val d = ch.positionChange()
+                            if (!claimed && !dragging && ev.changes.count { it.pressed } > 1) return@awaitEachGesture   // 2 fingers: the map's
+                            val d = ch.positionChange()
+                            if (!claimed && !dragging) {
+                                if (!onMap && ch.isConsumed) return@awaitEachGesture   // a child scrolled
                                 dx += d.x; dy += d.y
-                                if (abs(dy) > slop && abs(dy) > abs(dx)) return@awaitEachGesture   // vertical scroll
-                                if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.6f) dragging = true
+                                if (onMap) {
+                                    if (abs(dx) > slop || abs(dy) > slop) {
+                                        if (abs(dx) > abs(dy) * 1.2f) { claimed = true; dragging = true }
+                                        else if (key != null && blockNow(key)) { claimed = true; showHint() }
+                                        else return@awaitEachGesture          // vertical: the child scrolls
+                                    }
+                                } else {
+                                    if (abs(dy) > slop && abs(dy) > abs(dx)) return@awaitEachGesture   // vertical scroll
+                                    if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.6f) dragging = true
+                                }
+                                if (claimed) ev.changes.forEach { it.consume() }
                             } else {
-                                dx += ch.positionChange().x
-                                ch.consume()
-                                val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
-                                scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
+                                ev.changes.forEach { it.consume() }
+                                if (dragging) {
+                                    dx += d.x
+                                    val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
+                                    scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
+                                }
                             }
                         }
                         if (!dragging) return@awaitEachGesture
@@ -173,6 +205,21 @@ fun <T> SwipePanes(
                         alpha = 1f - (abs(offset.value) / widthPx * 0.9f).coerceIn(0f, 0.6f)
                     }
             ) { content(selected) }
+        }
+
+        // "2 fingers to move map": once on the first map-like pane, and when a one-finger drag there is blocked.
+        if (hintAlpha.value > 0.01f) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(top = maxHeight * 0.2f)
+                    .alpha(hintAlpha.value)
+                    .background(Color(0xB30B0F14), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text("2 fingers to move map · 1 finger to change page", color = Color(0xEEE6EDF3), fontSize = 13.sp, fontFamily = Av.mono)
+            }
         }
 
         // Pane name, faint glass pill in the upper middle.

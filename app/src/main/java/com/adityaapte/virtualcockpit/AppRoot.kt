@@ -471,8 +471,8 @@ private fun FlyScreen(
         val setPfdHidden: (Boolean) -> Unit = { pfdHidden = it; uiPrefsFly.edit().putBoolean("pfd_hidden", it).apply() }
 
         // Panes change by swiping (or the dots); the name fades in over the content (Aditya, 10 Dec).
-        // Panes that pan by themselves (map, charts, taxi) only swipe from the screen edge.
-        val edgeOnlyMfd: (MfdPane) -> Boolean = { it == MfdPane.MAP || it == MfdPane.CHARTS || it == MfdPane.GROUND }
+        // Map-like panes (map, charts, taxi): 1 finger swipes panes, 2 fingers move the map.
+        val mapLikeMfd: (MfdPane) -> Boolean = { it == MfdPane.MAP || it == MfdPane.CHARTS || it == MfdPane.GROUND }
         val mfdTabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "NEAREST", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS")
         val mfdContent: @Composable (MfdPane) -> Unit = { p ->
             when (p) {
@@ -485,7 +485,7 @@ private fun FlyScreen(
             }
         }
         val mfd: @Composable (Modifier) -> Unit = { m ->
-            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, edgeOnly = edgeOnlyMfd, content = mfdContent)
+            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, mapLike = mapLikeMfd, blockOneFingerPan = { it == MfdPane.MAP }, content = mfdContent)
         }
 
         // PFD controls (the old softkeys) live in a sheet opened from the ≡ button on the PFD.
@@ -556,7 +556,8 @@ private fun FlyScreen(
                         panes = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAREST", CoverPane.CHARTS to "CHARTS", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
                         selected = coverPane,
                         onSelect = onCoverPane,
-                        edgeOnly = { it == CoverPane.MAP || it == CoverPane.CHARTS || it == CoverPane.GROUND }
+                        mapLike = { it == CoverPane.MAP || it == CoverPane.CHARTS || it == CoverPane.GROUND },
+                        blockOneFingerPan = { it == CoverPane.MAP }
                     ) { p ->
                         when (p) {
                             CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }
