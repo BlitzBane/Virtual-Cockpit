@@ -327,7 +327,9 @@ object FlightPackDownloader {
             key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
-            key == "nat" -> NatStore.load(ctx)?.validToUtcMs?.let { it > System.currentTimeMillis() } == true
+            // Complete only with the message's last part (the TMI is in it): files saved before 2.17.1 kept
+            // part one only (tracks V, W), so they are fetched again.
+            key == "nat" -> NatStore.load(ctx)?.let { m -> m.tmi != null && (m.validToUtcMs ?: 0L) > System.currentTimeMillis() } == true
             key == "typ" -> AdsbStore.typicalFresh(ctx, listOf(p.from.ident, p.to.ident))
             key == "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlown?.isNotEmpty() == true
             else -> false

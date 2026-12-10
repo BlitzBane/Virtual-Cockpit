@@ -306,7 +306,8 @@ private fun DrawScope.drawDiagram(
     // Only once a taxiway is a few dp wide on screen: zoomed out (a whole big airport such as KJFK, with
     // hundreds of holding points) fixed-size bars covered the diagram in red.
     val taxiLines = m.taxiways.map { it.first }
-    val showHolds = 23.0 * ppm >= 4.0 * dens
+    // 4 dp hid them on the S23 FE two zoom steps in (taxiway ~11 px at density ~3): 2.5 dp.
+    val showHolds = 23.0 * ppm >= 2.5 * dens
     val drawnHolds = ArrayList<Offset>()
     if (showHolds) m.holds.forEach { (p, _) ->
         val (brg, d) = nearestSegmentBearing(p.first, p.second, taxiLines) ?: return@forEach
@@ -314,7 +315,7 @@ private fun DrawScope.drawDiagram(
         val c = v.pt(p)
         if (drawnHolds.any { (it - c).getDistance() < 10f * dens }) return@forEach
         drawnHolds += c
-        val half = (23.0 * ppm / 2 + 2 * dens) / ppm
+        val half = max(23.0 * ppm / 2 + 2 * dens, 5.0 * dens) / ppm
         val across = Math.toRadians(brg + 90)
         val a = p.first + half * sin(across) to p.second + half * cos(across)
         val b = p.first - half * sin(across) to p.second - half * cos(across)
