@@ -37,7 +37,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class NerdPage(val label: String) { SKY("SKY"), CABIN("CABIN"), SOUND("SOUND"), WIFI("WI-FI"), HORIZON("HORIZON"), EVENTS("EVENTS"), GNSS("GNSS RAW"), CONTROLS("CONTROLS") }
+private enum class NerdPage(val label: String) { LIVE("ADS-B"), SKY("SKY"), CABIN("CABIN"), SOUND("SOUND"), WIFI("WI-FI"), HORIZON("HORIZON"), EVENTS("EVENTS"), GNSS("GNSS RAW"), CONTROLS("CONTROLS") }
 
 val constellationName = mapOf(1 to "GPS", 2 to "SBAS", 3 to "GLONASS", 4 to "QZSS", 5 to "BEIDOU", 6 to "GALILEO", 7 to "NavIC")
 private val constellationColor = mapOf(1 to Color(0xFF45E07C), 2 to Color(0xFFFFC21A), 3 to Color(0xFFFF5A5A), 4 to Color(0xFFB388FF),
@@ -67,6 +67,7 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
         NerdPage.SOUND -> on(AppFeature.SOUND) || on(AppFeature.ENGINE_TONE) || on(AppFeature.CHIMES)
         NerdPage.WIFI -> (AppFeature.WIFI_PORTAL.name !in off) || (AppFeature.WIFI_AIRLINE.name !in off)
         NerdPage.HORIZON -> on(AppFeature.CAMERA_HORIZON)
+        NerdPage.LIVE -> nav.live != null
         else -> true
     } }
     val cur = if (page in pages) page else NerdPage.SKY
@@ -80,6 +81,7 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (cur) {
                     NerdPage.SKY -> Sky(nav)
+                    NerdPage.LIVE -> LivePage(nav)
                     NerdPage.CABIN -> CabinPage(nav)
                     NerdPage.SOUND -> SoundPage()
                     NerdPage.WIFI -> WifiPage()
@@ -94,6 +96,21 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
 }
 
 @Composable private fun L(t: String, c: Color = Av.text, s: Int = 12) = Text(t, color = c, fontSize = s.sp, fontFamily = Av.mono)
+
+/** Flight tracker: every field of the last adsb.lol report, raw, plus what the instruments derive from it. */
+@Composable
+private fun LivePage(nav: NavData) {
+    val l = nav.live ?: return
+    val f = l.last
+    L("${f.callsign ?: "-"} · ${f.reg ?: "-"} · ${f.type ?: "-"} · hex ${f.hex.uppercase()}", Av.green, 14)
+    L("Report age %.1f s (position seen %.1f s before the response) · source ${f.source ?: "?"}".format(l.ageS, f.posAgeS), if (l.stale) Av.amber else Av.text, 11)
+    L("Shown: bank %.1f° (%s) · pitch %.1f° (flight path + body angle) · turn %.2f°/s".format(l.rollDeg, if (l.rollMeasured) "broadcast roll" else "from turn rate", l.pitchDeg, l.turnRateDps), Av.cyan, 11)
+    L("Altitude shown %s ft = pressure alt %s ft corrected by the aircraft's altimeter setting %s".format(
+        f.indicatedAltFt?.let { "%,.0f".format(it) } ?: "-", f.altBaroFt?.let { "%,.0f".format(it) } ?: "-", f.navQnhHpa?.let { "%.1f hPa".format(it) } ?: "(not broadcast)"), Av.dim, 11)
+    L("Raw report", Av.dim, 11)
+    f.raw.forEach { (k, v) -> L("$k  $v", Av.text, 11) }
+    L(LiveTrackStore.ATTRIBUTION, Av.dim, 10)
+}
 
 @Composable
 private fun Sky(nav: NavData) {

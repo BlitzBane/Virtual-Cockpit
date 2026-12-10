@@ -13,7 +13,8 @@ enum class NavSource { HDG, GPS }
 
 /** Where the attitude (pitch/bank) comes from. */
 enum class AttitudeMode { AUTO, GPS, SENSORS }
-enum class AttitudeSource { GPS, SENSORS, NONE }
+/** ADSB = the tracked aircraft's own report (flight tracker). */
+enum class AttitudeSource { GPS, SENSORS, ADSB, NONE }
 
 data class Waypoint(
     val ident: String,   // ICAO/IATA
@@ -178,8 +179,14 @@ data class NavData(
     val magZ: Double? = null,
 
     // ---- Demo mode marker ----
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+
+    // ---- Flight tracker: a live aircraft from adsb.lol drives the instruments ----
+    val live: com.adityaapte.virtualcockpit.navmath.LiveState? = null,
 ) {
+    /** True while the instruments show a tracked aircraft, not this phone. */
+    val isLive: Boolean get() = live != null
+
     /** Ground speed in knots, only while the GPS fix is current. */
     val groundSpeedKt: Double?
         get() = if (gpsValid) speedMps?.let { it * MPS_TO_KT } else null

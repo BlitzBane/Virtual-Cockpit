@@ -64,6 +64,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     TRAFFIC_REPLAY("Traffic in Relive replay (adsb.lol)", "Internet", "Own track only"),
     NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
     LIVEATC("LiveATC button", "Internet", "Not shown"),
+    LIVE_TRACK("Flight tracker: follow a live flight on the instruments (adsb.lol)", "Internet", "Not shown"),
 }
 
 object Features {

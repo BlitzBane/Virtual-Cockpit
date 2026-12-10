@@ -149,7 +149,8 @@ fun AppRoot(
     // The route survives an app restart mid-flight (the process can be killed in the background).
     var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
-    LaunchedEffect(directTo, navSource) { saveRoute(prefs, directTo, navSource) }
+    // A tracked flight's route (flight tracker) is temporary and never replaces the saved one.
+    LaunchedEffect(directTo, navSource) { if (LiveTrackStore.routeRequest.value == null) saveRoute(prefs, directTo, navSource) }
 
     // Departure / arrival procedures picked on FMS › PROC, spliced into the route; saved per airport.
     val depSel by ProcSelection.dep.collectAsState()
@@ -172,6 +173,19 @@ fun AppRoot(
         if (!directTo.isActive || navSource != NavSource.GPS || !directTo.hasAirways || la == null || lo == null || !nav.gpsValid) return@LaunchedEffect
         val next = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(directTo.points.map { it.lat to it.lon }, directTo.leg, la, lo)
         if (next != directTo.leg) directTo = directTo.copy(leg = next)
+    }
+
+    // Flight tracker: the tracked flight's route (from the bundled standing data) becomes the active
+    // route while tracking; the user's own route comes back when tracking stops.
+    val liveRoute by LiveTrackStore.routeRequest.collectAsState()
+    var savedRoute by remember { mutableStateOf<Pair<DirectToPlan, NavSource>?>(null) }
+    LaunchedEffect(liveRoute) {
+        val r = liveRoute
+        if (r != null) {
+            if (savedRoute == null) savedRoute = directTo to navSource
+            directTo = DirectToPlan(from = r.first, to = r.second, isActive = true)
+            navSource = NavSource.GPS
+        } else savedRoute?.let { (d, s) -> directTo = d; navSource = s; savedRoute = null }
     }
 
     val navUi = remember(nav, navSource, directTo) {
@@ -338,6 +352,8 @@ fun AppRoot(
             }
 
             if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
+            val trackerOpen by TrackerUi.open.collectAsState()
+            if (trackerOpen) TrackerSheet(nav = navUi, onDismiss = { TrackerUi.open.value = false })
             if (locked) LockOverlay(onUnlock = { locked = false })
 
             if (!noticeAccepted) {

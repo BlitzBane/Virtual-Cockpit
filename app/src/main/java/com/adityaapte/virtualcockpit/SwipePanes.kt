@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -350,6 +351,8 @@ fun PfdControlsSheet(
                     SheetKey("STD") { flight.setQnh(1013.25) }
                 }
             }
+            val liveOn = featureOn(AppFeature.LIVE_TRACK)
+            val tr by LiveTrackStore.state.collectAsState()
             val tiles = buildList<Triple<String, Pair<String, Color>, (() -> Unit)?>> {
                 add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to Av.text,
                     if (baroOn) ({ flight.setAltitudeMode(when (nav.altitudeMode) { AltitudeMode.AUTO -> AltitudeMode.BARO; AltitudeMode.BARO -> AltitudeMode.GPS; AltitudeMode.GPS -> AltitudeMode.AUTO }) }) else null))
@@ -365,6 +368,10 @@ fun PfdControlsSheet(
                 add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
                 add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
                     { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
+                if (liveOn) {
+                    add(Triple("LIVE TRACK", (if (tr.tracking) (tr.label ?: "ON") else "FIND ›") to (if (tr.tracking) Av.green else Av.cyan),
+                        { onDismiss(); TrackerUi.open.value = true }))
+                }
                 if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2
