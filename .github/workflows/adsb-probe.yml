@@ -1,0 +1,26 @@
+name: ADS-B live field probe
+
+# Phase 0 of the flight tracker: measures which live ADS-B fields (roll, IAS, Mach, selected
+# altitude, autopilot modes...) the free keyless APIs return per region, and how fresh positions
+# are. Read-only; publishes nothing except the job summary and an artifact.
+on:
+  push:
+    paths:
+      - "tools/probe/**"
+      - ".github/workflows/adsb-probe.yml"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          python3 -I tools/probe/adsb_probe.py probe-out
+          cat probe-out/probe.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adsb-probe
+          path: probe-out
