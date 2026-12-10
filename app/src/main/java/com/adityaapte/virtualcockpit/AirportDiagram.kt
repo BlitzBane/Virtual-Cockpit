@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -119,13 +120,18 @@ fun AirportDiagram(
     // Where the view stays when a drag stops following own-ship (so it doesn't jump).
     var frozen by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var hereNow by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    val tState = rememberTransformableState { z, p, _ ->
-        zoom = (zoom * z).coerceIn(0.25f, 40f)
-        // Pinch keeps FOLLOW; a drag pans and stops following from where the view is now.
-        if (p.getDistance() > 2f) {
-            if (follow) { frozen = hereNow; pan = Offset.Zero; follow = false }
-            pan += p
+    // Pinch zooms around the fingers (Aditya, 10 Dec); with FOLLOW it zooms around own-ship.
+    // Pinch keeps FOLLOW; a drag pans and stops following from where the view is now.
+    val onTransform: (androidx.compose.ui.unit.IntSize, Offset, Offset, Float) -> Unit = { sz, centroid, p, z ->
+        val newZoom = (zoom * z).coerceIn(0.25f, 40f)
+        val k = newZoom / zoom
+        if (p.getDistance() > 2f && follow) { frozen = hereNow; pan = Offset.Zero; follow = false }
+        if (!follow) {
+            val base = Offset(sz.width / 2f, sz.height / 2f)
+            // pivot' = f - k (f - pivot), pivot = base + pan
+            pan = centroid - (centroid - base - pan) * k - base + p
         }
+        zoom = newZoom
     }
     val txt = remember { DiagramText() }
     val pal = if (night) DiagramPalette.NIGHT else DiagramPalette.DAY
@@ -155,7 +161,9 @@ fun AirportDiagram(
             AvChip(if (trackUp) "TRK UP" else "N UP", selected = trackUp) { trackUp = !trackUp }
             AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
-        Canvas(Modifier.weight(1f).fillMaxWidth().clipToBounds().transformable(tState)) {
+        Canvas(Modifier.weight(1f).fillMaxWidth().clipToBounds().pointerInput(Unit) {
+            androidx.compose.foundation.gestures.detectTransformGestures { centroid, p, z, _ -> onTransform(size, centroid, p, z) }
+        }) {
             val fitPpm = model.fitPpm(size.width, size.height, 58 * density)
             val ppm = fitPpm * zoom
             val centre = if (follow && here != null) here else frozen ?: model.centre

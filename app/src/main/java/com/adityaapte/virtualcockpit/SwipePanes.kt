@@ -94,6 +94,10 @@ fun <T> SwipePanes(
 ) {
     val idx = panes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val offset = remember { Animatable(0f) }
+    // Neighbouring panes are composed while a swipe is in progress, so the next page follows the
+    // finger instead of a black gap (Aditya, 10 Dec). Keyed by pane, so the page that lands keeps
+    // its state (the map is not rebuilt).
+    var neighbours by remember { androidx.compose.runtime.mutableStateOf(false) }
     val nameAlpha = remember { Animatable(0f) }
     val hintAlpha = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -142,6 +146,7 @@ fun <T> SwipePanes(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val widthNow by rememberUpdatedState(widthPx)
         Box(
             Modifier
                 .fillMaxSize()
@@ -183,6 +188,7 @@ fun <T> SwipePanes(
                             } else {
                                 ev.changes.forEach { it.consume() }
                                 if (dragging) {
+                                    neighbours = true
                                     dx += d.x
                                     val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
                                     scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
@@ -190,33 +196,38 @@ fun <T> SwipePanes(
                             }
                         }
                         if (!dragging) return@awaitEachGesture
+                        val w = widthNow
                         val target = when {
-                            dx < -widthPx * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
-                            dx > widthPx * 0.16f && idxNow > 0 -> idxNow - 1
+                            dx < -w * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
+                            dx > w * 0.16f && idxNow > 0 -> idxNow - 1
                             else -> idxNow
                         }
                         scope.launch {
                             if (target == idxNow) {
-                                offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                                offset.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                             } else {
                                 val dir = if (target > idxNow) -1f else 1f
-                                offset.animateTo(dir * widthPx * 0.5f, tween(90))
+                                offset.animateTo(dir * w, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
+                                // Same frame: the new pane becomes "selected" at offset 0, exactly where it already is.
                                 onSelectNow(panesNow[target].first)
-                                offset.snapTo(-dir * widthPx * 0.35f)
-                                offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                                offset.snapTo(0f)
                             }
+                            neighbours = false
                         }
                     }
                 }
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = offset.value
-                        alpha = 1f - (abs(offset.value) / widthPx * 0.9f).coerceIn(0f, 0.6f)
-                    }
-            ) { content(selected) }
+            val shown = if (neighbours) (idx - 1..idx + 1).filter { it in panes.indices } else listOf(idx)
+            shown.forEach { i ->
+                val k = panes[i].first
+                androidx.compose.runtime.key(k) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationX = offset.value + (i - idx) * widthPx }
+                    ) { content(k) }
+                }
+            }
         }
 
         // "2 fingers to move map": once on the first map-like pane, and when a one-finger drag there is blocked.

@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -397,10 +398,6 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
     var err by remember(file) { mutableStateOf<String?>(null) }
     var scale by remember(file) { mutableStateOf(1f) }
     var offset by remember(file) { mutableStateOf(Offset.Zero) }
-    val tState = rememberTransformableState { z, pan, _ ->
-        scale = (scale * z).coerceIn(1f, 8f)
-        offset += pan
-    }
     LaunchedEffect(file, page) {
         val r = withContext(Dispatchers.IO) {
             runCatching {
@@ -422,7 +419,18 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
         r.onSuccess { bmp = it; err = null }.onFailure { err = it.message }
     }
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) Color(0xFF0B0D10) else Color.White).transformable(tState)) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) Color(0xFF0B0D10) else Color.White)
+            .pointerInput(file, page) {
+                // Pinch zooms around the fingers (Aditya, 10 Dec), like the map; drag pans.
+                androidx.compose.foundation.gestures.detectTransformGestures { centroid, pan, zoom, _ ->
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val newScale = (scale * zoom).coerceIn(1f, 8f)
+                    val k = newScale / scale
+                    // Keep the chart point under the fingers fixed: graphicsLayer scales about the centre.
+                    offset = if (newScale <= 1.001f) Offset.Zero else (centroid - c) * (1f - k) + offset * k + pan
+                    scale = newScale
+                }
+            }) {
             val b = bmp
             if (err != null) Text("Cannot open this PDF: $err", color = Av.red, modifier = Modifier.padding(12.dp))
             else if (b != null) Image(
