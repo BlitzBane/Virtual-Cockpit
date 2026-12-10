@@ -3,12 +3,12 @@ name: Satellite cells from Sentinel-2
 # Worldwide 1-degree true-colour cells for the 3D spot view, from the ESA WorldCover
 # Sentinel-2 RGBNIR 2021 composite (CC BY 4.0, public AWS bucket). One job per 10-degree
 # latitude band writes 10x10-degree block files to the "sat-s2-2021" release, then the index
-# is rebuilt. Fixed source data: run on script changes or by hand.
+# is rebuilt. Fixed source data: run on script changes or by hand (not on edits of this file,
+# which would re-upload ~4.4 GB).
 on:
   push:
     paths:
       - "tools/sat/build_sat.py"
-      - ".github/workflows/sat.yml"
   workflow_dispatch:
 
 concurrency:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Release
         run: |
-          gh release view "$REL" >/dev/null 2>&1 || gh release create "$REL" --prerelease --title "Satellite cells (Sentinel-2 2021)" --notes "Building..." || true
+          gh release view "$REL" >/dev/null 2>&1 || gh release create "$REL" --prerelease --title "Satellite cells (Sentinel-2 2021)" --notes "1x1 degree true-colour JPEG cells (1024 px) in 10x10 degree block files, for the 3D spot view. Contains modified Copernicus Sentinel data 2021 processed by the ESA WorldCover consortium; source: ESA WorldCover S2 RGBNIR composite 2021 (CC BY 4.0). Black pixels = no data. Not for navigation." || true
       - name: Build band
         run: |
           pip install --quiet rasterio numpy pillow
@@ -63,4 +63,3 @@ jobs:
           wc -l t.txt
           python3 -c "import json;r=[l.split() for l in open('t.txt') if l.strip()];json.dump({'source':'ESA WorldCover Sentinel-2 RGBNIR composite 2021','attribution':'Contains modified Copernicus Sentinel data 2021 processed by ESA WorldCover consortium (CC BY 4.0)','block':10,'cell':1,'px':1024,'blocks':{k:int(s) for k,s in r}},open('sat-index.json','w'),separators=(',',':'))"
           gh release upload "$REL" sat-index.json --clobber --repo "${{ github.repository }}"
-          gh release edit "$REL" --repo "${{ github.repository }}" --title "Satellite cells (Sentinel-2 2021)" --notes "1x1 degree true-colour JPEG cells (1024 px) in 10x10 degree block files, for the 3D spot view. Contains modified Copernicus Sentinel data 2021 processed by the ESA WorldCover consortium; source: ESA WorldCover S2 RGBNIR composite 2021 (CC BY 4.0). Black pixels = no data. Not for navigation."
