@@ -77,7 +77,7 @@ fun PlanScreen(
     // A route set before saved flights existed (or picked on the map) becomes a saved flight.
     LaunchedEffect(dt.from?.ident, dt.to?.ident) {
         val f = dt.from; val t = dt.to
-        if (LiveTrackStore.routeRequest.value != null) return@LaunchedEffect // a tracked flight's route is not the user's
+        if (LiveTrackStore.state.value.tracking) return@LaunchedEffect // a tracked flight's route is not the user's
         if (f != null && t != null && f.ident != "POS" && FlightPlanStore.all(ctx).none { it.from.ident == f.ident && it.to.ident == t.ident })
             FlightPlanStore.add(ctx, FlightPlan(FlightPlanStore.newId(), f, t))
     }

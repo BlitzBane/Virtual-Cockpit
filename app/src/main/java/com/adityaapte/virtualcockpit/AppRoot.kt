@@ -150,7 +150,7 @@ fun AppRoot(
     var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
     // A tracked flight's route (flight tracker) is temporary and never replaces the saved one.
-    LaunchedEffect(directTo, navSource) { if (LiveTrackStore.routeRequest.value == null) saveRoute(prefs, directTo, navSource) }
+    LaunchedEffect(directTo, navSource) { if (!LiveTrackStore.state.value.tracking) saveRoute(prefs, directTo, navSource) }
     // An active route (GPS NAV) keeps GPS tracking alive when the user switches apps (foreground service).
     LaunchedEffect(directTo.isActive, navSource) { flight.routeActive = directTo.isActive && navSource == NavSource.GPS }
 
@@ -199,15 +199,19 @@ fun AppRoot(
         if (next != directTo.leg) directTo = directTo.copy(leg = next)
     }
 
-    // Flight tracker: the tracked flight's route (from the bundled standing data) becomes the active
-    // route while tracking; the user's own route comes back when tracking stops.
+    // Flight tracker: while tracking, the user's own route is set aside (it never describes the tracked
+    // aircraft). The tracked flight's route (bundled standing data) becomes the active route when known;
+    // without one there is no route at all (no destination, DTG, ETE, DTK or XTK). The user's route comes
+    // back when tracking stops.
     val liveRoute by LiveTrackStore.routeRequest.collectAsState()
+    val liveState by LiveTrackStore.state.collectAsState()
+    val tracking = liveState.tracking
     var savedRoute by remember { mutableStateOf<Pair<DirectToPlan, NavSource>?>(null) }
-    LaunchedEffect(liveRoute) {
+    LaunchedEffect(liveRoute, tracking) {
         val r = liveRoute
-        if (r != null) {
+        if (tracking) {
             if (savedRoute == null) savedRoute = directTo to navSource
-            directTo = DirectToPlan(from = r.first, to = r.second, isActive = true)
+            directTo = if (r != null) DirectToPlan(from = r.first, to = r.second, isActive = true) else DirectToPlan()
             navSource = NavSource.GPS
         } else savedRoute?.let { (d, s) -> directTo = d; navSource = s; savedRoute = null }
     }
