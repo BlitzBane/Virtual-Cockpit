@@ -109,6 +109,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                               val h: FloatArray, val n: Int, val step: Double) {
         /** Ground (metres, sea = 0) under a point; null outside the grid. */
         fun groundM(lat: Double, lon: Double): Double? =
+            com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
+        fun bilinearM(lat: Double, lon: Double): Double? =
             com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
     }
     /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
@@ -148,7 +150,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val n = (2 * span / step).toInt() + 1
                 val north = Math.round((lat + span) * 60) / 60.0
                 val west = Math.round((lon - span) * 60) / 60.0
-                val h = DemTiles.gridM(ctx, north, west, n, n, step)
+                val raw = DemTiles.gridM(ctx, north, west, n, n, step)
+                // Single-post spikes of the max-of-cell surface model removed (16 m VOMM had 75-145 m posts).
+                val h = raw?.let { com.adityaapte.virtualcockpit.navmath.SpotGround.despike(it, n) }
                 if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
                 val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
                 ready = m
@@ -373,7 +377,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 eye[0] = ax + d * cos(pit) * sin(yaw); eye[1] = ay + d * sin(pit); eye[2] = az - d * cos(pit) * cos(yaw)
             }
             SpotView.Cam.TOP -> {
-                val d = 260.0 * scale * zoom
+                // High enough for the imagery to read: at 260 m a 13.5 m/texel image filled the screen with ~20 texels (grey blur).
+                val d = 1800.0 * scale * zoom
                 val yaw = Math.toRadians(hdg + 180 + yawOff)
                 eye[0] = ax + d * 0.05 * sin(yaw); eye[1] = ay + d; eye[2] = az - d * 0.05 * cos(yaw)
                 up = doubleArrayOf(sin(Math.toRadians(hdg + yawOff)), 0.0, -cos(Math.toRadians(hdg + yawOff)))
@@ -499,7 +504,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val f = { v: Double? -> if (v == null) "null" else "%.1f".format(java.util.Locale.US, v) }
         val mx = mPerDegLon(lat0)
         val eyeLat = lat0 - eye[2] / mPerDegLat; val eyeLon = lon0 + eye[0] / mx
-        val gEyeBil = m?.groundM(eyeLat, eyeLon)
+        val gEyeBil = m?.bilinearM(eyeLat, eyeLon)
         val gEyeTri = m?.let { triHeight(it, eyeLat, eyeLon) }
         val sb = StringBuilder()
         sb.append("CAM ${cam.name} eye x=${f(eye[0])} y(alt m)=${f(eye[1])} z=${f(eye[2])} @ %.5f,%.5f".format(java.util.Locale.US, eyeLat, eyeLon))
