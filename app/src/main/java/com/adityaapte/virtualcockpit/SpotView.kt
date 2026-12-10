@@ -42,6 +42,8 @@ object SpotView {
     }.getOrDefault(false)
 
     enum class Cam(val label: String) { CHASE("CHASE"), WING("WING"), TOWER("TOWER"), TOP("TOP") }
+    /** Lighting: the real sun at the aircraft (AUTO), or a fixed day / night (Aditya, 10 Dec). */
+    enum class Light { AUTO, DAY, NIGHT }
 
     enum class Shape { NARROW, WIDE, QUAD, REGIONAL, TURBOPROP, BIZJET }
 
@@ -73,6 +75,7 @@ object SpotView {
 /** GL renderer for [SpotView]. Feed [pose] ~30 times a second; orbit with [orbitBy] / [zoomBy]. */
 class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile var pose: SpotView.Pose? = null
+    @Volatile var light: SpotView.Light = SpotView.Light.AUTO
     @Volatile var cam: SpotView.Cam = SpotView.Cam.CHASE
     @Volatile var status: String = "Loading terrain…"
         private set
@@ -93,6 +96,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile private var readyAtlas: Atlas? = null
     private var satTex = 0
     private var hasSat = false
+    @Volatile private var maxTex = 2048
+    private var maxAniso = 1f
     /** True while satellite imagery is drawn (for the attribution line). */
     @Volatile var imagery = false
         private set
@@ -174,7 +179,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
      * fetched when online (SatStore keeps them); cells still missing stay black = terrain colours.
      */
     private fun buildAtlas(m: TerrainMesh): Atlas? {
-        val size = 2048
+        val size = if (maxTex >= 4096) 4096 else 2048
         val ppd = size / m.spanDeg
         val south = m.north - m.spanDeg; val east = m.west + m.spanDeg
         val cells = (floor(south).toInt()..floor(m.north - 1e-9).toInt()).flatMap { la ->
@@ -182,10 +187,10 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         }.filter { it.first in -90..89 }
         val online = LiveTrackStore.online(ctx)
         var any = false
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val sample = when { ppd <= 300 -> 4; ppd <= 600 -> 2; else -> 1 }
+        val sample = when { ppd <= 280 -> 4; ppd <= 560 -> 2; else -> 1 }
         for ((la, lo) in cells) {
             val lon = Math.floorMod(lo + 180, 360) - 180
             if (!SatStore.has(ctx, la, lon)) { if (!online || !SatStore.fetch(ctx, la, lon)) continue }
@@ -196,6 +201,49 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         }
         if (!any) { bmp.recycle(); return null }
         return Atlas(bmp, m.north, m.west)
+    }
+
+    // ---------- airport detail (1/8-degree subtiles, ~13.5 m/px) around the aircraft ----------
+    private class Detail(val bmp: Bitmap, val north: Double, val west: Double, val key: Pair<Int, Int>)
+    private val detailWorker = Executors.newSingleThreadExecutor()
+    private val detailBusy = AtomicBoolean(false)
+    @Volatile private var readyDetail: Detail? = null
+    @Volatile private var detailKey: Pair<Int, Int>? = null
+    private var detTex = 0
+    private var det: Detail? = null    // geometry of the uploaded detail texture (bitmap recycled)
+
+    private fun requestDetail(lat: Double, lon: Double, altM: Double) {
+        if (altM > 9000 || !Features.isOn(AppFeature.SATELLITE)) return
+        val key = floor(lat * 8).toInt() to floor(lon * 8).toInt()
+        if (key == detailKey || !detailBusy.compareAndSet(false, true)) return
+        detailKey = key
+        detailWorker.execute {
+            try { readyDetail = buildDetail(key) } catch (_: Throwable) { } finally { detailBusy.set(false) }
+        }
+    }
+
+    /** 3 x 3 detail subtiles centred on [key] into one texture; null when none exists there (no large airport). */
+    private fun buildDetail(key: Pair<Int, Int>): Detail? {
+        val n = if (maxTex >= 3072) 1024 else 512
+        val online = LiveTrackStore.online(ctx)
+        val tiles = (-1..1).flatMap { a -> (-1..1).map { b -> key.first + a to key.second + b } }
+        val have = tiles.filter { (y, x) ->
+            val xx = Math.floorMod(x + 1440, 2880) - 1440
+            SatStore.has(ctx, y, xx, SatStore.DETAIL) || (online && SatStore.fetch(ctx, y, xx, SatStore.DETAIL))
+        }
+        if (have.isEmpty()) return null
+        val bmp = Bitmap.createBitmap(3 * n, 3 * n, Bitmap.Config.RGB_565)
+        val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        var any = false
+        for ((y, x) in have) {
+            val b = SatStore.bitmap(ctx, y, Math.floorMod(x + 1440, 2880) - 1440, if (n == 1024) 1 else 2, SatStore.DETAIL) ?: continue
+            val col = x - (key.second - 1); val row = (key.first + 1) - y
+            cv.drawBitmap(b, null, RectF(col * n.toFloat(), row * n.toFloat(), (col + 1) * n.toFloat(), (row + 1) * n.toFloat()), paint)
+            b.recycle(); any = true
+        }
+        if (!any) { bmp.recycle(); return null }
+        return Detail(bmp, (key.first + 2) / 8.0, (key.second - 1) / 8.0, key)
     }
 
     /** Elevation colour (metres): lowland green, upland olive, mountain brown, rock grey, snow. */
@@ -227,6 +275,12 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progSky = program(SKY_VS, SKY_FS)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
+        detTex = 0; det = null; detailKey = null
+        val mt = IntArray(1); GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mt, 0); maxTex = mt[0]
+        val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+        maxAniso = if ("texture_filter_anisotropic" in ext) {
+            val f = FloatArray(1); GLES30.glGetFloatv(MAX_TEXTURE_MAX_ANISOTROPY_EXT, f, 0); f[0]
+        } else 1f
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         // No back-face culling: the procedural model's windings are not all outward; lighting flips per side.
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -238,13 +292,21 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val p = pose
+        val p = pose?.let { q ->
+            when (light) {
+                SpotView.Light.AUTO -> q
+                SpotView.Light.DAY -> q.copy(sunElDeg = 50.0, sunAzDeg = if (q.sunElDeg > 15) q.sunAzDeg else 160.0)
+                SpotView.Light.NIGHT -> q.copy(sunElDeg = -20.0)
+            }
+        }
         val night = (p?.sunElDeg ?: 30.0)
         val (sky, horizon) = skyColours(night)
         GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         if (p == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
         requestTerrain(p.lat, p.lon, p.altM)
+        requestDetail(p.lat, p.lon, p.altM)
+        readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
         ready?.let { uploadTerrain(it); ready = null }
         readyAtlas?.let { a ->
             val cur = mesh
@@ -323,6 +385,19 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, satTex)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uSat"), 0)
+            val d = det
+            val detOn = d != null && detTex != 0 && Features.isOn(AppFeature.SATELLITE) && p.altM < 9000 && m != null
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasDet"), if (detOn) 1f else 0f)
+            if (detOn) {
+                val mx = mPerDegLon(m!!.lat0)
+                val x0 = ((d!!.west - m.lon0) * mx).toFloat(); val x1 = ((d.west + 3.0 / 8 - m.lon0) * mx).toFloat()
+                val z0 = (-(d.north - m.lat0) * mPerDegLat).toFloat(); val z1 = (-(d.north - 3.0 / 8 - m.lat0) * mPerDegLat).toFloat()
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(progTerrain, "uDetRect"), x0, z0, 1f / (x1 - x0), 1f / (z1 - z0))
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, detTex)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uDet"), 1)
             val st = VS * 4
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
@@ -332,7 +407,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
             GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         }
 
@@ -362,7 +438,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
     }
 
-    private fun dayLight(sunEl: Double) = (0.25 + 0.75 * ((sunEl + 8) / 16).coerceIn(0.0, 1.0)).toFloat()
+    // Night keeps the ground readable (moonlit), never crushed to black.
+    private fun dayLight(sunEl: Double) = (0.5 + 0.5 * ((sunEl + 8) / 16).coerceIn(0.0, 1.0)).toFloat()
 
     /** Zenith and horizon colours: day blue, dusk orange, night dark. */
     private fun skyColours(sunEl: Double): Pair<FloatArray, FloatArray> {
@@ -406,16 +483,28 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
 
     private fun uploadAtlas(b: Bitmap) {
         if (satTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); satTex = t[0] }
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, satTex)
+        uploadTexture(satTex, b)
+        hasSat = true
+    }
+
+    private fun uploadDetail(d: Detail) {
+        if (detTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); detTex = t[0] }
+        uploadTexture(detTex, d.bmp)
+        det = d
+    }
+
+    /** Trilinear + anisotropic filtering (sharp at the low grazing angles of a chase view). */
+    private fun uploadTexture(tex: Int, b: Bitmap) {
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        if (maxAniso > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, TEXTURE_MAX_ANISOTROPY_EXT, maxAniso.coerceAtMost(8f))
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         b.recycle()
-        hasSat = true
     }
 
     private fun buildPlane(s: SpotView.Shape) {
@@ -441,7 +530,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         return doubleArrayOf(o[0].toDouble(), o[1].toDouble(), o[2].toDouble())
     }
 
-    fun release() { worker.shutdownNow() }
+    fun release() { worker.shutdownNow(); detailWorker.shutdownNow() }
 
     private fun fb(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
     private fun ib(a: IntArray): IntBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(a); position(0) }
@@ -465,29 +554,43 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     companion object {
         /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
         private const val VS = 9
+        private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+        private const val MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
         private const val TERRAIN_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec2 aUv; in float aShade;
 uniform mat4 uVP; uniform vec3 uEye;
-out vec3 vCol; out float vDist; out vec2 vUv; out float vShade;
+out vec3 vCol; out float vDist; out vec2 vUv; out float vShade; out vec2 vXz;
 void main() {
   vec2 d = aPos.xz - uEye.xz;
   float dd = dot(d, d);
   vec3 p = vec3(aPos.x, aPos.y - dd / 12742000.0, aPos.z);
-  vCol = aCol; vDist = length(p - uEye); vUv = aUv; vShade = aShade;
+  vCol = aCol; vDist = length(p - uEye); vUv = aUv; vShade = aShade; vXz = aPos.xz;
   gl_Position = uVP * vec4(p, 1.0);
 }"""
         private const val TERRAIN_FS = """#version 300 es
 precision mediump float;
-in vec3 vCol; in float vDist; in vec2 vUv; in float vShade;
+in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
+uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;
 out vec4 o;
+// Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
+vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
 void main() {
   vec3 c = vCol;
   if (uHasSat > 0.5) {
     vec3 t = texture(uSat, vUv).rgb;
     // Black = no imagery (sea, masked cloud/snow): keep the elevation colour there.
     float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b)));
-    c = mix(vCol, t * mix(1.0, vShade, 0.5), k);
+    c = mix(vCol, sat(t), k);
+  }
+  if (uHasDet > 0.5) {
+    vec2 u = (vXz - uDetRect.xy) * uDetRect.zw;
+    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) {
+      vec3 t = texture(uDet, u).rgb;
+      float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
+      float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b))) * smoothstep(0.0, 0.04, e);
+      c = mix(c, sat(t), k);
+    }
   }
   float f = 1.0 - exp(-vDist / uFog);
   o = vec4(mix(c * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);

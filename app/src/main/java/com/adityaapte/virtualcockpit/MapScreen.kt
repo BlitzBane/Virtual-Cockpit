@@ -104,11 +104,13 @@ fun MapScreen(
 
     // Dead reckoning (or the in-flight Wi-Fi portal) moves the aircraft while GPS is lost.
     val cabin by CabinSensors.state.collectAsState()
-    val drOn = !nav.gpsValid && cabin.drLat != null && cabin.drLon != null
+    // Never while following a tracked flight: the phone's own dead reckoning says nothing about it.
+    val drOn = nav.live == null && !nav.gpsValid && cabin.drLat != null && cabin.drLon != null
     val lat = if (drOn) cabin.drLat else nav.lat
     val lon = if (drOn) cabin.drLon else nav.lon
     // Aircraft symbol points along the displayed heading (compass or GPS track), converted to TRUE for the north-up map.
-    val track = (nav.displayHeadingMagDeg?.let { magneticToTrue(it, nav.declinationDeg ?: 0.0) }
+    // A tracked flight (ADS-B) points along its ground TRACK, the same direction its trail runs.
+    val track = ((if (nav.live != null) nav.trackDeg else null) ?: nav.displayHeadingMagDeg?.let { magneticToTrue(it, nav.declinationDeg ?: 0.0) }
         ?: nav.trackDeg ?: 0.0).toFloat()
     val toWp = directTo.to
     val dtgNm: Double? = if (lat != null && lon != null && toWp != null) {
@@ -116,7 +118,7 @@ fun MapScreen(
         directTo.remainingNm(lat, lon) ?: distanceNm(lat, lon, toWp.lat, toWp.lon)
     } else null
 
-    val smoothMap = nav.gpsValid && !drOn && nav.lat != null && nav.lon != null
+    val smoothMap = (nav.gpsValid || nav.live != null) && !drOn && nav.lat != null && nav.lon != null
     val gsKtForEta: Double? = nav.groundSpeedKt
     val etaText: String? = dtgNm?.let { formatEta(it, gsKtForEta) }
 
@@ -133,6 +135,7 @@ fun MapScreen(
     var airportsJob by remember { mutableStateOf<Job?>(null) }
 
     val trail = remember { mutableStateListOf<Point>() }
+    var trailLive by remember { mutableStateOf<String?>(null) }   // hex of the tracked flight the trail belongs to
     val mapRef = remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
 
     // Selected airport overlay
@@ -319,15 +322,25 @@ fun MapScreen(
 
 
                 val p = Point.fromLngLat(lon, lat)
-                if (trail.isEmpty() || distanceOk(trail.last(), p)) {
-                    trail.add(p)
-                    while (trail.size > 800) trail.removeAt(0)
+                val liveFix = nav.live?.last
+                if (liveFix != null) {
+                    // Tracked flight: the trail is made of its REPORTED positions only (dead-reckoned
+                    // points would draw a path it never flew); the tip is joined to the aircraft symbol.
+                    if (trailLive != liveFix.hex) { trail.clear(); trailLive = liveFix.hex }
+                    val rp = Point.fromLngLat(liveFix.lon, liveFix.lat)
+                    if (trail.isEmpty() || distanceOk(trail.last(), rp)) { trail.add(rp); while (trail.size > 800) trail.removeAt(0) }
+                } else {
+                    if (trailLive != null) { trail.clear(); trailLive = null }
+                    if (trail.isEmpty() || distanceOk(trail.last(), p)) {
+                        trail.add(p)
+                        while (trail.size > 800) trail.removeAt(0)
+                    }
                 }
 
                 val style = map.style ?: return@AndroidView
 
                 style.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
-                    Feature.fromGeometry(LineString.fromLngLats(trail))
+                    Feature.fromGeometry(LineString.fromLngLats(if (liveFix != null) trail + p else trail))
                 )
                 // With a current GPS fix the frame loop below moves the aircraft and camera smoothly.
                 if (smoothMap) return@AndroidView
@@ -357,6 +370,7 @@ fun MapScreen(
             if (!smoothMap || !isActive || !styleReady) return@LaunchedEffect
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
             var last = 0L
+            var trailTick = 0
             while (true) {
                 androidx.compose.runtime.withFrameNanos { }
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -366,10 +380,15 @@ fun MapScreen(
                 val n = smoother.sample(navNow, now)
                 val sLat = n.lat ?: continue
                 val sLon = n.lon ?: continue
-                val brg = n.displayHeadingMagDeg?.let { magneticToTrue(it, n.declinationDeg ?: 0.0) } ?: n.trackDeg ?: 0.0
+                val brg = (if (n.live != null) n.trackDeg else null)
+                    ?: n.displayHeadingMagDeg?.let { magneticToTrue(it, n.declinationDeg ?: 0.0) } ?: n.trackDeg ?: 0.0
                 map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(
                     Feature.fromGeometry(Point.fromLngLat(sLon, sLat)).also { it.addNumberProperty("bearing", brg) }
                 )
+                // Tracked flight: the trail tip follows the symbol (a few times a second is enough).
+                if (n.live != null && trail.isNotEmpty() && ++trailTick % 6 == 0)
+                    map.style?.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
+                        Feature.fromGeometry(LineString.fromLngLats(trail.toList() + Point.fromLngLat(sLon, sLat))))
                 if (follow && !pinching) map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
             }
         }

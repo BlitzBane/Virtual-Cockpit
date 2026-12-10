@@ -54,6 +54,12 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
     }
     val renderer = remember { SpotRenderer(ctx.applicationContext) }
     var cam by remember { mutableStateOf(SpotView.Cam.CHASE) }
+    // Lighting AUTO (real sun) / DAY / NIGHT, kept across restarts.
+    val uiPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var light by remember {
+        mutableStateOf(runCatching { SpotView.Light.valueOf(uiPrefs.getString("spot_light", "AUTO")!!) }.getOrDefault(SpotView.Light.AUTO))
+    }
+    LaunchedEffect(light) { renderer.light = light }
     var status by remember { mutableStateOf("") }
     var imagery by remember { mutableStateOf(false) }
     val navNow by rememberUpdatedState(nav)
@@ -107,6 +113,12 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
                 SpotView.Cam.entries.forEach { c ->
                     AvChip(c.label, selected = cam == c) { cam = c; renderer.cam = c; renderer.resetView() }
                 }
+                // One chip cycles the lighting: AUTO (real sun) -> DAY -> NIGHT.
+                AvChip(when (light) { SpotView.Light.AUTO -> "SUN AUTO"; SpotView.Light.DAY -> "DAY"; SpotView.Light.NIGHT -> "NIGHT" },
+                    selected = light != SpotView.Light.AUTO) {
+                    light = SpotView.Light.entries[(light.ordinal + 1) % SpotView.Light.entries.size]
+                    uiPrefs.edit().putString("spot_light", light.name).apply()
+                }
             }
             val src = when {
                 nav.live != null -> "LIVE ${nav.live?.callsign ?: ""} ${nav.live?.type ?: ""}".trim()
@@ -148,7 +160,9 @@ private fun poseOf(n: NavData): SpotView.Pose? {
     val lon = n.lon ?: return null
     val altM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
     val decl = n.declinationDeg ?: 0.0
-    val hdgTrue = n.displayHeadingMagDeg?.let { it + decl } ?: n.trackDeg ?: 0.0
+    // A tracked flight: its broadcast heading when it has one, else its ground track.
+    val hdgTrue = if (n.live != null) (n.live?.last?.magHeadingDeg?.let { n.magHeadingDeg?.let { h -> h + decl } } ?: n.trackDeg ?: 0.0)
+        else n.displayHeadingMagDeg?.let { it + decl } ?: n.trackDeg ?: 0.0
     val now = System.currentTimeMillis()
     return SpotView.Pose(
         lat = lat, lon = lon, altM = altM, headingDeg = ((hdgTrue % 360) + 360) % 360,
