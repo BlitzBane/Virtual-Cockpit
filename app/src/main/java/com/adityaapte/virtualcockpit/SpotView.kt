@@ -96,7 +96,6 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         fun groundM(lat: Double, lon: Double): Double? =
             com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
     }
-    }
     /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
     private class Atlas(val bmp: Bitmap, val north: Double, val west: Double)
     @Volatile private var readyAtlas: Atlas? = null
