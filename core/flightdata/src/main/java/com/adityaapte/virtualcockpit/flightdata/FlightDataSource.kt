@@ -1068,21 +1068,28 @@ class FlightDataSource(context: Context) {
     // Matrix helpers (attitude, unchanged from v1.1)
     // =====================================================================
 
+    /**
+     * FLAT (screen up, top edge forward) needs no remap: the screen frame already is the body frame.
+     * The old (-Y, -X) remap also flipped Z, so a phone lying flat read pitch +-180 (all sky or all
+     * ground) until LEVEL was pressed, and every rotation change (landscape) cleared that LEVEL.
+     */
     private fun remapForMount(src: FloatArray, dst: FloatArray, style: MountStyle) {
         when (style) {
-            MountStyle.FLAT -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_MINUS_X, dst)
+            MountStyle.FLAT -> System.arraycopy(src, 0, dst, 0, 9)
             MountStyle.UPRIGHT -> SensorManager.remapCoordinateSystem(src, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_Z, dst)
         }
     }
 
+    /** Pitch (nose up +) and roll (right wing down +) in degrees. */
     private fun pitchRollFromMatrix(r: FloatArray, style: MountStyle): Pair<Double, Double> {
         val o = FloatArray(3)
         SensorManager.getOrientation(r, o)
-        val rawRoll = Math.toDegrees(o[1].toDouble())
-        val rawPitch = Math.toDegrees(o[2].toDouble())
-        val pitch = -rawPitch
-        val roll = if (style == MountStyle.UPRIGHT) -rawRoll else rawRoll
-        return pitch to roll
+        val a1 = Math.toDegrees(o[1].toDouble())
+        val a2 = Math.toDegrees(o[2].toDouble())
+        return when (style) {
+            MountStyle.FLAT -> -a1 to a2
+            MountStyle.UPRIGHT -> -a2 to -a1
+        }
     }
 
     private fun multiply3x3(a: FloatArray, b: FloatArray, out: FloatArray): FloatArray {

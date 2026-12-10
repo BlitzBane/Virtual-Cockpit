@@ -49,9 +49,12 @@ fun crossTrackNm(
 fun cdiDotsFromXteNm(xteNm: Double, fullScaleNm: Double = 2.0): Double =
     (-(xteNm / fullScaleNm) * 5.0).coerceIn(-5.0, 5.0)
 
-/** ETA as "hh:mm" for a distance at a ground speed, or "—" when too slow to be meaningful. */
+/** Below this ground speed (taxi, walking, GPS jitter) a time-to-go is meaningless. */
+const val ETA_MIN_GS_KT = 30.0
+
+/** ETE as "hh:mm" for a distance at a ground speed, or "—" when too slow to be meaningful. */
 fun formatEta(distNm: Double, speedKt: Double?): String {
-    if (speedKt == null || speedKt < 5.0) return "—"
+    if (speedKt == null || speedKt < ETA_MIN_GS_KT) return "—"
     val minutes = ((distNm / speedKt) * 60.0).roundToInt().coerceAtLeast(0)
     return "%02d:%02d".format(minutes / 60, minutes % 60)
 }

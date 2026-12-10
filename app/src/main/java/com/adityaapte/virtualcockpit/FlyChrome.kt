@@ -72,7 +72,7 @@ private fun RouteStatusLine(nav: NavData) {
             val next = dt.legTo
             val nextText = if (dt.hasAirways && next != null && next.ident != to.ident && lat != null && lon != null)
                 "→ ${next.ident} ${distanceNm(lat, lon, next.lat, next.lon).roundToInt()}  " else ""
-            "$nextText${to.ident} $dtgText  ETA ${eta ?: "---"}" to Av.magenta
+            "$nextText${to.ident} $dtgText  ETE ${eta ?: "---"}" to Av.magenta
         }
         to != null -> "TO ${to.ident} · not active" to Av.dim
         else -> return // nothing to say: keep the line for real route data only

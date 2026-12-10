@@ -18,12 +18,16 @@ object TerrainStore {
                     /** Every corridor sample: lat, lon, elevation ft (TAWS map layer and HSI inset). Empty in files from before 2.14. */
                     val points: List<Triple<Double, Double, Int>> = emptyList(),
                     /** Where the elevations came from and the summary line, for the pack row and FMS TERRAIN. */
-                    val source: String = "", val summary: String = "")
+                    val source: String = "", val summary: String = "",
+                    /** DemTiles.CACHE_VERSION the file was made with; older files are rebuilt by the pack. */
+                    val dataVersion: Int = 0)
 
     private fun file(ctx: Context, planId: String) = File(File(ctx.filesDir, "terrain").apply { mkdirs() }, "$planId.json")
     fun routeKey(p: FlightPlan) = (listOf(p.from) + p.activeVia + p.to).joinToString("-") { it.ident }
 
-    fun has(ctx: Context, p: FlightPlan) = load(ctx, p.id)?.let { it.routeKey == routeKey(p) && it.points.isNotEmpty() } == true
+    fun has(ctx: Context, p: FlightPlan) = load(ctx, p.id)?.let {
+        it.routeKey == routeKey(p) && it.points.isNotEmpty() && it.dataVersion >= DemTiles.CACHE_VERSION
+    } == true
 
     fun fetch(ctx: Context, p: FlightPlan, progress: (String) -> Unit): String {
         val pts = (listOf(p.from) + p.activeVia + p.to).map { it.lat to it.lon }
@@ -86,7 +90,7 @@ object TerrainStore {
         val summary = "highest ${top.toInt()} ft · MORA up to ${grid.values.maxOrNull() ?: 0} ft · $src"
         file(ctx, p.id).writeText(JSONObject()
             .put("route", routeKey(p))
-            .put("src", src).put("summary", summary)
+            .put("src", src).put("summary", summary).put("tv", DemTiles.CACHE_VERSION)
             .put("along", JSONArray(prof.map { Math.round(it.first * 10) / 10.0 }))
             .put("elev", JSONArray(prof.map { it.second.toInt() }))
             .put("grid", JSONArray(grid.map { (k, v) -> JSONArray().put(k.first).put(k.second).put(v) }))
@@ -103,7 +107,7 @@ object TerrainStore {
             (0 until g.length()).associate { val r = g.getJSONArray(it); (r.getInt(0) to r.getInt(1)) to r.getInt(2) },
             o.getString("route"),
             o.optJSONArray("pts")?.let { a -> (0 until a.length() / 3).map { i -> Triple(a.getInt(3 * i) / 1e4, a.getInt(3 * i + 1) / 1e4, a.getInt(3 * i + 2)) } }.orEmpty(),
-            o.optString("src", ""), o.optString("summary", ""))
+            o.optString("src", ""), o.optString("summary", ""), o.optInt("tv", 0))
     }.getOrNull()
 
     fun deletePlan(ctx: Context, planId: String) { file(ctx, planId).delete() }
@@ -127,16 +131,50 @@ object DemTiles {
         setRequestProperty("User-Agent", "VirtualCockpit/2")
     }
 
-    fun index(ctx: Context): Set<String>? {
-        val f = File(dir(ctx), "index.json")
-        if (!f.isFile) {
-            val c = open(BASE + "dem60-index.json")
-            try {
-                if (c.responseCode != 200) return null
-                val tmp = File(f.parentFile, "index.tmp")
-                c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                tmp.renameTo(f)
-            } catch (e: java.io.IOException) { return null } finally { c.disconnect() }
+    /**
+     * Bump when the tile format or source changes: every cached tile is then thrown away once.
+     * 2 = Copernicus GLO-90 max tiles (build 151+); phones that ran build 163 kept ETOPO-only tiles.
+     */
+    const val CACHE_VERSION = 2
+    private const val INDEX_MAX_AGE_MS = 6 * 3_600_000L
+
+    /** Removes cached tiles from an older cache version (or a different published source). */
+    private fun wipeTiles(d: File) {
+        d.listFiles()?.forEach { if (it.name.endsWith(".bin") || it.name.endsWith(".tmp")) it.delete() }
+        loaded.clear()
+    }
+
+    private fun sourceOf(f: File): String? = runCatching { JSONObject(f.readText()).optString("source") }.getOrNull()
+
+    /**
+     * Tile list of the release. With [refresh] (the pack step, online) a copy older than 6 h is fetched
+     * again; if the published source text changed, the cached tiles are deleted so they are re-fetched.
+     */
+    fun index(ctx: Context, refresh: Boolean = false): Set<String>? {
+        val d = dir(ctx)
+        val f = File(d, "index.json")
+        val ver = File(d, "cache_version")
+        if (runCatching { ver.readText().trim().toInt() }.getOrNull() != CACHE_VERSION) {
+            wipeTiles(d); f.delete()
+            ver.writeText(CACHE_VERSION.toString())
+        }
+        val stale = f.isFile && refresh && System.currentTimeMillis() - f.lastModified() > INDEX_MAX_AGE_MS
+        if (!f.isFile || stale) {
+            val tmp = File(d, "index.tmp")
+            val ok = try {
+                val c = open(BASE + "dem60-index.json")
+                try {
+                    if (c.responseCode == 200) { c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }; true } else false
+                } finally { c.disconnect() }
+            } catch (e: java.io.IOException) { false }
+            if (ok && runCatching { JSONObject(tmp.readText()).getJSONArray("tiles") }.isSuccess) {
+                if (f.isFile && sourceOf(f) != sourceOf(tmp)) wipeTiles(d)
+                f.delete(); tmp.renameTo(f)
+            } else {
+                tmp.delete()
+                if (!f.isFile) return null          // offline and nothing cached
+                f.setLastModified(System.currentTimeMillis() - INDEX_MAX_AGE_MS + 3_600_000L)  // retry in an hour
+            }
         }
         return runCatching { JSONObject(f.readText()).getJSONArray("tiles").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull()
     }
@@ -191,7 +229,7 @@ object DemTiles {
      * cannot be reached (offline, not published yet): the caller then falls back to Open-Meteo.
      */
     fun elevationsFt(ctx: Context, pts: List<Pair<Double, Double>>, progress: (String) -> Unit = {}): List<Double>? {
-        val have = index(ctx) ?: return null
+        val have = index(ctx, refresh = true) ?: return null
         val names = pts.map { tileName(it.first, it.second) }
         val need = names.distinct().filter { it in have }
         need.forEachIndexed { i, n ->

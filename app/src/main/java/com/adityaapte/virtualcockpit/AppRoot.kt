@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -260,12 +261,31 @@ fun AppRoot(
         }
     }
 
-    Column(
+    // Phone landscape: no status bar (swipe from the edge brings it back) and the sections move to a
+    // slim left rail, so the instruments get the full height.
+    val compactLand = isCompactLandscape()
+    val activity = ctx.findActivity()
+    DisposableEffect(compactLand, activity) {
+        val w = activity?.window
+        if (w != null) {
+            val c = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+            if (compactLand) {
+                c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            } else c.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+        onDispose { }
+    }
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeOpenRoot = WindowInsets.isImeVisible
+    Row(
         Modifier
             .fillMaxSize()
             .background(Av.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+    if (compactLand && !imeOpenRoot) SideRail(selected = section, onSelect = { if (!locked) section = it })
+    Column(Modifier.weight(1f).fillMaxHeight()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!hasPermission) {
                 PermissionGate(onRequestPermission)
@@ -329,9 +349,36 @@ fun AppRoot(
         }
 
         // Hidden while typing, so the keyboard leaves room for airport suggestions.
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        val imeOpen = WindowInsets.isImeVisible
-        if (!imeOpen) BottomNav(selected = section, onSelect = { if (!locked) section = it })
+        if (!imeOpenRoot && !compactLand) BottomNav(selected = section, onSelect = { if (!locked) section = it })
+    }
+    }
+}
+
+/** Sections as a slim vertical rail (phone landscape). */
+@Composable
+private fun SideRail(selected: Section, onSelect: (Section) -> Unit) {
+    Column(
+        Modifier.width(64.dp).fillMaxHeight().background(Av.panel),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Section.entries.forEach { s ->
+            val on = s == selected
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clickable { onSelect(s) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (s == Section.SETTINGS) "SET" else s.label,
+                    color = if (on) Av.green else Av.dim,
+                    fontSize = 12.sp,
+                    fontFamily = Av.mono,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1
+                )
+                if (on) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(24.dp).background(Av.green))
+            }
+        }
     }
 }
 
@@ -352,7 +399,7 @@ private fun FlyScreen(
     val fold = rememberFoldingFeature()
     var tablePane by rememberSaveable { mutableStateOf(TablePane.CONTROLS) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = flyLayoutFor(fold, maxWidth)
+        val layout = flyLayoutFor(fold, maxWidth, isCompactLandscape())
         // In tabletop the flat half is the level reference for attitude.
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
 
@@ -400,7 +447,7 @@ private fun FlyScreen(
             val (mNow, tNow, cNow) = panesNow
             if (rawPhase == "GROUND") {
                 when (layoutNow) {
-                    FlyLayout.SIDE_BY_SIDE -> if (mNow == MfdPane.MAP) onMfdPane(MfdPane.GROUND)
+                    FlyLayout.SIDE_BY_SIDE, FlyLayout.COMPACT_LANDSCAPE -> if (mNow == MfdPane.MAP) onMfdPane(MfdPane.GROUND)
                     FlyLayout.TABLETOP -> if (tNow == TablePane.MAP) tablePane = TablePane.GROUND
                     FlyLayout.SINGLE -> if (cNow == CoverPane.MAP) onCoverPane(CoverPane.GROUND)
                 }
@@ -414,7 +461,7 @@ private fun FlyScreen(
             if (approaching && !switchedForApproach && to != null && ChartStore.list(ctxCharts, to.ident).isNotEmpty()) {
                 switchedForApproach = true
                 if (!autoSwitchPanes(ctxCharts)) return@LaunchedEffect
-                if (layout == FlyLayout.SIDE_BY_SIDE && mfdPane == MfdPane.MAP) onMfdPane(MfdPane.CHARTS)
+                if ((layout == FlyLayout.SIDE_BY_SIDE || layout == FlyLayout.COMPACT_LANDSCAPE) && mfdPane == MfdPane.MAP) onMfdPane(MfdPane.CHARTS)
                 if (layout == FlyLayout.TABLETOP && tablePane == TablePane.MAP) tablePane = TablePane.CHARTS
             }
         }
@@ -423,63 +470,63 @@ private fun FlyScreen(
         var pfdHidden by remember { mutableStateOf(uiPrefsFly.getBoolean("pfd_hidden", false)) }
         val setPfdHidden: (Boolean) -> Unit = { pfdHidden = it; uiPrefsFly.edit().putBoolean("pfd_hidden", it).apply() }
 
+        // Panes change by swiping (or the dots); the name fades in over the content (Aditya, 10 Dec).
+        // Panes that pan by themselves (map, charts, taxi) only swipe from the screen edge.
+        val edgeOnlyMfd: (MfdPane) -> Boolean = { it == MfdPane.MAP || it == MfdPane.CHARTS || it == MfdPane.GROUND }
+        val mfdTabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "NEAREST", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS")
+        val mfdContent: @Composable (MfdPane) -> Unit = { p ->
+            when (p) {
+                MfdPane.MAP -> map(Modifier.fillMaxSize())
+                MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
+                MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
+                MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
+                MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
+            }
+        }
         val mfd: @Composable (Modifier) -> Unit = { m ->
-            Column(m) {
-                PaneTabs(
-                    tabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "AROUND", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS"),
-                    selected = mfdPane,
-                    onSelect = onMfdPane
-                )
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when (mfdPane) {
-                        MfdPane.MAP -> map(Modifier.fillMaxSize())
-                        MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                        MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                        MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                        MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                        MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
-                    }
-                }
+            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, edgeOnly = edgeOnlyMfd, content = mfdContent)
+        }
+
+        // PFD controls (the old softkeys) live in a sheet opened from the ≡ button on the PFD.
+        var controlsOpen by rememberSaveable { mutableStateOf(false) }
+        val pfdWithControls: @Composable (Modifier, (() -> Unit)?) -> Unit = { m, onNerds ->
+            Box(m) {
+                pfd(Modifier.fillMaxSize())
+                PfdControlsHandle({ controlsOpen = true }, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                PfdControlsSheet(controlsOpen, nav, flight, onDismiss = { controlsOpen = false }, onLock = onLock, onNerds = onNerds)
+            }
+        }
+        // Thin divider that hides / shows the PFD so the right-hand pane gets the whole width.
+        val hinge: @Composable () -> Unit = {
+            Box(
+                Modifier.width(18.dp).fillMaxHeight().background(Av.panel)
+                    .clickable { setPfdHidden(!pfdHidden) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
+                Text(if (pfdHidden) "›" else "‹", color = Av.cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(Av.panel, RoundedCornerShape(4.dp)).padding(vertical = 10.dp))
             }
         }
 
-        val softkeys: @Composable (Modifier) -> Unit = { m ->
-            FlySoftkeys(
-                nav = nav,
-                onAltMode = { flight.setAltitudeMode(it) },
-                onQnh = onQnh,
-                onHeadingMode = { flight.setHeadingMode(it) },
-                onAttitudeMode = { flight.setAttitudeMode(it) },
-                onRecord = { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") },
-                onLock = onLock,
-                onLevel = { flight.levelNow() },
-                modifier = m
-            )
-        }
-
         Column(Modifier.fillMaxSize()) {
-            // No status chips: the PFD shows its sources on the instruments. When the PFD is not
-            // on screen, one slim line keeps GPS, recording and the active route visible.
+            // The PFD shows its sources on the instruments. When it is not on screen, one slim line keeps
+            // GPS, recording and the active route visible. Compact landscape has no room for it.
             if ((layout == FlyLayout.SINGLE && coverPane != CoverPane.PFD) || (layout == FlyLayout.SIDE_BY_SIDE && pfdHidden)) StatusLine(nav)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (layout) {
-                    // Unfolded: PFD | MFD. The handle on the hinge edge hides the PFD so the MFD tab
-                    // (map, charts, taxi...) gets the whole screen; the same handle brings it back.
+                    // Unfolded: PFD | MFD (swiped). The hinge handle hides the PFD.
                     FlyLayout.SIDE_BY_SIDE -> Row(Modifier.fillMaxSize()) {
-                        if (!pfdHidden) Column(Modifier.weight(1f).fillMaxHeight()) {
-                            pfd(Modifier.weight(1f).fillMaxWidth())
-                            softkeys(Modifier)
-                        }
-                        Box(
-                            Modifier.width(18.dp).fillMaxHeight().background(Av.panel)
-                                .clickable { setPfdHidden(!pfdHidden) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
-                            Text(if (pfdHidden) "›" else "‹", color = Av.cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.background(Av.panel, RoundedCornerShape(4.dp)).padding(vertical = 10.dp))
-                        }
+                        if (!pfdHidden) pfdWithControls(Modifier.weight(1f).fillMaxHeight()) { onMfdPane(MfdPane.GNSS) }
+                        hinge()
                         mfd(Modifier.weight(1f).fillMaxHeight())
+                    }
+                    // Phone landscape: PFD fixed on the left (~45 %), swiped MFD on the right.
+                    FlyLayout.COMPACT_LANDSCAPE -> Row(Modifier.fillMaxSize()) {
+                        if (!pfdHidden) pfdWithControls(Modifier.weight(0.45f).fillMaxHeight()) { onMfdPane(MfdPane.GNSS) }
+                        hinge()
+                        mfd(Modifier.weight(0.55f).fillMaxHeight())
                     }
                     // Upright half: PFD. Flat half: big readouts and controls (map and GNSS one tap away).
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
@@ -504,29 +551,25 @@ private fun FlyScreen(
                             }
                         }
                     }
-                    FlyLayout.SINGLE -> Column(Modifier.fillMaxSize()) {
-                        PaneTabs(
-                            tabs = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAR", CoverPane.CHARTS to "CHART", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
-                            selected = coverPane,
-                            onSelect = onCoverPane
-                        )
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when (coverPane) {
-                                CoverPane.PFD -> pfd(Modifier.fillMaxSize())
-                                CoverPane.MAP -> map(Modifier.fillMaxSize())
-                                CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                                CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                                CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                                CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                                CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
-                            }
+                    // Phone portrait / cover screen: one pane at a time, PFD first.
+                    FlyLayout.SINGLE -> SwipePanes(
+                        panes = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAREST", CoverPane.CHARTS to "CHARTS", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
+                        selected = coverPane,
+                        onSelect = onCoverPane,
+                        edgeOnly = { it == CoverPane.MAP || it == CoverPane.CHARTS || it == CoverPane.GROUND }
+                    ) { p ->
+                        when (p) {
+                            CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }
+                            CoverPane.MAP -> map(Modifier.fillMaxSize())
+                            CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
+                            CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                            CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
+                            CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
+                            CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
                         }
                     }
                 }
             }
-            // PFD settings keys (ALT, QNH, HDG, ATT, LEVEL, REC, LOCK) belong to the PFD: on the
-            // single screen only on the PFD tab; side by side they sit under the PFD half.
-            if (layout == FlyLayout.SINGLE && coverPane == CoverPane.PFD) softkeys(Modifier)
         }
     }
 }

@@ -33,6 +33,8 @@ class GeoTest {
     @Test fun eta() {
         assertEquals("01:00", formatEta(120.0, 120.0))
         assertEquals("—", formatEta(10.0, 2.0))
+        assertEquals("—", formatEta(700.0, 5.0))
+        assertEquals("—", formatEta(700.0, 29.0))
     }
 
     @Test fun angles() {

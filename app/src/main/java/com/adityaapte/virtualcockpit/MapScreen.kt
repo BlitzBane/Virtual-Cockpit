@@ -5,6 +5,14 @@ import com.adityaapte.virtualcockpit.navmath.distanceNm
 import com.adityaapte.virtualcockpit.navmath.formatEta
 import com.adityaapte.virtualcockpit.navmath.magneticToTrue
 import androidx.compose.foundation.background
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -535,24 +543,35 @@ fun MapScreen(
         if (isActive) {
             Box(Modifier.fillMaxSize()) {
 
-                // Terrain colours toggle (only with terrain data and the feature on).
-                if (tawsFeature && tawsPts.isNotEmpty()) ControlChip(
-                    label = if (tawsOn) "TERRAIN: ON" else "TERRAIN: OFF",
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 84.dp)
-                ) {
-                    tawsOn = !tawsOn
-                    ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("taws_map", tawsOn).apply()
+                // Map options in one ⋯ menu (top right), so chips never sit on airport labels.
+                var menuOpen by remember { mutableStateOf(false) }
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(Color(0xCC0B0F14))
+                            .border(1.dp, Color(0x26FFFFFF), CircleShape)
+                            .semantics { contentDescription = "Map options" }
+                            .clickable { menuOpen = !menuOpen },
+                        contentAlignment = Alignment.Center
+                    ) { Text("⋯", color = Av.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                    if (menuOpen) Column(
+                        Modifier.padding(top = 52.dp).width(200.dp)
+                            .background(Color(0xF0121922), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(14.dp))
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MenuRow("Follow aircraft", if (follow) "ON" else "OFF", follow) { follow = !follow }
+                        if (tawsFeature && tawsPts.isNotEmpty()) {
+                            MenuRow("Terrain colours", if (tawsOn) "ON" else "OFF", tawsOn) {
+                                tawsOn = !tawsOn
+                                ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("taws_map", tawsOn).apply()
+                            }
+                            if (tawsOn && !TerrainAwareness.airborne(nav)) Text(
+                                "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                        }
+                    }
                 }
-                if (tawsOn && tawsFeature && tawsPts.isNotEmpty() && !TerrainAwareness.airborne(nav)) Text(
-                    "Terrain colours show once airborne (above 50 kt)", color = Av.dim, fontSize = 10.sp,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 128.dp).background(Color(0xCC0B0F14)).padding(4.dp))
-
-                // Follow toggle
-                // Raised above the MapLibre logo/attribution row, which must stay visible.
-                ControlChip(
-                    label = if (follow) "FOLLOW: ON" else "FOLLOW: OFF",
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 34.dp)
-                ) { follow = !follow }
 
                 // No offline basemap pack: say so instead of showing a blank map.
                 // A basemap pack, or the flight pack's cached route corridor, both work offline.
@@ -616,10 +635,11 @@ fun MapScreen(
 
                 // DTG / ETA (only when a plan destination exists + we have GPS position)
                 if (dtgNm != null && etaText != null) {
-                    ControlChip(
-                        label = "DTG ${"%.1f".format(dtgNm)}NM  ETA $etaText",
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
-                    ) { /* no-op */ }
+                    Text(
+                        "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = Av.magenta, fontSize = 12.sp, fontFamily = Av.mono,
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .background(Color(0xCC0B0F14), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
 
             }
@@ -807,6 +827,17 @@ private fun setupStyle(
     refreshAirports(map)
     map.addOnCameraIdleListener { refreshAirports(map) }
     // Tapping an airport dot does nothing: origin and destination are set on PLAN only (Aditya, 9 Dec).
+}
+
+@Composable
+private fun MenuRow(label: String, value: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Av.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(value, color = if (on) Av.green else Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+    }
 }
 
 @Composable

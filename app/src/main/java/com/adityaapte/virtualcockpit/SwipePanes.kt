@@ -1,0 +1,372 @@
+package com.adityaapte.virtualcockpit
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.AltitudeMode
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.HeadingMode
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/** Panes that pan by themselves (the map): a page swipe there only starts at the screen edge. */
+private val EDGE_ZONE = 28.dp
+
+/**
+ * Swipeable panes without a tab row (Aditya, 10 Dec): drag sideways or tap a dot to change pane;
+ * the pane name fades in over the content and out again. Only the selected pane is composed
+ * (the map is heavy), so the swipe moves the current pane and springs the next one in.
+ * Horizontal drags that a child consumes (chip rows, the map) are left to the child;
+ * on [edgeOnly] panes a swipe must start in the outer [EDGE_ZONE].
+ */
+@Composable
+fun <T> SwipePanes(
+    panes: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    edgeOnly: (T) -> Boolean = { false },
+    content: @Composable (T) -> Unit,
+) {
+    val idx = panes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val offset = remember { Animatable(0f) }
+    val nameAlpha = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val slop = LocalViewConfiguration.current.touchSlop
+    val edgePx = with(density) { EDGE_ZONE.toPx() }
+    val idxNow by rememberUpdatedState(idx)
+    val panesNow by rememberUpdatedState(panes)
+    val onSelectNow by rememberUpdatedState(onSelect)
+    val edgeOnlyNow by rememberUpdatedState(edgeOnly)
+    // Name overlay only when the pane changes (not on first show).
+    var shownIdx by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(idx) {
+        if (shownIdx != -1 && shownIdx != idx) {
+            nameAlpha.snapTo(0f)
+            nameAlpha.animateTo(1f, tween(140))
+            delay(650)
+            nameAlpha.animateTo(0f, tween(450))
+        }
+        shownIdx = idx
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val atEdge = down.position.x < edgePx || down.position.x > size.width - edgePx
+                        val key = panesNow.getOrNull(idxNow)?.first
+                        if (key != null && edgeOnlyNow(key) && !atEdge) return@awaitEachGesture
+                        // Edge swipes are claimed before the child sees them; elsewhere the child goes first.
+                        val pass = if (atEdge) PointerEventPass.Initial else PointerEventPass.Main
+                        var dx = 0f; var dy = 0f
+                        var dragging = false
+                        val id = down.id
+                        while (true) {
+                            val ev = awaitPointerEvent(pass)
+                            val ch = ev.changes.firstOrNull { it.id == id } ?: break
+                            if (!ch.pressed) break
+                            if (!dragging) {
+                                if (ch.isConsumed) return@awaitEachGesture      // a child scrolled or panned
+                                val d = ch.positionChange()
+                                dx += d.x; dy += d.y
+                                if (abs(dy) > slop && abs(dy) > abs(dx)) return@awaitEachGesture   // vertical scroll
+                                if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.6f) dragging = true
+                            } else {
+                                dx += ch.positionChange().x
+                                ch.consume()
+                                val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
+                                scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
+                            }
+                        }
+                        if (!dragging) return@awaitEachGesture
+                        val target = when {
+                            dx < -widthPx * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
+                            dx > widthPx * 0.16f && idxNow > 0 -> idxNow - 1
+                            else -> idxNow
+                        }
+                        scope.launch {
+                            if (target == idxNow) {
+                                offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                            } else {
+                                val dir = if (target > idxNow) -1f else 1f
+                                offset.animateTo(dir * widthPx * 0.5f, tween(90))
+                                onSelectNow(panesNow[target].first)
+                                offset.snapTo(-dir * widthPx * 0.35f)
+                                offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                            }
+                        }
+                    }
+                }
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = offset.value
+                        alpha = 1f - (abs(offset.value) / widthPx * 0.9f).coerceIn(0f, 0.6f)
+                    }
+            ) { content(selected) }
+        }
+
+        // Pane name, faint glass pill in the upper middle.
+        if (nameAlpha.value > 0.01f) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = maxHeight * 0.16f)
+                    .alpha(nameAlpha.value)
+                    .graphicsLayer { val s = 0.94f + 0.06f * nameAlpha.value; scaleX = s; scaleY = s }
+                    .background(Color(0x990B0F14), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 24.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString(" "),
+                    color = Color(0xEEE6EDF3), fontSize = 22.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
+                    letterSpacing = 3.sp, maxLines = 1
+                )
+            }
+        }
+
+        // Page dots, tappable.
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+                .background(Color(0x660B0F14), RoundedCornerShape(12.dp))
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            panes.forEachIndexed { i, (key, label) ->
+                val on = i == idx
+                val w by animateDpAsState(if (on) 16.dp else 6.dp, spring(dampingRatio = 0.6f), label = "dot")
+                Box(
+                    Modifier
+                        .size(width = 22.dp, height = 26.dp)
+                        .semantics { contentDescription = "Show $label" }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(key) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else Color(0x4DE6EDF3)))
+                }
+            }
+        }
+    }
+}
+
+/** Round ≡ button that opens the PFD controls sheet; sits in the PFD's bottom-right corner. */
+@Composable
+fun PfdControlsHandle(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color(0xB30B0F14))
+            .border(1.dp, Color(0x26FFFFFF), CircleShape)
+            .semantics { contentDescription = "PFD controls" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(3) { Box(Modifier.width(18.dp).height(2.dp).background(Av.text)) }
+        }
+    }
+}
+
+/**
+ * PFD controls (ALT/QNH/HDG/ATT/LEVEL/REC/LOCK/DEMO) in a frosted bottom sheet over the PFD, replacing
+ * the softkey rows that crammed the landscape screen. Drawn inside the PFD's own box, so on the Fold
+ * and in landscape it covers only the PFD half. Scrim tap or ✕ closes it.
+ */
+@Composable
+fun PfdControlsSheet(
+    visible: Boolean,
+    nav: NavData,
+    flight: FlightDataSource,
+    onDismiss: () -> Unit,
+    onLock: () -> Unit,
+    onNerds: (() -> Unit)?,
+) {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(visible) { shown.animateTo(if (visible) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) }
+    if (!visible && shown.value < 0.01f) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().alpha(shown.value.coerceIn(0f, 1f)).background(Color(0x61000000))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+        )
+        val wide = maxWidth > 520.dp
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(8.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(max = maxHeight - 16.dp)
+                .graphicsLayer { translationY = (1f - shown.value) * size.height * 1.1f }
+                .background(Color(0xF0121922), RoundedCornerShape(20.dp))
+                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(20.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("PFD CONTROLS", color = Av.text, fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Box(Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Close controls" }.clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+                    Text("✕", color = Av.text, fontSize = 16.sp)
+                }
+            }
+            val baroOn = featureOn(AppFeature.BARO_ALT)
+            val compassOn = featureOn(AppFeature.COMPASS)
+            val gpsAttOn = featureOn(AppFeature.GPS_ATTITUDE)
+            val sensAttOn = featureOn(AppFeature.SENSOR_ATTITUDE)
+            // QNH: one row with − / + / STD (long knob stays in the QNH sheet from the PFD's QNH box).
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x0DFFFFFF)).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("QNH", color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+                    Text(if (baroOn) "%.0f hPa".format(nav.qnhHpa) else "no barometer", color = if (baroOn) Av.cyan else Av.dim, fontSize = 17.sp, fontFamily = Av.mono)
+                }
+                if (baroOn) {
+                    SheetKey("−") { flight.setQnh(nav.qnhHpa - 1) }
+                    SheetKey("+") { flight.setQnh(nav.qnhHpa + 1) }
+                    SheetKey("STD") { flight.setQnh(1013.25) }
+                }
+            }
+            val tiles = buildList<Triple<String, Pair<String, Color>, (() -> Unit)?>> {
+                add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to Av.text,
+                    if (baroOn) ({ flight.setAltitudeMode(when (nav.altitudeMode) { AltitudeMode.AUTO -> AltitudeMode.BARO; AltitudeMode.BARO -> AltitudeMode.GPS; AltitudeMode.GPS -> AltitudeMode.AUTO }) }) else null))
+                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to Av.text,
+                    if (compassOn) ({ flight.setHeadingMode(when (nav.headingMode) { HeadingMode.AUTO -> HeadingMode.MAG; HeadingMode.MAG -> HeadingMode.TRACK; HeadingMode.TRACK -> HeadingMode.AUTO }) }) else null))
+                add(Triple("ATTITUDE", when {
+                    gpsAttOn && sensAttOn -> when (nav.attitudeMode) { AttitudeMode.AUTO -> "AUTO"; AttitudeMode.GPS -> "GPS"; AttitudeMode.SENSORS -> "SENSORS" }
+                    gpsAttOn -> "GPS"; sensAttOn -> "SENSORS"; else -> "OFF"
+                } to Av.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
+                add(Triple("LEVEL", "SET ZERO" to Av.green, { flight.levelNow(); onDismiss() }))
+                add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) Av.red else Av.dim),
+                    { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") }))
+                add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
+                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
+                    { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
+                if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
+            }
+            val cols = if (wide) 4 else 2
+            tiles.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (k, v, on) -> SheetTile(k, v.first, v.second, on, Modifier.weight(1f)) }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetKey(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = if (label.length > 1) 52.dp else 44.dp, height = 44.dp).clip(RoundedCornerShape(22.dp))
+            .background(Color(0x14FFFFFF)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = Av.text, fontSize = if (label.length > 1) 13.sp else 20.sp, fontFamily = Av.mono) }
+}
+
+@Composable
+private fun SheetTile(key: String, value: String, color: Color, onClick: (() -> Unit)?, modifier: Modifier) {
+    Column(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x0DFFFFFF))
+            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier.alpha(0.45f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(key, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(value, color = color, fontSize = 15.sp, fontFamily = Av.mono, maxLines = 1)
+    }
+}
+
+/** Fades the left/right edge of a horizontally scrolling row while more content hides there. */
+fun Modifier.fadingEdgesX(state: ScrollState, width: androidx.compose.ui.unit.Dp = 24.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = width.toPx()
+            if (state.value > 0) drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                size = size.copy(width = w), blendMode = BlendMode.DstIn)
+            if (state.value < state.maxValue) drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                topLeft = Offset(size.width - w, 0f), size = size.copy(width = w), blendMode = BlendMode.DstIn)
+        }

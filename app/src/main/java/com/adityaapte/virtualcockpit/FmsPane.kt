@@ -77,7 +77,8 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
     Column(modifier.fillMaxSize().background(Av.bg).padding(6.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val tabScroll = rememberScrollState()
+        Row(Modifier.fillMaxWidth().fadingEdgesX(tabScroll).horizontalScroll(tabScroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val off by Features.off.collectAsState()
             FmsPage.entries.filter { p -> when (p) {
                 FmsPage.VSD -> AppFeature.TERRAIN.name !in off

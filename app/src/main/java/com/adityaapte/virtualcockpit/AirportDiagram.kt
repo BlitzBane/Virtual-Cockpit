@@ -303,11 +303,18 @@ private fun DrawScope.drawDiagram(
     m.strips.forEach { s -> drawStrip(s, v, pal, ppm) }
 
     // 4. Holding points: red bar across the taxiway, ICAO pattern A (solid + dashed).
+    // Only once a taxiway is a few dp wide on screen: zoomed out (a whole big airport such as KJFK, with
+    // hundreds of holding points) fixed-size bars covered the diagram in red.
     val taxiLines = m.taxiways.map { it.first }
-    m.holds.forEach { (p, _) ->
+    val showHolds = 23.0 * ppm >= 4.0 * dens
+    val drawnHolds = ArrayList<Offset>()
+    if (showHolds) m.holds.forEach { (p, _) ->
         val (brg, d) = nearestSegmentBearing(p.first, p.second, taxiLines) ?: return@forEach
         if (d > 40) return@forEach
-        val half = max(8.0 * dens, 23.0 * ppm / 2 + 3 * dens) / ppm
+        val c = v.pt(p)
+        if (drawnHolds.any { (it - c).getDistance() < 10f * dens }) return@forEach
+        drawnHolds += c
+        val half = (23.0 * ppm / 2 + 2 * dens) / ppm
         val across = Math.toRadians(brg + 90)
         val a = p.first + half * sin(across) to p.second + half * cos(across)
         val b = p.first - half * sin(across) to p.second - half * cos(across)

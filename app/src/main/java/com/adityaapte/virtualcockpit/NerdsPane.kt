@@ -71,7 +71,8 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
     } }
     val cur = if (page in pages) page else NerdPage.SKY
     Column(modifier.fillMaxSize().background(Av.bg)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val tabScroll = rememberScrollState()
+        Row(Modifier.fillMaxWidth().fadingEdgesX(tabScroll).horizontalScroll(tabScroll).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             pages.forEach { p -> AvChip(p.label, selected = cur == p) { page = p } }
         }
         when (cur) {
