@@ -55,6 +55,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
     val renderer = remember { SpotRenderer(ctx.applicationContext) }
     var cam by remember { mutableStateOf(SpotView.Cam.CHASE) }
     var status by remember { mutableStateOf("") }
+    var imagery by remember { mutableStateOf(false) }
     val navNow by rememberUpdatedState(nav)
     var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -75,7 +76,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
         while (true) {
             renderer.pose = poseOf(navNow)
             glView?.requestRender()
-            if (++tick % 15 == 0) status = renderer.status
+            if (++tick % 15 == 0) { status = renderer.status; imagery = renderer.imagery }
             delay(33)
         }
     }
@@ -120,7 +121,8 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = 12.sp,
                 modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
         }
-        Text("Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
+        Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
+            "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
             color = Color(0xCCFFFFFF), fontSize = 9.sp,
             modifier = Modifier.align(Alignment.BottomStart).background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
     }

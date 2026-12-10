@@ -2,7 +2,12 @@ package com.adityaapte.virtualcockpit
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.adityaapte.virtualcockpit.navmath.M_TO_FT
@@ -18,6 +23,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -80,7 +86,16 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     fun resetView() { yawOff = 0.0; pitchOff = 12.0; zoom = 1.0; towerAt = null }
 
     // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
-    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray)
+    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
+                              val north: Double, val west: Double, val spanDeg: Double)
+    /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
+    private class Atlas(val bmp: Bitmap, val north: Double, val west: Double)
+    @Volatile private var readyAtlas: Atlas? = null
+    private var satTex = 0
+    private var hasSat = false
+    /** True while satellite imagery is drawn (for the attribution line). */
+    @Volatile var imagery = false
+        private set
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
     @Volatile private var ready: TerrainMesh? = null
@@ -107,9 +122,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val west = Math.round((lon - span) * 60) / 60.0
                 val h = DemTiles.gridM(ctx, north, west, n, n, step)
                 if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
-                ready = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
+                val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
+                ready = m
                 gridCenter = lat to lon; gridSpan = span
                 status = ""
+                if (Features.isOn(AppFeature.SATELLITE)) readyAtlas = buildAtlas(m)
             } catch (e: Throwable) {
                 status = "Terrain failed: ${e.javaClass.simpleName}"
             } finally { building.set(false) }
@@ -119,7 +136,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private fun buildMesh(h: FloatArray, n: Int, north: Double, west: Double, step: Double, lat0: Double, lon0: Double,
                           sunAz: Double, sunEl: Double): TerrainMesh {
         val mx = mPerDegLon(lat0)
-        val v = FloatArray(n * n * 6)
+        val v = FloatArray(n * n * VS)
+        val spanDeg = (n - 1) * step
         // Light: the real sun when it is up, a soft north-west light otherwise (keeps relief readable).
         val el = Math.toRadians(if (sunEl > 5) sunEl else 45.0)
         val az = Math.toRadians(if (sunEl > 5) sunAz else 315.0)
@@ -130,7 +148,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val lat = north - r * step; val lon = west + c * step
             val raw = h[r * n + c]
             val y = max(0f, raw)
-            val i = (r * n + c) * 6
+            val i = (r * n + c) * VS
             v[i] = ((lon - lon0) * mx).toFloat(); v[i + 1] = y; v[i + 2] = (-(lat - lat0) * mPerDegLat).toFloat()
             // Normal from neighbours (exaggerated x1.5 so gentle relief still shows).
             val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * 1.5f / (2 * dx)
@@ -140,6 +158,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val (cr, cg, cb) = if (raw <= 0f) Triple(0.10f, 0.22f, 0.36f) else tint(y)
             val s = if (raw <= 0f) 1f else shade
             v[i + 3] = cr * s; v[i + 4] = cg * s; v[i + 5] = cb * s
+            v[i + 6] = (c * step / spanDeg).toFloat(); v[i + 7] = (r * step / spanDeg).toFloat(); v[i + 8] = s
         }
         val idx = IntArray((n - 1) * (n - 1) * 6)
         var k = 0
@@ -147,7 +166,36 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val a = r * n + c; val b = a + 1; val d = a + n; val e = d + 1
             idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e
         }
-        return TerrainMesh(lat0, lon0, v, idx)
+        return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg)
+    }
+
+    /**
+     * Satellite cells covering the mesh window, drawn into one 2048 px texture. Missing cells are
+     * fetched when online (SatStore keeps them); cells still missing stay black = terrain colours.
+     */
+    private fun buildAtlas(m: TerrainMesh): Atlas? {
+        val size = 2048
+        val ppd = size / m.spanDeg
+        val south = m.north - m.spanDeg; val east = m.west + m.spanDeg
+        val cells = (floor(south).toInt()..floor(m.north - 1e-9).toInt()).flatMap { la ->
+            (floor(m.west).toInt()..floor(east - 1e-9).toInt()).map { lo -> la to lo }
+        }.filter { it.first in -90..89 }
+        val online = LiveTrackStore.online(ctx)
+        var any = false
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val sample = when { ppd <= 300 -> 4; ppd <= 600 -> 2; else -> 1 }
+        for ((la, lo) in cells) {
+            val lon = Math.floorMod(lo + 180, 360) - 180
+            if (!SatStore.has(ctx, la, lon)) { if (!online || !SatStore.fetch(ctx, la, lon)) continue }
+            val b = SatStore.bitmap(ctx, la, lon, sample) ?: continue
+            val left = ((lo - m.west) * ppd).toFloat(); val top = ((m.north - (la + 1)) * ppd).toFloat()
+            cv.drawBitmap(b, null, RectF(left, top, left + ppd.toFloat(), top + ppd.toFloat()), paint)
+            b.recycle(); any = true
+        }
+        if (!any) { bmp.recycle(); return null }
+        return Atlas(bmp, m.north, m.west)
     }
 
     /** Elevation colour (metres): lowland green, upland olive, mountain brown, rock grey, snow. */
@@ -178,7 +226,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progPlane = program(PLANE_VS, PLANE_FS)
         progSky = program(SKY_VS, SKY_FS)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
-        ready = null; gridCenter = null
+        ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         // No back-face culling: the procedural model's windings are not all outward; lighting flips per side.
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -198,6 +246,14 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (p == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
         requestTerrain(p.lat, p.lon, p.altM)
         ready?.let { uploadTerrain(it); ready = null }
+        readyAtlas?.let { a ->
+            val cur = mesh
+            if (cur != null && abs(cur.north - a.north) < 1e-9 && abs(cur.west - a.west) < 1e-9) {
+                uploadAtlas(a.bmp); readyAtlas = null
+            } else if (cur != null && building.get().not() && (abs(cur.north - a.north) > 1e-9 || abs(cur.west - a.west) > 1e-9)) {
+                a.bmp.recycle(); readyAtlas = null
+            }
+        }
         if (aShape != p.shape) buildPlane(p.shape)
 
         val m = mesh
@@ -261,11 +317,22 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uFog"), fogM.toFloat())
             GLES30.glUniform3f(GLES30.glGetUniformLocation(progTerrain, "uFogCol"), horizon[0], horizon[1], horizon[2])
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uLight"), dayLight(night))
+            val satOn = hasSat && satTex != 0 && Features.isOn(AppFeature.SATELLITE)
+            imagery = satOn
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasSat"), if (satOn) 1f else 0f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, satTex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uSat"), 0)
+            val st = VS * 4
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
-            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0)
-            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, 12)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
+            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, st, 12)
+            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, st, 24)
+            GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         }
 
@@ -332,7 +399,23 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, m.idx.size * 4, ib(m.idx), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         tCount = m.idx.size
+        // A new window: the old imagery no longer lines up until its atlas arrives.
+        if (mesh == null || abs(mesh!!.north - m.north) > 1e-9 || abs(mesh!!.west - m.west) > 1e-9) hasSat = false
         mesh = m
+    }
+
+    private fun uploadAtlas(b: Bitmap) {
+        if (satTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); satTex = t[0] }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, satTex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        b.recycle()
+        hasSat = true
     }
 
     private fun buildPlane(s: SpotView.Shape) {
@@ -374,30 +457,40 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val p = GLES30.glCreateProgram()
         GLES30.glAttachShader(p, shader(GLES30.GL_VERTEX_SHADER, vs)); GLES30.glAttachShader(p, shader(GLES30.GL_FRAGMENT_SHADER, fs))
         GLES30.glBindAttribLocation(p, 0, "aPos"); GLES30.glBindAttribLocation(p, 1, "aCol"); GLES30.glBindAttribLocation(p, 2, "aNrm")
+        GLES30.glBindAttribLocation(p, 2, "aUv"); GLES30.glBindAttribLocation(p, 3, "aShade")
         GLES30.glLinkProgram(p)
         return p
     }
 
     companion object {
+        /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
+        private const val VS = 9
         private const val TERRAIN_VS = """#version 300 es
-in vec3 aPos; in vec3 aCol;
+in vec3 aPos; in vec3 aCol; in vec2 aUv; in float aShade;
 uniform mat4 uVP; uniform vec3 uEye;
-out vec3 vCol; out float vDist;
+out vec3 vCol; out float vDist; out vec2 vUv; out float vShade;
 void main() {
   vec2 d = aPos.xz - uEye.xz;
   float dd = dot(d, d);
   vec3 p = vec3(aPos.x, aPos.y - dd / 12742000.0, aPos.z);
-  vCol = aCol; vDist = length(p - uEye);
+  vCol = aCol; vDist = length(p - uEye); vUv = aUv; vShade = aShade;
   gl_Position = uVP * vec4(p, 1.0);
 }"""
         private const val TERRAIN_FS = """#version 300 es
 precision mediump float;
-in vec3 vCol; in float vDist;
-uniform float uFog; uniform vec3 uFogCol; uniform float uLight;
+in vec3 vCol; in float vDist; in vec2 vUv; in float vShade;
+uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
 out vec4 o;
 void main() {
+  vec3 c = vCol;
+  if (uHasSat > 0.5) {
+    vec3 t = texture(uSat, vUv).rgb;
+    // Black = no imagery (sea, masked cloud/snow): keep the elevation colour there.
+    float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b)));
+    c = mix(vCol, t * mix(1.0, vShade, 0.5), k);
+  }
   float f = 1.0 - exp(-vDist / uFog);
-  o = vec4(mix(vCol * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);
+  o = vec4(mix(c * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);
 }"""
         private const val PLANE_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec3 aNrm;

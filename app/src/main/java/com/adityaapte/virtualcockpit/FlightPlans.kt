@@ -268,12 +268,13 @@ object FlightPackDownloader {
                 if (s.st == St.DONE || (only != null && s.key !in only)) continue
                 // Another flight's download may have fetched this airport since we started.
                 if (!force && s.key != "wx" && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }
-                if (s.key == "terrain") {
+                if (s.key == "terrain" || s.key == "sat") {
                     // Terrain can be slow on long routes: it carries on in the background and the
                     // pack counts as finished without waiting for it (FMS › TERRAIN shows "loading").
-                    if (bgJobs[plan.id]?.isActive == true) { set(s.key, St.RUNNING, "In the background…"); continue }
+                    val bgKey = "${plan.id}:${s.key}"
+                    if (bgJobs[bgKey]?.isActive == true) { set(s.key, St.RUNNING, "In the background…"); continue }
                     set(s.key, St.RUNNING, "In the background…")
-                    bgJobs[plan.id] = scope.launch {
+                    bgJobs[bgKey] = scope.launch {
                         runWithRetries(s.key)
                         synchronized(lock) { publish(PackState(plan.id, cur, !mainDone)) }
                     }
@@ -312,6 +313,12 @@ object FlightPackDownloader {
         // Weather first: it is small and time-critical. Terrain last, in the background.
         add(Step("wx", "Weather: METAR, TAF, winds aloft"))
         add(Step("terrain", "Terrain profile, MORA, terrain colours"))
+        if (Features.isOn(AppFeature.SPOT_VIEW) && Features.isOn(AppFeature.SATELLITE))
+            add(Step("sat", "Satellite imagery for the 3D view (Sentinel-2)"))
+    }
+
+    private fun routePts(ctx: Context, p: FlightPlan) = (FlightPlanStore.get(ctx, p.id) ?: p).let { q ->
+        (listOf(q.from) + q.activeVia + q.to).map { it.lat to it.lon }
     }
 
     private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
@@ -326,6 +333,7 @@ object FlightPackDownloader {
             key == "wx" -> WeatherStore.route(ctx, p.id) != null
             key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
+            key == "sat" -> SatStore.hasRoute(ctx, routePts(ctx, p))
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             // Complete only with the message's last part (the TMI is in it): files saved before 2.17.1 kept
             // part one only (tracks V, W), so they are fetched again.
@@ -390,6 +398,7 @@ object FlightPackDownloader {
                 // After the airway step, so the profile follows the route that will be flown.
                 St.DONE to TerrainStore.fetch(ctx, FlightPlanStore.get(ctx, p.id) ?: p, progress)
             }
+            key == "sat" -> St.DONE to SatStore.fetchRoute(ctx, routePts(ctx, p), progress)
             key == "wx" -> {
                 progress("Fetching METAR, TAF and winds aloft…")
                 St.DONE to WeatherStore.fetch(ctx, p)
