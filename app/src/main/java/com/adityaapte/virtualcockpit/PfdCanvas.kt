@@ -64,7 +64,9 @@ fun PfdCanvas(
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         }
     }
-    val route = remember(nav) { routeInfo(nav) }
+    // 1 Hz GNSS values are interpolated at display rate while a fix is current (Aditya: not choppy).
+    val smoother = remember { NavSmoother() }
+    val tick = rememberFrameTick(nav.gpsValid)
 
     Canvas(
         modifier.clipToBounds().pointerInput(Unit) {
@@ -76,7 +78,9 @@ fun PfdCanvas(
         }
     ) {
         hits.onHsiTap = inset?.onRangeTap
-        drawPfd(nav, route, paint, hits, inset)
+        tick.value // re-draw every frame while active; composition is untouched
+        val n = smoother.sample(nav)
+        drawPfd(n, routeInfo(n), paint, hits, inset)
     }
 }
 

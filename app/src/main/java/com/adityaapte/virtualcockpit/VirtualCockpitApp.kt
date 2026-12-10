@@ -10,8 +10,10 @@ class VirtualCockpitApp : Application() {
     /** One flight-data source for the whole process, so a recording survives the activity. */
     val flight: FlightDataSource by lazy {
         FlightDataSource(this).also { f ->
-            f.onRecordingChanged = { on ->
-                if (on) RecordingService.start(this) else RecordingService.stop(this)
+            // Location foreground service while recording, DEMO or an active route needs the
+            // process alive in the background (app switch, screen off).
+            f.onKeepAliveChanged = { keep, recording ->
+                if (keep) RecordingService.start(this, recording) else RecordingService.stop(this)
             }
         }
     }

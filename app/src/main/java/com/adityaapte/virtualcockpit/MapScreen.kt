@@ -116,6 +116,7 @@ fun MapScreen(
         directTo.remainingNm(lat, lon) ?: distanceNm(lat, lon, toWp.lat, toWp.lon)
     } else null
 
+    val smoothMap = nav.gpsValid && !drOn && nav.lat != null && nav.lon != null
     val gsKtForEta: Double? = nav.groundSpeedKt
     val etaText: String? = dtgNm?.let { formatEta(it, gsKtForEta) }
 
@@ -325,14 +326,16 @@ fun MapScreen(
 
                 val style = map.style ?: return@AndroidView
 
+                style.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
+                    Feature.fromGeometry(LineString.fromLngLats(trail))
+                )
+                // With a current GPS fix the frame loop below moves the aircraft and camera smoothly.
+                if (smoothMap) return@AndroidView
+
                 style.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(
                     Feature.fromGeometry(p).also { f ->
                         f.addNumberProperty("bearing", track.toDouble())
                     }
-                )
-
-                style.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
-                    Feature.fromGeometry(LineString.fromLngLats(trail))
                 )
 
                 if (follow) {
@@ -345,6 +348,31 @@ fun MapScreen(
                 }
             }
         )
+
+        // Display-rate aircraft + follow camera between 1 Hz fixes (Aditya: not choppy). ~30 Hz, 15 Hz in
+        // battery saver; runs only while the map is shown with a current fix.
+        val navNow by androidx.compose.runtime.rememberUpdatedState(nav)
+        val smoother = remember { NavSmoother() }
+        LaunchedEffect(smoothMap, isActive, styleReady) {
+            if (!smoothMap || !isActive || !styleReady) return@LaunchedEffect
+            val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            var last = 0L
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - last < if (pm.isPowerSaveMode) 66L else 33L) continue
+                last = now
+                val map = mapLibre ?: continue
+                val n = smoother.sample(navNow, now)
+                val sLat = n.lat ?: continue
+                val sLon = n.lon ?: continue
+                val brg = n.displayHeadingMagDeg?.let { magneticToTrue(it, n.declinationDeg ?: 0.0) } ?: n.trackDeg ?: 0.0
+                map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(
+                    Feature.fromGeometry(Point.fromLngLat(sLon, sLat)).also { it.addNumberProperty("bearing", brg) }
+                )
+                if (follow && !pinching) map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
+            }
+        }
 
         // Day/night terminator: night side shaded, refreshed every minute.
         var nightTick by remember { mutableStateOf(0) }

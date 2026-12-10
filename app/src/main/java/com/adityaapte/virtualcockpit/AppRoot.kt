@@ -150,6 +150,27 @@ fun AppRoot(
     var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
     LaunchedEffect(directTo, navSource) { saveRoute(prefs, directTo, navSource) }
+    // An active route (GPS NAV) keeps GPS tracking alive when the user switches apps (foreground service).
+    LaunchedEffect(directTo.isActive, navSource) { flight.routeActive = directTo.isActive && navSource == NavSource.GPS }
+
+    // Double back to exit (Aditya, 10 Dec). Inner screens' own back handlers run first. While
+    // recording, the recording keeps going in the background (stop it from the notification).
+    var lastBackMs by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastBackMs < 2000L) {
+            if (!flight.isRecording) { flight.stopDemoIfRunning(); flight.exitRequested = true }
+            ctx.findActivity()?.finish()
+        } else {
+            lastBackMs = now
+            android.widget.Toast.makeText(
+                ctx,
+                if (flight.isRecording) "Press back again to exit. Recording continues in the background; stop it from the notification."
+                else "Press back again to exit",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     // Departure / arrival procedures picked on FMS › PROC, spliced into the route; saved per airport.
     val depSel by ProcSelection.dep.collectAsState()
