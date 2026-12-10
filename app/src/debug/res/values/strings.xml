@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TRACKER BRANCH ONLY (do not merge): distinct launcher name for the side-by-side tracker build. -->
+<resources>
+    <string name="app_name">VC Tracker 3D</string>
+</resources>

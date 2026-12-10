@@ -52,7 +52,8 @@ android {
     buildTypes {
         debug {
             // Installs next to the Play version
-            applicationIdSuffix = ".debug"
+            // TRACKER BRANCH ONLY (do not merge): own package so it installs beside the flight build.
+            applicationIdSuffix = ".tracker3d"
             versionNameSuffix = "-debug"
         }
         release {
