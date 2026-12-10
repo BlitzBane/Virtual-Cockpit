@@ -37,9 +37,10 @@ object NatStore {
                 ?: listOf(body.replace("\\r\\n", "\n").replace("\\n", "\n").replace(Regex("<[^>]+>"), "\n"))
             val now = System.currentTimeMillis()
             // A message can come in several parts (PART ONE/TWO/THREE OF THREE), each a separate list
-            // entry with a share of the tracks: join the parts of the same validity window first.
+            // entry with a share of the tracks (feed checked 10 Dec: V,W / X,Y / Z + TMI): join the parts
+            // of the same validity window first.
             val parsed = candidates.map { it to NatTracks.parse(it) }.filter { it.second.tracks.isNotEmpty() }
-                .groupBy { (_, pm) -> Triple(pm.validFromUtcMs, pm.validToUtcMs, pm.tmi) }
+                .groupBy { (_, pm) -> pm.validFromUtcMs to pm.validToUtcMs }   // the TMI is only in the last part
                 .map { (_, parts) -> parts.joinToString("\n") { it.first }.let { t -> t to NatTracks.parse(t) } }
             val pick = parsed.firstOrNull { (_, pm) -> (pm.validFromUtcMs ?: 0) <= now + 3 * 3_600_000L && now < (pm.validToUtcMs ?: Long.MAX_VALUE) }
                 ?: parsed.maxByOrNull { it.second.validToUtcMs ?: 0L }
