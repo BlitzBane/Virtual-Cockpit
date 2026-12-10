@@ -1,0 +1,64 @@
+name: Satellite airport detail from Sentinel-2
+
+# 1/8-degree high-resolution subtiles (~13.5 m/px) around every large airport for the 3D spot view,
+# from the ESA WorldCover Sentinel-2 RGBNIR 2021 composite (CC BY 4.0, public AWS bucket). One job per
+# 10-degree latitude band writes block files to the "sat-s2-2021-hi" release, then the index is rebuilt.
+# Runs on script changes or by hand (not on edits of this file: that would re-upload a few GB).
+on:
+  push:
+    paths:
+      - "tools/sat/build_sat_hi.py"
+  workflow_dispatch:
+
+concurrency:
+  group: sat-s2-2021-hi
+  cancel-in-progress: false
+
+jobs:
+  band:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        south: [-60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: sat-s2-2021-hi
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release
+        run: |
+          gh release view "$REL" >/dev/null 2>&1 || gh release create "$REL" --prerelease --title "Satellite airport detail (Sentinel-2 2021)" --notes "1/8-degree true-colour JPEG subtiles (1024 px, about 13.5 m/px) around every large airport, in 10x10 degree block files keyed floor(lat*8), floor(lon*8), for the 3D spot view. Contains modified Copernicus Sentinel data 2021 processed by the ESA WorldCover consortium; source: ESA WorldCover S2 RGBNIR composite 2021 (CC BY 4.0). Black pixels = no data. Not for navigation." || true
+      - name: Build band
+        run: |
+          pip install --quiet rasterio numpy pillow
+          python3 tools/sat/build_sat_hi.py app/src/main/assets/airports.csv ${{ matrix.south }} out 12
+          ls -la out | head -40
+      - name: Publish band
+        run: |
+          for F in out/*.bin; do
+            [ -e "$F" ] || continue
+            for i in 1 2 3 4 5; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 20)); done
+          done
+
+  index:
+    needs: band
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: sat-s2-2021-hi
+    steps:
+      - name: Rebuild index
+        run: |
+          gh release view "$REL" --repo "${{ github.repository }}" --json assets --jq '.assets[] | select(.name | test("^hi-.*\\.bin$")) | "\(.name) \(.size)"' \
+            | sed -E 's/^hi-(.*)\.bin /\1 /' | sort -u > t.txt
+          wc -l t.txt
+          python3 -c "import json;r=[l.split() for l in open('t.txt') if l.strip()];json.dump({'source':'ESA WorldCover Sentinel-2 RGBNIR composite 2021','attribution':'Contains modified Copernicus Sentinel data 2021 processed by ESA WorldCover consortium (CC BY 4.0)','block':10,'sub':8,'px':1024,'blocks':{k:int(s) for k,s in r}},open('hi-index.json','w'),separators=(',',':'))"
+          gh release upload "$REL" hi-index.json --clobber --repo "${{ github.repository }}"
