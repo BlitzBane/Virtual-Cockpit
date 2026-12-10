@@ -94,7 +94,8 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             },
             modifier = Modifier.fillMaxSize()
         )
-        // Gesture layer: two-finger drag orbits, pinch zooms (one-finger swipes stay with the pane switcher).
+        // Gesture layer (one finger sideways = change pane, handled by SwipePanes): two-finger drag orbits,
+        // pinch zooms, a one-finger vertical drag (left to this pane) tilts the camera.
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTransformGestures { _, pan, zoom, _ ->
                 renderer.orbitBy(-pan.x * 0.25, pan.y * 0.2)
@@ -113,11 +114,25 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
                 nav.gpsValid -> "GPS"
                 else -> "NO POSITION"
             }
-            val alt = nav.indicatedAltitudeFt
-            Text("$src · " + (alt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
-                " · " + (nav.groundSpeedKt?.let { "${it.roundToInt()} kt" } ?: "--"),
+            // Between reports (or in a coverage gap) the instruments may drop a value: keep the tracked
+            // flight's dead-reckoned one, then the last one shown.
+            val alt = nav.indicatedAltitudeFt ?: nav.live?.altFt
+            val gs = nav.groundSpeedKt ?: nav.live?.gsKt
+            var lastAlt by remember { mutableStateOf<Double?>(null) }
+            var lastGs by remember { mutableStateOf<Double?>(null) }
+            if (alt != null) lastAlt = alt
+            if (gs != null) lastGs = gs
+            val showAlt = alt ?: lastAlt?.takeIf { nav.live != null }
+            val showGs = gs ?: lastGs?.takeIf { nav.live != null }
+            Text("$src · " + (showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
+                " · " + (showGs?.let { "${it.roundToInt()} kt" } ?: "--"),
                 color = Color.White, fontSize = 12.sp, fontFamily = Av.mono,
                 modifier = Modifier.background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+            var showHelp by remember { mutableStateOf(true) }
+            LaunchedEffect(Unit) { delay(6000); showHelp = false }
+            if (showHelp) Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
+                color = Color(0xB3FFFFFF), fontSize = 10.sp, fontFamily = Av.mono,
+                modifier = Modifier.background(Color(0x55000000)).padding(horizontal = 6.dp, vertical = 2.dp))
             if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = 12.sp,
                 modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
         }

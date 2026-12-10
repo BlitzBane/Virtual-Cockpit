@@ -527,7 +527,7 @@ private fun FlyScreen(
             }
         }
         val mfd: @Composable (Modifier) -> Unit = { m ->
-            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, mapLike = mapLikeMfd, blockOneFingerPan = { it == MfdPane.MAP || it == MfdPane.SPOT }, content = mfdContent)
+            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, mapLike = mapLikeMfd, blockOneFingerPan = { it == MfdPane.MAP }, content = mfdContent)
         }
 
         // PFD controls (the old softkeys) live in a sheet opened from the ≡ button on the PFD.
@@ -600,7 +600,7 @@ private fun FlyScreen(
                         selected = coverPane,
                         onSelect = onCoverPane,
                         mapLike = { it == CoverPane.MAP || it == CoverPane.SPOT || it == CoverPane.CHARTS || it == CoverPane.GROUND },
-                        blockOneFingerPan = { it == CoverPane.MAP || it == CoverPane.SPOT }
+                        blockOneFingerPan = { it == CoverPane.MAP }
                     ) { p ->
                         when (p) {
                             CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }

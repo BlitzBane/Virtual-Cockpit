@@ -82,7 +82,8 @@ class LiveTrackTest {
         val t = LiveTracker()
         t.onFix(LiveFix(hex = "abc", lat = 0.0, lon = 0.0, receivedS = 0.0, gsKt = 300.0, trackDeg = 0.0), 0.0)
         assertFalse(t.state(10.0)!!.stale)
-        assertTrue(t.state(45.0)!!.stale)
+        assertFalse(t.state(75.0)!!.stale)
+        assertTrue(t.state(100.0)!!.stale)
         assertTrue(t.state(700.0)!!.lost)
     }
 

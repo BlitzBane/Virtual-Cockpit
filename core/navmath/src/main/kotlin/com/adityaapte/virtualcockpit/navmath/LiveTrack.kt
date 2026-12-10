@@ -224,8 +224,8 @@ class LiveTracker(private val bodyAngleDeg: Double = 2.5, private val blendS: Do
 
     companion object {
         const val G = 9.80665
-        /** Position older than this is shown as STALE (coverage gap); the display keeps dead-reckoning. */
-        const val STALE_S = 30.0
+        /** Position older than this is shown as STALE (coverage gap); above the longest normal poll (60 s) plus margin, so it never flags between polls. The display keeps dead-reckoning. */
+        const val STALE_S = 90.0
         /** Older than this the aircraft counts as lost (landed out of coverage, transponder off). */
         const val LOST_S = 600.0
         const val MAX_DR_S = 600.0
