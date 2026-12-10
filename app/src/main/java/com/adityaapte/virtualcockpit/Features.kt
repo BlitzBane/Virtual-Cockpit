@@ -65,6 +65,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
     LIVEATC("LiveATC button", "Internet", "Not shown"),
     LIVE_TRACK("Flight tracker: follow a live flight on the instruments (adsb.lol)", "Internet", "Not shown"),
+    SPOT_VIEW("3D spot view of the aircraft over terrain", "Display", "Not shown"),
 }
 
 object Features {

@@ -125,9 +125,9 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
 }
 
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
-private enum class CoverPane { PFD, MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
-private enum class MfdPane { MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
-private enum class TablePane { CONTROLS, MAP, FMS, AROUND, CHARTS, GROUND, GNSS }
+private enum class CoverPane { PFD, MAP, SPOT, FMS, AROUND, CHARTS, GROUND, GNSS }
+private enum class MfdPane { MAP, SPOT, FMS, AROUND, CHARTS, GROUND, GNSS }
+private enum class TablePane { CONTROLS, MAP, SPOT, FMS, AROUND, CHARTS, GROUND, GNSS }
 
 @Composable
 fun AppRoot(
@@ -488,11 +488,13 @@ private fun FlyScreen(
 
         // Panes change by swiping (or the dots); the name fades in over the content (Aditya, 10 Dec).
         // Map-like panes (map, charts, taxi): 1 finger swipes panes, 2 fingers move the map.
-        val mapLikeMfd: (MfdPane) -> Boolean = { it == MfdPane.MAP || it == MfdPane.CHARTS || it == MfdPane.GROUND }
-        val mfdTabs = listOf(MfdPane.MAP to "MAP", MfdPane.FMS to "FMS", MfdPane.AROUND to "NEAREST", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS")
+        val mapLikeMfd: (MfdPane) -> Boolean = { it == MfdPane.MAP || it == MfdPane.SPOT || it == MfdPane.CHARTS || it == MfdPane.GROUND }
+        val spotOn = featureOn(AppFeature.SPOT_VIEW)
+        val mfdTabs = listOfNotNull(MfdPane.MAP to "MAP", (MfdPane.SPOT to "3D").takeIf { spotOn }, MfdPane.FMS to "FMS", MfdPane.AROUND to "NEAREST", MfdPane.CHARTS to "CHARTS", MfdPane.GROUND to "TAXI", MfdPane.GNSS to "NERDS")
         val mfdContent: @Composable (MfdPane) -> Unit = { p ->
             when (p) {
                 MfdPane.MAP -> map(Modifier.fillMaxSize())
+                MfdPane.SPOT -> SpotPane(nav, Modifier.fillMaxSize())
                 MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                 MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                 MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
@@ -501,7 +503,7 @@ private fun FlyScreen(
             }
         }
         val mfd: @Composable (Modifier) -> Unit = { m ->
-            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, mapLike = mapLikeMfd, blockOneFingerPan = { it == MfdPane.MAP }, content = mfdContent)
+            SwipePanes(mfdTabs, mfdPane, onMfdPane, m, mapLike = mapLikeMfd, blockOneFingerPan = { it == MfdPane.MAP || it == MfdPane.SPOT }, content = mfdContent)
         }
 
         // PFD controls (the old softkeys) live in a sheet opened from the ≡ button on the PFD.
@@ -550,7 +552,7 @@ private fun FlyScreen(
                         Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOf(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "NERDS"),
+                                tabs = listOfNotNull(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", (TablePane.SPOT to "3D").takeIf { spotOn }, TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "NERDS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -558,6 +560,7 @@ private fun FlyScreen(
                                 when (tablePane) {
                                     TablePane.CONTROLS -> TabletopControls(nav = nav, flight = flight, onOpenQnh = onQnh, onLock = onLock)
                                     TablePane.MAP -> map(Modifier.fillMaxSize())
+                                    TablePane.SPOT -> SpotPane(nav, Modifier.fillMaxSize())
                                     TablePane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                                     TablePane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                                     TablePane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
@@ -569,15 +572,16 @@ private fun FlyScreen(
                     }
                     // Phone portrait / cover screen: one pane at a time, PFD first.
                     FlyLayout.SINGLE -> SwipePanes(
-                        panes = listOf(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAREST", CoverPane.CHARTS to "CHARTS", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
+                        panes = listOfNotNull(CoverPane.PFD to "PFD", CoverPane.MAP to "MAP", (CoverPane.SPOT to "3D").takeIf { spotOn }, CoverPane.FMS to "FMS", CoverPane.AROUND to "NEAREST", CoverPane.CHARTS to "CHARTS", CoverPane.GROUND to "TAXI", CoverPane.GNSS to "NERDS"),
                         selected = coverPane,
                         onSelect = onCoverPane,
-                        mapLike = { it == CoverPane.MAP || it == CoverPane.CHARTS || it == CoverPane.GROUND },
-                        blockOneFingerPan = { it == CoverPane.MAP }
+                        mapLike = { it == CoverPane.MAP || it == CoverPane.SPOT || it == CoverPane.CHARTS || it == CoverPane.GROUND },
+                        blockOneFingerPan = { it == CoverPane.MAP || it == CoverPane.SPOT }
                     ) { p ->
                         when (p) {
                             CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }
                             CoverPane.MAP -> map(Modifier.fillMaxSize())
+                            CoverPane.SPOT -> SpotPane(nav, Modifier.fillMaxSize())
                             CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
                             CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
                             CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())

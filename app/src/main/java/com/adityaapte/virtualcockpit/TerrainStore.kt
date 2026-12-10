@@ -225,6 +225,33 @@ object DemTiles {
     }
 
     /**
+     * Heights in metres on a regular lat/lon grid for the 3D spot view: row 0 is the north edge,
+     * [step] degrees apart. Cells of tiles that are not published (open sea) are 0; values below 0 are
+     * kept (sea). Null when the tile list cannot be had (offline and never downloaded).
+     * Needs a background thread: missing tiles are downloaded (about 0.5 MB each).
+     */
+    fun gridM(ctx: Context, north: Double, west: Double, rows: Int, cols: Int, step: Double): FloatArray? {
+        val have = index(ctx) ?: return null
+        val size = TILE * RES
+        val out = FloatArray(rows * cols)
+        for (r in 0 until rows) {
+            val lat = (north - r * step).coerceIn(-89.99, 89.99)
+            for (c in 0 until cols) {
+                val lon = west + c * step
+                val n = tileName(lat, lon)
+                if (n !in have) continue
+                val t = runCatching { tile(ctx, n) }.getOrNull() ?: continue
+                val s = n.substringBefore('_').toInt(); val w = n.substringAfter('_').toInt()
+                val lonN = ((lon + 540.0) % 360.0) - 180.0
+                val rr = ((s + TILE - lat) * RES).toInt().coerceIn(0, size - 1)
+                val cc = ((lonN - w) * RES).toInt().coerceIn(0, size - 1)
+                out[r * cols + c] = t[rr * size + cc].toFloat()
+            }
+        }
+        return out
+    }
+
+    /**
      * Elevation in feet for each point (max of the ~1.85 km cell it falls in), or null when the tiles
      * cannot be reached (offline, not published yet): the caller then falls back to Open-Meteo.
      */

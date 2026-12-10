@@ -1,0 +1,142 @@
+package com.adityaapte.virtualcockpit
+
+import android.opengl.GLSurfaceView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.navmath.Fms
+import com.adityaapte.virtualcockpit.navmath.M_TO_FT
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/**
+ * Spot plane view pane ("3D"): the aircraft seen from outside over real terrain, fed by whatever drives
+ * the instruments (phone GPS + GPS attitude, DEMO, or LIVE TRACK). Two fingers orbit and zoom; one
+ * finger still swipes panes. Hidden when the phone has no OpenGL ES 3 (capability detection).
+ */
+@Composable
+fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    if (!SpotView.supported(ctx)) {
+        Box(modifier.fillMaxSize().background(Av.bg), contentAlignment = Alignment.Center) {
+            Text("3D view needs OpenGL ES 3, which this phone doesn't offer.", color = Av.dim, fontSize = 13.sp)
+        }
+        return
+    }
+    val renderer = remember { SpotRenderer(ctx.applicationContext) }
+    var cam by remember { mutableStateOf(SpotView.Cam.CHASE) }
+    var status by remember { mutableStateOf("") }
+    val navNow by rememberUpdatedState(nav)
+    var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    DisposableEffect(lifecycle, glView) {
+        val v = glView
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) { Lifecycle.Event.ON_PAUSE -> v?.onPause(); Lifecycle.Event.ON_RESUME -> v?.onResume(); else -> Unit }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(Unit) { onDispose { glView?.onPause(); renderer.release() } }
+
+    // 30 fps: pose from the instruments, then one frame (render on demand keeps the battery cost down).
+    LaunchedEffect(renderer) {
+        var tick = 0
+        while (true) {
+            renderer.pose = poseOf(navNow)
+            glView?.requestRender()
+            if (++tick % 15 == 0) status = renderer.status
+            delay(33)
+        }
+    }
+
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { c ->
+                GLSurfaceView(c).apply {
+                    setEGLContextClientVersion(3)
+                    setEGLConfigChooser(8, 8, 8, 8, 24, 0)
+                    preserveEGLContextOnPause = true
+                    setRenderer(renderer)
+                    renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                }.also { glView = it }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        // Gesture layer: two-finger drag orbits, pinch zooms (one-finger swipes stay with the pane switcher).
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTransformGestures { _, pan, zoom, _ ->
+                renderer.orbitBy(-pan.x * 0.25, pan.y * 0.2)
+                if (zoom != 1f) renderer.zoomBy(zoom.toDouble())
+            }
+        })
+        Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SpotView.Cam.entries.forEach { c ->
+                    AvChip(c.label, selected = cam == c) { cam = c; renderer.cam = c; renderer.resetView() }
+                }
+            }
+            val src = when {
+                nav.live != null -> "LIVE ${nav.live?.callsign ?: ""} ${nav.live?.type ?: ""}".trim()
+                nav.isDemo -> "DEMO"
+                nav.gpsValid -> "GPS"
+                else -> "NO POSITION"
+            }
+            val alt = nav.indicatedAltitudeFt
+            Text("$src · " + (alt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
+                " · " + (nav.groundSpeedKt?.let { "${it.roundToInt()} kt" } ?: "--"),
+                color = Color.White, fontSize = 12.sp, fontFamily = Av.mono,
+                modifier = Modifier.background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+            if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = 12.sp,
+                modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Text("Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
+            color = Color(0xCCFFFFFF), fontSize = 9.sp,
+            modifier = Modifier.align(Alignment.BottomStart).background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+private fun poseOf(n: NavData): SpotView.Pose? {
+    val lat = n.lat ?: return null
+    val lon = n.lon ?: return null
+    val altM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
+    val decl = n.declinationDeg ?: 0.0
+    val hdgTrue = n.displayHeadingMagDeg?.let { it + decl } ?: n.trackDeg ?: 0.0
+    val now = System.currentTimeMillis()
+    return SpotView.Pose(
+        lat = lat, lon = lon, altM = altM, headingDeg = ((hdgTrue % 360) + 360) % 360,
+        pitchDeg = n.pitchDeg ?: 0.0, rollDeg = n.rollDeg ?: 0.0,
+        onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(n.live?.type),
+        sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
+    )
+}
