@@ -26,12 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.MountMode
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.navmath.HeadingMode
 
-private enum class SettingsPage { MAIN, OFFLINE }
+private enum class SettingsPage { MAIN, OFFLINE, RECORDINGS }
 
 @Composable
 fun SettingsScreen(
@@ -43,12 +44,12 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    if (page == SettingsPage.RECORDINGS) {
+        RecordingsScreen(nav = nav, flight = flight, onClose = { page = SettingsPage.MAIN }, modifier = modifier)
+        return
+    }
     if (page == SettingsPage.OFFLINE) {
-        OfflineSettingsScreen(
-            modifier = modifier.fillMaxSize(),
-            styleUri = offlineStyleUri,
-            onClose = { page = SettingsPage.MAIN }
-        )
+        BasemapPacksScreen(onClose = { page = SettingsPage.MAIN }, modifier = modifier.fillMaxSize())
         return
     }
 
@@ -74,12 +75,27 @@ fun SettingsScreen(
         ) {
             Text("SETTINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
 
+            Section("FLIGHT RECORDER")
+            LinkRow(if (nav.recording) "● Recording now · recordings, check and share" else "Recordings, check and share") { page = SettingsPage.RECORDINGS }
+
+            Section("ATTITUDE SOURCE")
+            ChoiceRow(
+                listOf(AttitudeMode.AUTO to "AUTO", AttitudeMode.GPS to "GPS", AttitudeMode.SENSORS to "SENSORS"),
+                nav.attitudeMode
+            ) { flight.setAttitudeMode(it) }
+            Hint("GPS works out bank and pitch from the flight path (turn rate and climb angle), so it does not matter how you hold the phone: use it as an airline passenger. SENSORS uses the phone's tilt and needs a fixed mount. AUTO uses GPS above 40 kt.")
+
             Section("ALTITUDE SOURCE")
             ChoiceRow(
                 listOf(AltitudeMode.AUTO to "AUTO", AltitudeMode.BARO to "BARO", AltitudeMode.GPS to "GPS"),
                 nav.altitudeMode
             ) { flight.setAltitudeMode(it) }
             Hint("AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.")
+
+            Section("PANEL AUTO-SWITCH")
+            var autoSw by remember { mutableStateOf(autoSwitchPanes(ctx)) }
+            ChoiceRow(listOf(true to "ON", false to "OFF"), autoSw) { autoSw = it; setAutoSwitchPanes(ctx, it) }
+            Hint("ON: after landing near a route airport the map panel changes to TAXI, after take-off back to MAP, and on descent near the destination to CHARTS. It happens once per change of flight phase and only from the MAP panel, never while you are reading another panel.")
 
             Section("ALTIMETER (QNH)")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,8 +129,8 @@ fun SettingsScreen(
             }
 
             Section("OFFLINE MAPS")
-            LinkRow("Download map tiles for offline use") { page = SettingsPage.OFFLINE }
-            Hint("This will be replaced by a built-in India map in a coming update.")
+            LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
+            Hint("A low-detail world map is built in. Detailed packs exist for India and the US Northeast; elsewhere the Flight Pack saves a map corridor along the route.")
 
             Section("SAFETY")
             Body(
@@ -137,8 +153,17 @@ fun SettingsScreen(
             Section("LICENCES")
             Body(
                 "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
+                    "Flight-number routes: Virtual Radar Server standing data (CC0).\n" +
+                    "Weather: NOAA aviationweather.gov (public domain); winds aloft: Open-Meteo.com (CC BY 4.0).\n" +
+                    "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
+                    "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
+                    "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
+                    "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
+                    "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                     "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
-                    "Map tiles: © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
+                    "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
+                    "Map labels: Noto Sans (SIL Open Font License).\n" +
+                    "Online map tiles (fallback): © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
                     "Android Jetpack libraries: Apache License 2.0."
             )
 

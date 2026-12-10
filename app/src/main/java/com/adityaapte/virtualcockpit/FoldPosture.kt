@@ -22,7 +22,16 @@ enum class FlyLayout {
     /** Unfolded (or book posture): PFD on the left, MFD on the right. */
     SIDE_BY_SIDE,
     /** Tabletop: half-folded with a horizontal hinge. PFD on the upright half, MFD on the flat half. */
-    TABLETOP
+    TABLETOP,
+    /** A phone (or the Fold's cover screen) in landscape: PFD fixed on the left, swiped MFD on the right, left rail. */
+    COMPACT_LANDSCAPE
+}
+
+/** Landscape on a phone-sized screen: wide but short (under 480 dp tall). */
+@Composable
+fun isCompactLandscape(): Boolean {
+    val c = androidx.compose.ui.platform.LocalConfiguration.current
+    return c.screenWidthDp > c.screenHeightDp && c.screenHeightDp < 480
 }
 
 /** The hinge state, read from Jetpack WindowManager. Null when the device has no fold. */
@@ -38,16 +47,17 @@ fun rememberFoldingFeature(): FoldingFeature? {
     return feature
 }
 
-fun flyLayoutFor(fold: FoldingFeature?, width: Dp): FlyLayout {
+fun flyLayoutFor(fold: FoldingFeature?, width: Dp, compactLandscape: Boolean = false): FlyLayout {
     if (fold != null && fold.state == FoldingFeature.State.HALF_OPENED &&
         fold.orientation == FoldingFeature.Orientation.HORIZONTAL
     ) return FlyLayout.TABLETOP
+    if (compactLandscape) return FlyLayout.COMPACT_LANDSCAPE
     // 600 dp is Android's medium-width breakpoint: the Fold's inner screen is well above it,
     // the cover screen well below.
     return if (width >= 600.dp) FlyLayout.SIDE_BY_SIDE else FlyLayout.SINGLE
 }
 
-private fun Context.findActivity(): Activity? {
+internal fun Context.findActivity(): Activity? {
     var c: Context? = this
     while (c is ContextWrapper) {
         if (c is Activity) return c

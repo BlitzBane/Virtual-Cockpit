@@ -1,0 +1,145 @@
+package com.adityaapte.virtualcockpit
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.DataSources
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Every app function that a user can switch off on the Stats for nerds control panel, grouped by
+ * the input channel it needs. Off = hidden from the UI and never fed into derived values; the
+ * fallback takes over. Channel names match [CabinSensors.State.channels].
+ */
+enum class AppFeature(val label: String, val channel: String, val fallback: String, val core: String? = null, val defaultOn: Boolean = true) {
+    KEEP_SCREEN_ON("Keep the screen on while the app is open", "Display", "Phone's normal screen timeout and lock"),
+    SCREEN_DIM("Dim after 2 min without a touch (saves battery; tap to brighten)", "Display", "Full brightness all the time"),
+    GPS_ATTITUDE("GPS attitude (airliner bank/pitch)", "GNSS", "Phone-sensor attitude", DataSources.GPS_ATTITUDE),
+    DEAD_RECKONING("Dead reckoning when GPS drops", "GNSS", "Position freezes at the last fix"),
+    WINDOW_SIDE("Window side from satellite shadowing", "GNSS", "Not shown"),
+    INTERFERENCE("Interference / jamming watch", "GNSS", "Not shown"),
+    SUN_COMPASS("Sun compass (sun clock position)", "GNSS", "Not shown"),
+    GNSS_CLOCK("GNSS clock and AGC", "Raw GNSS", "Not shown"),
+    IONOSPHERE("Ionosphere (L1/L5 electron content)", "Dual-frequency L5/E5", "Not shown"),
+    BARO_ALT("Barometric altitude", "Barometer", "GPS altitude", DataSources.BARO),
+    AUTO_QNH("Auto QNH on the ground", "Barometer", "QNH stays as set", DataSources.AUTO_QNH),
+    CABIN_PRESSURE("Cabin pressure (ECAM CAB PRESS)", "Barometer", "Not shown"),
+    G_METER("G-meter and turbulence log", "Accelerometer", "Not shown"),
+    TAKEOFF_TOUCHDOWN("Takeoff and touchdown g", "Accelerometer", "Not logged"),
+    VIBRATION_EVENTS("Gear / flap / reverser events (experimental)", "Accelerometer", "Not logged"),
+    SENSOR_ATTITUDE("Phone-sensor attitude", "Gyroscope", "GPS attitude", DataSources.SENSOR_ATTITUDE),
+    COMPASS("Compass heading", "Magnetometer", "GPS track", DataSources.COMPASS),
+    CRAB("Crab angle (compass vs track)", "Magnetometer", "Not shown"),
+    LIGHT("Ambient light", "Light", "Not shown"),
+    SOUND("Sound level (dB only, nothing recorded)", "Microphone", "Not shown"),
+    ENGINE_TONE("Engine tone and relative N1", "Microphone", "Not shown"),
+    CHIMES("Cabin chime log", "Microphone", "Not logged"),
+    CAMERA_HORIZON("Camera horizon (window view)", "Camera", "Not shown"),
+    WIFI_PORTAL("In-flight Wi-Fi portal flight data", "Wi-Fi", "Phone GPS only"),
+    WIFI_AIRLINE("Airline from Wi-Fi name", "Wi-Fi", "Not shown"),
+    WINDS("Winds, OAT, TAS and Mach", "Flight Pack", "Not shown"),
+    TERRAIN("Terrain, MORA and profile", "Flight Pack", "Not shown"),
+    TAWS_MAP("Terrain colours on the map, relative to altitude (TAWS style)", "Flight Pack", "Not shown"),
+    HSI_MAP("Moving map inside the HSI rose", "GNSS", "Plain HSI"),
+    FIR("FIR boundaries and ATC", "Flight Pack", "Not shown"),
+    PROCEDURES("SIDs, STARs and approaches (US)", "Flight Pack", "Not shown"),
+    NAT_TRACKS("North Atlantic Tracks", "Flight Pack", "Not shown"),
+    TYPICAL_TRACKS("Typical tracks and as-flown routes (adsb.lol, worldwide)", "Flight Pack", "Not shown"),
+    TRAFFIC_REPLAY("Traffic in Relive replay (adsb.lol)", "Internet", "Own track only"),
+    NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
+    LIVEATC("LiveATC button", "Internet", "Not shown"),
+}
+
+object Features {
+    private const val PREFS = "features"
+    private const val KEY_OFF = "off"
+    private val _off = MutableStateFlow<Set<String>>(emptySet())
+    val off: StateFlow<Set<String>> = _off.asStateFlow()
+    private var loaded = false
+
+    fun load(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        val saved = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_OFF, null)
+        _off.value = saved?.toSet() ?: AppFeature.entries.filter { !it.defaultOn }.map { it.name }.toSet()
+        pushCore(ctx)
+    }
+
+    fun isOn(f: AppFeature): Boolean = f.name !in _off.value
+
+    fun set(ctx: Context, f: AppFeature, on: Boolean) {
+        _off.value = if (on) _off.value - f.name else _off.value + f.name
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY_OFF, _off.value).apply()
+        pushCore(ctx)
+        if (f == AppFeature.SOUND || f == AppFeature.ENGINE_TONE || f == AppFeature.CHIMES) CabinSensors.onAudioFeaturesChanged(ctx)
+    }
+
+    fun resetAll(ctx: Context) {
+        _off.value = emptySet()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_OFF).apply()
+        pushCore(ctx)
+    }
+
+    private fun pushCore(ctx: Context) {
+        val ids = AppFeature.entries.filter { it.core != null && it.name in _off.value }.mapNotNull { it.core }.toSet()
+        runCatching { (ctx.applicationContext as VirtualCockpitApp).flight.setDisabledSources(ids) }
+    }
+}
+
+/** Collects the switched-off set so a composable recomposes when the user flips a switch. */
+@Composable
+fun featureOn(f: AppFeature): Boolean {
+    val off by Features.off.collectAsState()
+    return f.name !in off
+}
+
+/** The control panel: every function grouped by input channel, next to the channel's status. */
+@Composable
+fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
+    val off by Features.off.collectAsState()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Switch off anything that looks wrong or isn't useful. It disappears from the screens and the fallback takes over.",
+            color = Av.dim, fontSize = 10.sp)
+        AppFeature.entries.groupBy { it.channel }.forEach { (channel, list) ->
+            val avail = when (channel) {
+                "Display", "Flight Pack", "Internet", "Wi-Fi" -> true
+                else -> channels[channel]
+            }
+            val status = when (avail) { true -> "available"; false -> "not on this phone"; null -> "checking" }
+            Text("$channel · $status", color = if (avail == false) Av.dim else Av.cyan, fontSize = 12.sp, fontFamily = Av.mono,
+                modifier = Modifier.padding(top = 6.dp))
+            if (channel == "Display") Text("Foldables: the app stays up over the lock screen when you fold. On Samsung, also set Settings › Display › " +
+                "Continue apps on cover screen › Virtual Cockpit, so it carries on without a swipe.", color = Av.dim, fontSize = 9.sp, modifier = Modifier.padding(start = 6.dp))
+            list.forEach { f ->
+                val on = f.name !in off
+                Row(Modifier.fillMaxWidth().clickable(enabled = avail != false) { Features.set(ctx, f, !on) }.padding(start = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.label, color = if (avail == false) Av.dim else Av.text, fontSize = 12.sp)
+                        if (!on || avail == false) Text("Fallback: ${f.fallback}", color = Av.dim, fontSize = 9.sp)
+                    }
+                    Switch(checked = on && avail != false, enabled = avail != false, onCheckedChange = { Features.set(ctx, f, it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Av.green))
+                }
+            }
+        }
+        Text("RESET ALL TO ON", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono,
+            modifier = Modifier.clickable { Features.resetAll(ctx) }.padding(vertical = 8.dp))
+    }
+}

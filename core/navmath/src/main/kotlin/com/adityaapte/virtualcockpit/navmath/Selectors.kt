@@ -21,8 +21,10 @@ class AltitudeSelector(
 
     fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?): AltitudeSource {
         current = when (mode) {
-            AltitudeMode.BARO -> if (baroFt != null) AltitudeSource.BARO else AltitudeSource.NONE
-            AltitudeMode.GPS -> if (gpsFt != null) AltitudeSource.GPS else AltitudeSource.NONE
+            // A forced source that has no value falls back to the other one rather than showing
+            // nothing; the display marks the fallback in amber (source differs from the mode).
+            AltitudeMode.BARO -> if (baroFt != null) AltitudeSource.BARO else if (gpsFt != null) AltitudeSource.GPS else AltitudeSource.NONE
+            AltitudeMode.GPS -> if (gpsFt != null) AltitudeSource.GPS else if (baroFt != null) AltitudeSource.BARO else AltitudeSource.NONE
             AltitudeMode.AUTO -> when {
                 baroFt == null && gpsFt == null -> AltitudeSource.NONE
                 baroFt == null -> AltitudeSource.GPS

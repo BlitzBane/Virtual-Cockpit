@@ -1,0 +1,111 @@
+name: adsb.lol worldwide data
+
+# Builds worldwide products from the adsb.lol globe history (ODbL 1.0). Nothing is region-specific.
+# Per day, in release "adsb-YYYY-MM-DD":
+#   traffic-DATE-<lat0>_<lon0>.bin  every aircraft in a 20 x 20 degree cell that day, 30 s points (Relive)
+#   cells-DATE.json                 which cells have data (the app reads this first)
+#   fragments-DATE.json.gz          departure/arrival paths near large and medium airports
+#   flights-DATE.json.gz            simplified as-flown path per airline callsign and city pair
+# Rolling, in release "adsb-global" (replaced on every run):
+#   typical-<ICAO first letter>.json.gz + typical-index.json   typical as-flown tracks, last 7 days
+#   routes-<callsign first letter>.json.gz                     latest as-flown route per flight, last 4 days
+# The cloud workspace that writes this app cannot reach adsb.lol; GitHub's runners can.
+on:
+  push:
+    paths:
+      - "tools/adsb/**"
+      - ".github/workflows/adsb.yml"
+  schedule:
+    - cron: "40 7 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many recent days to (re)process"
+        default: "2"
+
+concurrency:
+  group: adsb-global
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: adsb-global
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Release and reference data
+        run: |
+          NOTES="Derived from the adsb.lol globe history (https://www.adsb.lol), licensed ODbL 1.0. Typical tracks and routes are as-flown paths, not published procedures or filed flight plans. Not for navigation."
+          gh release view "$REL" > /dev/null 2>&1 || gh release create "$REL" --prerelease --title "adsb.lol worldwide data (ODbL)" --notes "$NOTES"
+          echo "$NOTES" > notes.txt
+          mkdir -p ref
+          curl -sfL --retry 5 -o ref/airports.csv https://davidmegginson.github.io/ourairports-data/airports.csv
+          curl -sfL --retry 5 -o ref/runways.csv https://davidmegginson.github.io/ourairports-data/runways.csv
+          wc -l ref/*.csv
+
+      - name: Pick days
+        run: |
+          N="${{ github.event.inputs.days }}"
+          if [ -z "$N" ]; then N=2; fi
+          : > tags.txt
+          for Y in $(date -u +%Y) $(date -u -d '-20 day' +%Y); do
+            gh api "repos/adsblol/globe_history_$Y/releases?per_page=40" --jq '.[] | select(.tag_name | test("planes-readsb-prod-0$")) | .tag_name' >> tags.txt 2>/dev/null || echo "no repo globe_history_$Y"
+          done
+          sort -u -r tags.txt | head -n "$N" > pick.txt
+          echo "Latest prod-0 days:"; cat pick.txt
+          test -s pick.txt
+
+      - name: Process days
+        run: |
+          while read -r TAG; do
+            D=$(echo "$TAG" | sed -E 's/^v([0-9]{4})\.([0-9]{2})\.([0-9]{2}).*/\1-\2-\3/')
+            Y=${D:0:4}
+            DREL="adsb-$D"
+            if gh release view "$DREL" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "cells-$D.json" && [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "$D already published"; continue
+            fi
+            echo "::group::$TAG ($D)"
+            rm -rf dl ex out; mkdir -p dl ex out
+            REPO=adsblol/globe_history_$Y
+            gh release download "$TAG" --repo "$REPO" --pattern '*.tar*' --dir dl
+            du -sh dl
+            cat $(ls dl/* | sort) | tar -x -C ex --wildcards '*traces/*'
+            rm -rf dl
+            python3 -I tools/adsb/adsb_global.py ex ref/airports.csv ref/runways.csv "$D" out
+            rm -rf ex
+            du -sh out; ls out | wc -l
+            gh release view "$DREL" > /dev/null 2>&1 || gh release create "$DREL" --prerelease --title "adsb.lol worldwide traffic $D (ODbL)" --notes-file notes.txt
+            # cells-DATE.json last: its presence marks the day as complete.
+            for F in out/traffic-*.bin out/fragments-$D.json.gz out/flights-$D.json.gz out/cells-$D.json; do
+              for i in 1 2 3 4; do gh release upload "$DREL" "$F" --clobber && break; sleep $((i * 15)); done
+            done
+            echo "::endgroup::"
+          done < pick.txt
+
+      - name: Typical tracks (last 7 days) and as-flown routes (last 4 days)
+        run: |
+          rm -rf frag fl glob; mkdir -p frag fl glob
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].tag_name' | grep -E '^adsb-[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort -r | head -n 7 > days.txt
+          cat days.txt
+          while read -r T; do
+            D=${T#adsb-}
+            gh release download "$T" --pattern "fragments-$D.json.gz" --dir frag --clobber || true
+            gh release download "$T" --pattern "flights-$D.json.gz" --dir fl --clobber || true
+          done < days.txt
+          python3 -I tools/adsb/typical_tracks.py glob $(ls frag/*.json.gz | sort -r)
+          python3 -I tools/adsb/routes.py glob $(ls fl/*.json.gz | sort -r | head -n 4)
+          du -sh glob; ls -la glob
+          for F in glob/*; do
+            for i in 1 2 3 4; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 15)); done
+          done

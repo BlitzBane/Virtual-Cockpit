@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 9
-        versionName = "1.3.4"
+        versionCode = 67
+        versionName = "2.17.6"
     }
 
     signingConfigs {
@@ -73,7 +73,7 @@ android {
 
     androidResources {
         // Keep the large CSVs uncompressed-friendly; default is fine for now
-        noCompress += listOf("csv")
+        noCompress += listOf("csv", "pmtiles")
     }
 }
 
@@ -108,4 +108,8 @@ dependencies {
     implementation(libs.maplibre.android)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
+    // Text of the AAI AD 2 PDFs, parsed on the phone (core:navmath Ad2Parser).
+    implementation(libs.pdfbox.android)
+    // On-device (bundled) barcode model for boarding passes: works offline, nothing leaves the phone.
+    implementation(libs.mlkit.barcode)
 }

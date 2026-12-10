@@ -59,10 +59,11 @@ fun RawDataScreen(
         SectionTitle("ALTITUDE")
         ValueRow("Displayed", nav.indicatedAltitudeFt?.let { "${it.roundToInt()} ft (${nav.altitudeSource})" } ?: "— (no source)")
         ValueRow("QNH", "${"%.0f".format(nav.qnhHpa)} hPa")
-        ValueRow("QNH set from GPS", if (nav.qnhSyncedToGps) "YES" else "NO")
+        ValueRow("QNH source", nav.qnhSource + (nav.qnhSetAtMs?.let { " · ${(android.os.SystemClock.elapsedRealtime() - it) / 60000} min ago" } ?: ""))
         ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
-        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        // A network (Wi-Fi/cell) position has a meaningless height: show where the value came from.
+        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" + if (nav.provider != "gps") " (network, not GPS)" else "" } ?: "—")
         ValueRow("Vertical accuracy", nav.verticalAccuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
         ValueRow("VSI", nav.vsiFpm?.let { "${it.roundToInt()} ft/min" } ?: "—")
         ValueRow("Pressure", nav.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "—")
@@ -83,6 +84,7 @@ fun RawDataScreen(
         } else {
             ValueRow("Satellites (used / tracking)", "0 / $tracked")
         }
+        ValueRow("GNSS fix rate", nav.gpsRateHz?.let { "%.1f Hz".format(it) } ?: "—")
         ValueRow("Fix age", nav.fixTimeMs?.let {
             val s = (android.os.SystemClock.elapsedRealtime() - it) / 1000
             if (s < 60) "$s s" else "${s / 60} min"
@@ -114,6 +116,10 @@ fun RawDataScreen(
         ValueRow("Track", nav.validTrackDeg?.let { "${fmt(it)}° T" } ?: "—")
 
         SectionTitle("ATTITUDE")
+        ValueRow("Source (mode)", "${nav.attitudeSource} (${nav.attitudeMode})")
+        ValueRow("GPS bank / pitch", "${nav.gpsBankDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.gpsPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Sensor roll / pitch", "${nav.sensorRollDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.sensorPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Turn rate GPS / gyro", "${nav.gpsTurnRateDps?.let { "%.2f".format(it) } ?: "—"} / ${nav.gyroTurnRateDps?.let { "%.2f".format(it) } ?: "—"} °/s")
         ValueRow("Pitch", nav.pitchDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Roll", nav.rollDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Turn Rate", nav.turnRateDps?.let { "${fmt(it)} °/s" } ?: "—")

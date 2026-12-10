@@ -11,6 +11,10 @@ enum class MountMode { AUTO, FLAT, UPRIGHT }
 
 enum class NavSource { HDG, GPS }
 
+/** Where the attitude (pitch/bank) comes from. */
+enum class AttitudeMode { AUTO, GPS, SENSORS }
+enum class AttitudeSource { GPS, SENSORS, NONE }
+
 data class Waypoint(
     val ident: String,   // ICAO/IATA
     val name: String,
@@ -21,8 +25,42 @@ data class Waypoint(
 data class DirectToPlan(
     val from: Waypoint? = null,
     val to: Waypoint? = null,
-    val isActive: Boolean = false
-)
+    val isActive: Boolean = false,
+    /** Airway fixes between [from] and [to] (empty = straight line). */
+    val via: List<Waypoint> = emptyList(),
+    /** Index of the leg being flown: leg i goes from points[i] to points[i + 1]. */
+    val leg: Int = 0,
+    /** Departure procedure picked on FMS › PROC (SID fixes or a typical departure track), flown after [from]. */
+    val sid: List<Waypoint> = emptyList(),
+    /** Arrival procedure picked on FMS › PROC (STAR / approach fixes or a typical arrival), flown before [to]. */
+    val star: List<Waypoint> = emptyList(),
+) {
+    /**
+     * Departure, departure procedure, airway fixes, arrival procedure, destination. Airway fixes that lie
+     * inside the procedures (closer to the airport than the SID's last / the STAR's first point) are
+     * dropped, so the route joins the procedure's end instead of doubling back.
+     */
+    val points: List<Waypoint> by lazy { buildPoints() }
+    private fun buildPoints(): List<Waypoint> {
+        if (from == null || to == null) return listOfNotNull(from) + listOfNotNull(to)
+        val sidEnd = sid.lastOrNull()?.let { com.adityaapte.virtualcockpit.navmath.distanceNm(from.lat, from.lon, it.lat, it.lon) }
+        val starStart = star.firstOrNull()?.let { com.adityaapte.virtualcockpit.navmath.distanceNm(to.lat, to.lon, it.lat, it.lon) }
+        val mid = via.filter { w ->
+            (sidEnd == null || com.adityaapte.virtualcockpit.navmath.distanceNm(from.lat, from.lon, w.lat, w.lon) > sidEnd) &&
+                (starStart == null || com.adityaapte.virtualcockpit.navmath.distanceNm(to.lat, to.lon, w.lat, w.lon) > starStart) &&
+                sid.none { it.ident == w.ident } && star.none { it.ident == w.ident }
+        }
+        return listOf(from) + sid + mid + star + to
+    }
+    private val inner: Boolean get() = from != null && to != null && (via.isNotEmpty() || sid.isNotEmpty() || star.isNotEmpty())
+    private val safeLeg: Int get() = leg.coerceIn(0, (points.size - 2).coerceAtLeast(0))
+    /** Start of the leg being flown (CDI reference). */
+    val legFrom: Waypoint? get() = if (!inner) from else points[safeLeg]
+    /** Fix the leg being flown goes to (bearing / distance / ETE target). */
+    val legTo: Waypoint? get() = if (!inner) to else points[safeLeg + 1]
+    /** True when the route has fixes between departure and destination (airways and/or procedures). */
+    val hasAirways: Boolean get() = inner
+}
 
 data class GnssSat(
     val svid: Int,
@@ -62,6 +100,10 @@ data class NavData(
     val baroAltitudeM: Double? = null,      // altitude for the current QNH
     val qnhHpa: Double = 1013.25,
     val qnhSyncedToGps: Boolean = false,
+    /** Where the QNH came from: "GPS" (auto, from averaged stationary fixes), "MANUAL", or "STORED" (last session). */
+    val qnhSource: String = "STORED",
+    /** elapsedRealtime of the last QNH change, ms; null when not set this session. */
+    val qnhSetAtMs: Long? = null,
 
     // ---- Altitude / vertical speed actually displayed (derived) ----
     val altitudeMode: AltitudeMode = AltitudeMode.AUTO,
@@ -72,8 +114,18 @@ data class NavData(
     val vsiFpm: Double? = null,
 
     // ---- Attitude ----
+    /** Displayed attitude (derived from the selected source). */
     val pitchDeg: Double? = null,
     val rollDeg: Double? = null,
+    /** Phone-sensor attitude (game rotation vector, mount-corrected). */
+    val sensorPitchDeg: Double? = null,
+    val sensorRollDeg: Double? = null,
+    /** Attitude reconstructed from the GPS flight path (airliner / hand-held). */
+    val gpsPitchDeg: Double? = null,
+    val gpsBankDeg: Double? = null,
+    val gpsTurnRateDps: Double? = null,
+    val attitudeMode: AttitudeMode = AttitudeMode.AUTO,
+    val attitudeSource: AttitudeSource = AttitudeSource.NONE,
 
     // ---- Heading ----
     val magHeadingDeg: Double? = null,      // compass, MAGNETIC
@@ -92,7 +144,17 @@ data class NavData(
     val directTo: DirectToPlan = DirectToPlan(),
 
     // ---- Turn rate ----
+    /** Displayed turn rate (derived). */
     val turnRateDps: Double? = null,        // deg/sec about world vertical, + = right
+    /** Gyro turn rate about the world vertical, smoothed. */
+    val gyroTurnRateDps: Double? = null,
+
+    // ---- GNSS rate ----
+    /** Achieved GNSS fix rate over the last few seconds, Hz. */
+    val gpsRateHz: Double? = null,
+
+    // ---- Recorder ----
+    val recording: Boolean = false,
 
     // ---- Raw IMU vectors (nerd mode) ----
     val gyroX: Double? = null,

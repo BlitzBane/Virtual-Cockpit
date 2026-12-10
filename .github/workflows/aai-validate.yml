@@ -1,0 +1,61 @@
+name: AAI AD 2 live validation
+
+# Fetches the CURRENT public AAI eAIP AD 2 PDFs of the airports in tools/aai/airports.txt,
+# extracts their text with PDFBox (as the app does with pdfbox-android) and runs the AD 2 parser
+# tests against them (Ad2LiveValidationTest). The AIP text is not printed, stored or published;
+# only test results appear in the log. Runs weekly to catch eAIP layout changes.
+on:
+  push:
+    paths:
+      - "tools/aai/**"
+      - ".github/workflows/aai-validate.yml"
+      - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Ad2.kt"
+      - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Approach.kt"
+      - "core/navmath/src/test/kotlin/com/adityaapte/virtualcockpit/navmath/Ad2LiveValidationTest.kt"
+      - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/Airways.kt"
+      - "core/navmath/src/test/kotlin/com/adityaapte/virtualcockpit/navmath/Enr44LiveValidationTest.kt"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch AD 2 PDFs and extract text
+        run: |
+          curl -sfL -o /tmp/pdfbox.jar https://repo1.maven.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.32/pdfbox-app-2.0.32.jar
+          # Newest amendment folder that answers (the landing page is a script app with no link to it).
+          AMDT=""
+          for k in 0 1 2 3; do
+            M=$(date -u -d "$(date -u +%Y-%m-15) +$((1-k)) month" +%m-%Y)
+            if curl -sf -o /dev/null --max-time 30 "https://aim-india.aai.aero.in/eaip/eaip-v2-$M/index-en-GB.html"; then AMDT="eaip-v2-$M"; break; fi
+          done
+          [ -z "$AMDT" ] && { echo "No current eAIP amendment found"; exit 1; }
+          echo "Amendment: $AMDT"
+          mkdir -p /tmp/ad2txt
+          while read -r ICAO; do
+            [ -z "$ICAO" ] && continue
+            if curl -sfL --max-time 120 -o "/tmp/$ICAO.pdf" "https://aim-india.aai.aero.in/eaip/$AMDT/pdf/eAIP/AD%202.1$ICAO.pdf"; then
+              java -jar /tmp/pdfbox.jar ExtractText "/tmp/$ICAO.pdf" "/tmp/ad2txt/$ICAO.txt" && echo "$ICAO: extracted"
+            else
+              echo "$ICAO: fetch failed"
+            fi
+          done < tools/aai/airports.txt
+          if curl -sfL --max-time 120 -o /tmp/ENR44.pdf "https://aim-india.aai.aero.in/eaip/$AMDT/pdf/eAIP/ENR%204.4.pdf"; then
+            java -jar /tmp/pdfbox.jar ExtractText /tmp/ENR44.pdf /tmp/ad2txt/ENR44.txt && echo "ENR 4.4: extracted"
+          fi
+      - name: Parser tests on live AD 2 text
+        env:
+          AD2_TEXT_DIR: /tmp/ad2txt
+        run: ./gradlew --no-daemon :core:navmath:test --tests '*Ad2LiveValidationTest*' --tests '*Enr44LiveValidationTest*'
+      - name: Airway report (parsed facts only)
+        if: always()
+        run: cat core/navmath/build/enr44-report.txt || true

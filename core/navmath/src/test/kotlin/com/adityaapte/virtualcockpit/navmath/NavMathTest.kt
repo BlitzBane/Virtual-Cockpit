@@ -33,6 +33,8 @@ class GeoTest {
     @Test fun eta() {
         assertEquals("01:00", formatEta(120.0, 120.0))
         assertEquals("—", formatEta(10.0, 2.0))
+        assertEquals("—", formatEta(700.0, 5.0))
+        assertEquals("—", formatEta(700.0, 29.0))
     }
 
     @Test fun angles() {
@@ -165,7 +167,10 @@ class SelectorTest {
         assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 300.0, 40.0)) // hysteresis
         assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 100.0, 40.0))
         assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, null, 40.0))
-        assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.BARO, null, 40.0))
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.BARO, null, 40.0)) // fallback
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.GPS, 120.0, null)) // fallback
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.GPS, 120.0, 40.0))
+        assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.GPS, null, null))
     }
 
     @Test fun autoHeadingUsesTrackWhenMoving() {

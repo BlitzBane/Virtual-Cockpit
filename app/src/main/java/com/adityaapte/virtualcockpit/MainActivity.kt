@@ -14,6 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import org.maplibre.android.MapLibre
 import org.maplibre.android.WellKnownTileServer
@@ -34,7 +38,7 @@ class MainActivity : ComponentActivity() {
 
         MapLibre.getInstance(applicationContext, "unused", WellKnownTileServer.MapLibre)
 
-        flight = FlightDataSource(this)
+        flight = (application as VirtualCockpitApp).flight
         hasPermission = flight.hasLocationPermission()
 
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -42,6 +46,15 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.BLACK
         window.isStatusBarContrastEnforced = false
         WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+
+        // Keep-screen-on and dim-when-idle follow the switches on Stats for nerds › CONTROLS.
+        Features.load(this)
+        ScreenIdle.onChange = { restartDimTimer() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Features.off.collect { applyScreenPolicy() }
+            }
+        }
 
         setContent {
             MaterialTheme {
@@ -51,10 +64,12 @@ class MainActivity : ComponentActivity() {
                         hasPermission = hasPermission,
                         onRequestPermission = {
                             requestPermissions.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
+                                buildList {
+                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                    // The recording notification needs this on Android 13+.
+                                    if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                                }.toTypedArray()
                             )
                         }
                     )
@@ -67,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
+        // Not applyScreenPolicy() here: brightness changes also raise display events, which would undo the dim.
         override fun onDisplayChanged(displayId: Int) = pushDisplayRotation()
     }
 
@@ -78,6 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         pushDisplayRotation()
+        applyScreenPolicy()   // fold/unfold moves the window to the other panel: re-assert and brighten
     }
 
     override fun onResume() {
@@ -85,21 +102,95 @@ class MainActivity : ComponentActivity() {
         pushDisplayRotation()
         getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.registerDisplayListener(displayListener, null)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyScreenPolicy()
         hasPermission = flight.hasLocationPermission()
-        flight.start()
+        flight.setUiVisible(true)
+        askNotificationPermissionOnce()
+    }
+
+    private var askedNotifications = false
+    private val requestNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** The recording notification (and with it the Stop action) is hidden on Android 13+ until granted. */
+    private fun askNotificationPermissionOnce() {
+        if (askedNotifications || android.os.Build.VERSION.SDK_INT < 33 || !hasPermission) return
+        askedNotifications = true
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     override fun onPause() {
         super.onPause()
         getSystemService(android.hardware.display.DisplayManager::class.java)
             ?.unregisterDisplayListener(displayListener)
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        flight.stop()
+        dimHandler.removeCallbacks(dimRunnable)
+        // Privacy: never keep the microphone open behind the user's back.
+        CabinSensors.setSound(this, false)
+        // Sensors keep running while a flight is being recorded (foreground service).
+        flight.setUiVisible(false)
+    }
+
+    // ---------------- screen on / dim when idle ----------------
+
+    private val dimHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var dimmed = false
+    private val dimRunnable = Runnable { setDimmed(true) }
+
+    private fun setDimmed(on: Boolean) {
+        if (dimmed == on) return
+        dimmed = on
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (on) 0.08f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
+    /** Applies the keep-screen-on switch (the window flag plus the view flag, so dialogs keep it too) and restarts the idle-dim timer. */
+    private fun applyScreenPolicy() {
+        val keep = Features.isOn(AppFeature.KEEP_SCREEN_ON)
+        if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.keepScreenOn = keep
+        // Folding a Samsung Fold sends apps to the cover-screen lock unless "Continue apps on cover screen"
+        // is set; showing over the lock screen keeps the cockpit (and its screen-on flag) up when folded.
+        // Unlocking is still needed to leave the app.
+        setShowWhenLocked(keep)
+        restartDimTimer()
+    }
+
+    private fun restartDimTimer() {
+        dimHandler.removeCallbacks(dimRunnable)
+        setDimmed(false)
+        if (Features.isOn(AppFeature.KEEP_SCREEN_ON) && Features.isOn(AppFeature.SCREEN_DIM) && ScreenIdle.holds == 0)
+            dimHandler.postDelayed(dimRunnable, 120_000L)
+    }
+
+    private var swallowGesture = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            // The first touch on a dimmed screen only brightens it (the whole gesture is swallowed).
+            swallowGesture = dimmed
+            restartDimTimer()
+        }
+        if (swallowGesture) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) swallowGesture = false
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        flight.close()
+        // The FlightDataSource belongs to the process (VirtualCockpitApp), not to this activity.
     }
+}
+
+/** Full-screen dialogs (own window, touches bypass the activity) hold off the idle dim while open. */
+object ScreenIdle {
+    @Volatile var holds = 0
+        private set
+    var onChange: (() -> Unit)? = null
+    fun hold(on: Boolean) { holds = (holds + if (on) 1 else -1).coerceAtLeast(0); onChange?.invoke() }
 }

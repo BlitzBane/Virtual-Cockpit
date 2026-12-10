@@ -26,6 +26,52 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Map label glyphs for the offline Protomaps basemap (Noto Sans, OFL), Latin ranges only:
+      # the style labels with English names. Also served under the default font stack name so
+      # layers without an explicit text-font still render offline.
+      - name: Fetch basemap glyphs
+        run: |
+          set -e
+          base="https://raw.githubusercontent.com/protomaps/basemaps-assets/main/fonts"
+          for stack in "Noto Sans Regular" "Noto Sans Medium" "Noto Sans Italic"; do
+            d="app/src/main/assets/fonts/$stack"; mkdir -p "$d"
+            for r in 0-255 256-511 512-767 768-1023 8192-8447; do
+              curl -sfL --retry 3 -o "$d/$r.pbf" "$base/${stack// /%20}/$r.pbf"
+            done
+          done
+          d="app/src/main/assets/fonts/Open Sans Regular,Arial Unicode MS Regular"; mkdir -p "$d"
+          cp "app/src/main/assets/fonts/Noto Sans Regular/"*.pbf "$d/"
+          ls -la "app/src/main/assets/fonts/Noto Sans Regular"
+
+      # World overview basemap (zoom 0-6, ~45 MB, OpenStreetMap / Protomaps, ODbL) bundled in the
+      # app so the map works offline from first launch. Copied to the packs folder on first start.
+      - name: Fetch bundled world map
+        run: |
+          set -e
+          d="app/src/main/assets/basemaps"; mkdir -p "$d"
+          curl -sfL --retry 5 -o "$d/world-low.pmtiles" \
+            "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/basemap-packs/world-low.pmtiles"
+          head -c 7 "$d/world-low.pmtiles" | grep -q PMTiles
+          ls -la "$d"
+
+      - name: Fetch flight-number routes (VRS standing data, CC0)
+        run: |
+          set -e
+          curl -sfL --retry 5 -o /tmp/sd.tgz https://codeload.github.com/vradarserver/standing-data/tar.gz/refs/heads/main
+          mkdir -p /tmp/sd && tar -xzf /tmp/sd.tgz -C /tmp/sd --strip-components=1
+          python3 -I tools/routes/build_routes.py /tmp/sd app/src/main/assets/routes
+          ls -la app/src/main/assets/routes
+
+      - name: Fetch FIR boundaries (VAT-Spy data project, CC BY-SA 4.0)
+        run: |
+          set -e
+          B=https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master
+          curl -sfL --retry 5 -o /tmp/b.geojson $B/Boundaries.geojson
+          curl -sfL --retry 5 -o /tmp/v.dat $B/VATSpy.dat
+          mkdir -p app/src/main/assets/fir
+          python3 -I tools/fir/build_fir.py /tmp/b.geojson /tmp/v.dat app/src/main/assets/fir/fir.geojson
+          ls -la app/src/main/assets/fir
+
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 
@@ -52,3 +98,18 @@ jobs:
             --target "${{ github.sha }}" \
             --title "Debug build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
             --notes "Debug APK built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Installs as a separate app (package suffix .debug) next to the Play version. Not for Play upload."
+
+      # Unsigned release bundle for Play. It is signed on Aditya's PC with the upload key
+      # (jarsigner), so the key never touches CI. Runs after the debug publish so a release
+      # build problem never blocks the debug APK.
+      - name: Build unsigned release bundle
+        run: ./gradlew --no-daemon --stacktrace bundleRelease
+
+      - name: Attach release bundle
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/bundle/release/app-release.aab virtual-cockpit-release-unsigned.aab
+          ls -la virtual-cockpit-release-unsigned.aab
+          gh release upload "debug-build-${{ github.run_number }}" virtual-cockpit-release-unsigned.aab
