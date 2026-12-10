@@ -117,6 +117,13 @@ class LiveTracker(private val bodyAngleDeg: Double = 2.5, private val blendS: Do
 
     val last: LiveFix? get() = fix
 
+    /**
+     * Ground elevation (ft) under the aircraft, from the app's terrain tiles; null = unknown. Vertical dead
+     * reckoning never goes below it (a descent extrapolated past touchdown read -526 ft at VOMM), and an
+     * aircraft reported on the ground with no altitude sits at it.
+     */
+    @Volatile var floorFt: Double? = null
+
     fun reset() { fix = null; prev = null; smoothRoll = null; errLat = 0.0; errLon = 0.0; errAlt = 0.0; errTrk = 0.0 }
 
     /** A new report. Duplicates (same position time) are ignored. */
@@ -137,6 +144,8 @@ class LiveTracker(private val bodyAngleDeg: Double = 2.5, private val blendS: Do
             errAlt = (before.third ?: 0.0) - (after.third ?: 0.0)
             errTrk = wrap180((beforeTrk ?: 0.0) - (trackAt(f, prev, nowS) ?: beforeTrk ?: 0.0))
             errAtS = nowS
+            // The first report on the ground is taken at once (no slide from an extrapolated descent).
+            if (f.onGround && !old.onGround) { errAlt = 0.0; errLat = 0.0; errLon = 0.0; errTrk = 0.0 }
             // Ignore absurd jumps (a bad position or a new flight): snap instead of sliding.
             if (abs(errLat) > 0.2 || abs(errLon) > 0.2 || abs(errAlt) > 3000) { errLat = 0.0; errLon = 0.0; errAlt = 0.0; errTrk = 0.0 }
         } else {
@@ -183,10 +192,13 @@ class LiveTracker(private val bodyAngleDeg: Double = 2.5, private val blendS: Do
                 t += h
             }
         }
+        val floor = floorFt
         val alt = f.indicatedAltFt?.let { a ->
             val vs = if (f.onGround) 0.0 else (f.vsFpm ?: 0.0)
-            a + vs * min(dt, MAX_VS_DR_S) / 60.0
-        }
+            val dr = a + vs * min(dt, MAX_VS_DR_S) / 60.0
+            // Never extrapolate below the ground (a report that is itself lower is kept as reported).
+            if (floor != null && vs < 0) max(dr, min(a, floor)) else dr
+        } ?: if (f.onGround) floor else null
         return Triple(lat, lon, alt)
     }
 

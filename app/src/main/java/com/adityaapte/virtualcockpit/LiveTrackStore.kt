@@ -199,6 +199,10 @@ object LiveTrackStore {
                     val l = withContext(Dispatchers.IO) { get(app, "hex/" + hex) }
                     val fix = l.firstOrNull { it.hex == hex }
                     if (fix != null) {
+                        // Terrain under the aircraft (tiles on the phone): the floor for vertical dead reckoning.
+                        withContext(Dispatchers.IO) {
+                            runCatching { DemTiles.gridM(app, fix.lat, fix.lon, 1, 1, 1.0 / 60)?.get(0)?.let { it / 0.3048 } }.getOrNull()
+                        }.let { flight.setLiveFloorFt(it) }
                         flight.onLiveFix(fix)
                         _state.value = _state.value.copy(lastFix = fix, lastOkMs = SystemClock.elapsedRealtime(), error = null, limited = false)
                     } else _state.value = _state.value.copy(error = "No report: out of receiver coverage, or landed.", lastOkMs = SystemClock.elapsedRealtime())

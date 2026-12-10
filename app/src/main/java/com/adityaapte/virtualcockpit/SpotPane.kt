@@ -80,12 +80,21 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
     DisposableEffect(Unit) { onDispose { glView?.onPause(); renderer.release() } }
 
     // 30 fps: pose from the instruments, then one frame (render on demand keeps the battery cost down).
+    var diagOn by remember { mutableStateOf(false) }
+    var diagShown by remember { mutableStateOf("") }
+    var groundDrawn by remember { mutableStateOf(false) }
+    var dumpMsg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {
-            renderer.pose = poseOf(navNow)
+            val n = navNow
+            renderer.pose = poseOf(n)
+            if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
-            if (++tick % 15 == 0) { status = renderer.status; imagery = renderer.imagery }
+            if (++tick % 15 == 0) {
+                status = renderer.status; imagery = renderer.imagery; groundDrawn = renderer.groundDrawn
+                if (diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace('\n', ' | ')) }
+            }
             delay(33)
         }
     }
@@ -119,6 +128,15 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
                         uiPrefs.edit().putString("spot_cam", c.name).apply()
                     }
                 }
+                // Diagnostics: measured values on screen + logcat (SpotDiag); DUMP saves the frame and the values.
+                AvChip("DIAG", selected = diagOn) { diagOn = !diagOn; renderer.diagOn = diagOn }
+                if (diagOn) AvChip("DUMP", selected = false) {
+                    val dir = java.io.File(ctx.getExternalFilesDir(null), "diag").apply { mkdirs() }
+                    val name = "spot-" + java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())
+                    renderer.diagData = dataDiag(navNow)
+                    renderer.dumpTo = java.io.File(dir, name).path
+                    dumpMsg = "Saved diag/$name.png + .txt"
+                }
                 // One chip cycles the lighting: AUTO (real sun) -> DAY -> NIGHT.
                 AvChip(when (light) { SpotView.Light.AUTO -> "SUN AUTO"; SpotView.Light.DAY -> "DAY"; SpotView.Light.NIGHT -> "NIGHT" },
                     selected = light != SpotView.Light.AUTO) {
@@ -141,7 +159,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             if (alt != null) lastAlt = alt
             if (gs != null) lastGs = gs
             val showAlt = alt ?: lastAlt?.takeIf { nav.live != null }
-            val onGnd = nav.live?.onGround == true
+            val onGnd = nav.live?.onGround == true || groundDrawn
             val showGs = gs ?: lastGs?.takeIf { nav.live != null }
             Text("$src · " + (if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
                 " · " + (showGs?.let { "${it.roundToInt()} kt" } ?: "--"),
@@ -152,6 +170,8 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             if (showHelp) Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
                 color = Color(0xB3FFFFFF), fontSize = 10.sp, fontFamily = Av.mono,
                 modifier = Modifier.background(Color(0x55000000)).padding(horizontal = 6.dp, vertical = 2.dp))
+            if (diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Color(0xFF7CFC9A), fontSize = 9.sp, fontFamily = Av.mono, lineHeight = 11.sp,
+                modifier = Modifier.background(Color(0xB3000000)).padding(4.dp))
             if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = 12.sp,
                 modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
         }
@@ -160,6 +180,20 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             color = Color(0xCCFFFFFF), fontSize = 9.sp,
             modifier = Modifier.align(Alignment.BottomStart).background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
     }
+}
+
+/** Data side of the diagnostics: what the instruments and the ADS-B report say (raw and dead-reckoned). */
+private fun dataDiag(n: NavData): String {
+    val f = { v: Double? -> if (v == null) "null" else "%.1f".format(java.util.Locale.US, v) }
+    val sb = StringBuilder()
+    sb.append("NAV provider ${n.provider} gpsValid ${n.gpsValid} altSource ${n.altitudeSource} indicated ${f(n.indicatedAltitudeFt)} ft msl ${f(n.mslAltitudeM)} m GS ${f(n.groundSpeedKt)} kt TRK ${f(n.trackDeg)}")
+    val l = n.live
+    if (l != null) {
+        val r = l.last
+        sb.append("\nADSB ${r.callsign ?: r.hex} age ${f(l.ageS)} s · raw alt_baro ${r.raw["alt_baro"] ?: "-"} alt_geom ${r.raw["alt_geom"] ?: "-"} nav_qnh ${r.raw["nav_qnh"] ?: "-"} baro_rate ${r.raw["baro_rate"] ?: "-"} geom_rate ${r.raw["geom_rate"] ?: "-"} gs ${r.raw["gs"] ?: "-"} seen_pos ${r.raw["seen_pos"] ?: "-"}")
+        sb.append("\nADSB report: onGround ${r.onGround} indicatedAlt (baro+QNH corr ${r.navQnhHpa?.let { f((it - 1013.25) * 27.0) } ?: "none"}) ${f(r.indicatedAltFt)} ft · DR now alt ${f(l.altFt)} ft vs ${f(l.vsFpm)} fpm gs ${f(l.gsKt)} kt stale ${l.stale}")
+    }
+    return sb.toString()
 }
 
 private fun poseOf(n: NavData): SpotView.Pose? {

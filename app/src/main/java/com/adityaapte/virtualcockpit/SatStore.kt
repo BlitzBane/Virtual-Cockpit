@@ -137,6 +137,8 @@ object SatStore {
         }
     }
 
+    fun bitmapExists(ctx: Context, lat: Int, lon: Int, p: Product = BASE_SET) = cellFile(ctx, lat, lon, p).isFile
+
     /** Decoded cell (null = none on the phone or no imagery). [sample] = BitmapFactory inSampleSize. */
     fun bitmap(ctx: Context, lat: Int, lon: Int, sample: Int = 1, p: Product = BASE_SET): Bitmap? {
         val f = cellFile(ctx, lat, lon, p)

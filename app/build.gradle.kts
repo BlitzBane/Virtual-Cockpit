@@ -26,7 +26,7 @@ android {
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
         versionCode = 67
-        versionName = "2.18.2-tracker3d"
+        versionName = "2.18.3-tracker3d-diag"
     }
 
     signingConfigs {

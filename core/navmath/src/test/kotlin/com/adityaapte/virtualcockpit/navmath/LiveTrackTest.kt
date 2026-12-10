@@ -95,4 +95,26 @@ class LiveTrackTest {
         // A 2 h 15 min flight stays inside 500 requests a day.
         assertTrue(LivePolicy.budget(135.0) < 500)
     }
+
+    @Test fun descentDeadReckoningStopsAtTheGround() {
+        val t = LiveTracker()
+        t.floorFt = 52.0   // VOMM area terrain
+        // Last airborne report: 50 ft... no: 300 ft, -700 fpm, 116 kt (IGO1CR on short final).
+        t.onFix(LiveFix(hex = "a", lat = 12.99, lon = 80.15, receivedS = 0.0, gsKt = 116.0, trackDeg = 70.0,
+            altBaroFt = 300.0, baroRateFpm = -700.0), 0.0)
+        assertEquals(300.0 - 700.0 * 10 / 60, t.state(10.0)!!.altFt!!, 1e-6)
+        assertEquals(52.0, t.state(40.0)!!.altFt!!, 1e-6)      // would be -167 ft without the floor
+        assertEquals(52.0, t.state(60.0)!!.altFt!!, 1e-6)
+        // A report already below the floor (baro at 1013 hPa, QNH > 1013) is shown as reported, not raised.
+        t.onFix(LiveFix(hex = "a", lat = 12.99, lon = 80.16, receivedS = 61.0, gsKt = 110.0, trackDeg = 70.0,
+            altBaroFt = -30.0, baroRateFpm = -300.0), 61.0)
+        assertEquals(-30.0, t.state(80.0)!!.altFt!!, 1e-6)
+        // First ground report: on the ground at once, altitude = floor when no altitude is sent.
+        t.onFix(LiveFix(hex = "a", lat = 12.99, lon = 80.17, receivedS = 82.0, gsKt = 16.5, trackDeg = 250.0,
+            onGround = true), 82.0)
+        val g = t.state(82.1)!!
+        assertTrue(g.onGround)
+        assertEquals(52.0, g.altFt!!, 1e-6)
+        assertEquals(12.99, g.lat, 1e-4)
+    }
 }

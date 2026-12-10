@@ -24,6 +24,7 @@ import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -76,6 +77,20 @@ object SpotView {
 class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile var pose: SpotView.Pose? = null
     @Volatile var light: SpotView.Light = SpotView.Light.AUTO
+
+    // ---------- diagnostics (DIAG chip): measured values, not guesses ----------
+    /** Per-frame values while [diagOn]; read by the pane ~2x a second and logged to logcat (tag SpotDiag). */
+    @Volatile var diagOn = false
+    @Volatile var diag: String = ""
+        private set
+    /** Data-side values from the pane (ADS-B raw altitudes, ground flag, DR), written into dumps. */
+    @Volatile var diagData: String = ""
+    /** Set to a file path (no extension): the next frame is saved as <path>.png + <path>.txt. */
+    @Volatile var dumpTo: String? = null
+    /** True while the aircraft is drawn sitting on the terrain (for the chip). */
+    @Volatile var groundDrawn = false
+        private set
+    private var diagFrame = 0
     @Volatile var cam: SpotView.Cam = SpotView.Cam.CHASE
     @Volatile var status: String = "Loading terrain…"
         private set
@@ -97,7 +112,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
     }
     /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
-    private class Atlas(val bmp: Bitmap, val north: Double, val west: Double)
+    private class Atlas(val bmp: Bitmap, val north: Double, val west: Double, val cells: Int = 0)
     @Volatile private var readyAtlas: Atlas? = null
     private var satTex = 0
     private var hasSat = false
@@ -211,7 +226,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (cells.any { (la, lo) -> !SatStore.has(ctx, la, Math.floorMod(lo + 180, 360) - 180) })
             atlasRetryAt = System.currentTimeMillis() + 30_000
         if (!any) { bmp.recycle(); return null }
-        return Atlas(bmp, m.north, m.west)
+        return Atlas(bmp, m.north, m.west, cells.count { (la, lo) -> SatStore.bitmapExists(ctx, la, Math.floorMod(lo + 180, 360) - 180) })
     }
 
     // ---------- airport detail (1/8-degree subtiles, ~13.5 m/px) around the aircraft ----------
@@ -324,6 +339,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val gear = 2.6 * shapeLen / 38.0
         val g = mesh?.groundM(p0.lat, p0.lon)
         val p = p0.copy(altM = com.adityaapte.virtualcockpit.navmath.SpotGround.aircraftAltM(p0.altM, g, gear, p0.onGround))
+        groundDrawn = g != null && p.altM <= g + gear + 0.01
         requestTerrain(p.lat, p.lon, p.altM)
         requestDetail(p.lat, p.lon, p.altM)
         readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
@@ -331,7 +347,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         readyAtlas?.let { a ->
             val cur = mesh
             if (cur != null && abs(cur.north - a.north) < 1e-9 && abs(cur.west - a.west) < 1e-9) {
-                uploadAtlas(a.bmp); readyAtlas = null
+                uploadAtlas(a.bmp, a.cells); readyAtlas = null
             } else if (cur != null && building.get().not() && (abs(cur.north - a.north) > 1e-9 || abs(cur.west - a.west) > 1e-9)) {
                 a.bmp.recycle(); readyAtlas = null
             }
@@ -395,8 +411,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val far = 420_000f
         // Near plane from the camera's height above the ground: a fixed 20 m clipped the ground in front of a
         // low camera, which looked like being under the terrain.
-        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect,
-            com.adityaapte.virtualcockpit.navmath.SpotGround.terrainNearM(camAlt, eyeGround ?: m?.groundM(p.lat, p.lon)).toFloat(), far)
+        val nearT = com.adityaapte.virtualcockpit.navmath.SpotGround.terrainNearM(camAlt, eyeGround ?: m?.groundM(p.lat, p.lon)).toFloat()
+        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, nearT, far)
         Matrix.setLookAtM(view, 0, eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat(), at[0].toFloat(), at[1].toFloat(), at[2].toFloat(),
             up[0].toFloat(), up[1].toFloat(), up[2].toFloat())
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
@@ -466,6 +482,86 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, aCount)
         GLES30.glDisableVertexAttribArray(2)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+
+        val dump = dumpTo
+        if (diagOn || dump != null) {
+            if (++diagFrame % 15 == 0 || dump != null) {
+                diag = diagText(p0, p, m, eye, at, fov, nearT, far, g, lat0, lon0)
+                if (diagOn) android.util.Log.i("SpotDiag", diag.replace('\n', ' | '))
+            }
+            if (dump != null) { dumpTo = null; dumpFrame(dump) }
+        }
+    }
+
+    /** Everything needed to tell data problems from drawing problems, for one frame. */
+    private fun diagText(p0: SpotView.Pose, p: SpotView.Pose, m: TerrainMesh?, eye: DoubleArray, at: DoubleArray, fov: Double,
+                         near: Float, far: Float, gModel: Double?, lat0: Double, lon0: Double): String {
+        val f = { v: Double? -> if (v == null) "null" else "%.1f".format(java.util.Locale.US, v) }
+        val mx = mPerDegLon(lat0)
+        val eyeLat = lat0 - eye[2] / mPerDegLat; val eyeLon = lon0 + eye[0] / mx
+        val gEyeBil = m?.groundM(eyeLat, eyeLon)
+        val gEyeTri = m?.let { triHeight(it, eyeLat, eyeLon) }
+        val sb = StringBuilder()
+        sb.append("CAM ${cam.name} eye x=${f(eye[0])} y(alt m)=${f(eye[1])} z=${f(eye[2])} @ %.5f,%.5f".format(java.util.Locale.US, eyeLat, eyeLon))
+        sb.append("\nTERRAIN under eye: bilinear ${f(gEyeBil)} m, mesh triangle ${f(gEyeTri)} m -> eye AGL ${f(gEyeTri?.let { eye[1] - it })} m")
+        sb.append("\nMODEL reported ${f(p0.altM)} m (${f(p0.altM * 3.28084)} ft) drawn ${f(p.altM)} m, terrain under model ${f(gModel)} m (tri ${f(m?.let { triHeight(it, p.lat, p.lon) })}), onGround flag ${p0.onGround}")
+        sb.append("\nPLANES near ${"%.2f".format(java.util.Locale.US, near)} m far ${far.toInt()} m fov ${f(fov)} view ${width}x$height")
+        if (m != null) sb.append("\nMESH north ${m.north} west ${m.west} n ${m.n} step ${"%.5f".format(java.util.Locale.US, m.step)} h min ${f(m.h.minOrNull()?.toDouble())} max ${f(m.h.maxOrNull()?.toDouble())} m centre %.4f,%.4f".format(java.util.Locale.US, m.lat0, m.lon0))
+        // Where the ground under the model and a point 1 km straight up land on screen (NDC; y>0 = upper half).
+        fun ndc(x: Double, y: Double, z: Double): String {
+            val v = floatArrayOf(x.toFloat(), y.toFloat(), z.toFloat(), 1f); val o = FloatArray(4)
+            Matrix.multiplyMV(o, 0, vp, 0, v, 0)
+            return if (o[3] <= 0f) "behind camera (w=${"%.1f".format(java.util.Locale.US, o[3])})" else "x=%.2f y=%.2f".format(java.util.Locale.US, o[0] / o[3], o[1] / o[3])
+        }
+        val gm = gModel ?: 0.0
+        sb.append("\nSCREEN ground under model ${ndc(at[0], gm, at[2])} · sky point 1 km up ${ndc(at[0], gm + 1000, at[2])}")
+        // Imagery: which texture covers the model, its texel size, and texels per screen pixel there.
+        val dist = sqrt((eye[0] - at[0]).let { it * it } + (eye[1] - at[1]).let { it * it } + (eye[2] - at[2]).let { it * it })
+        val mPerPx = dist * 2 * kotlin.math.tan(Math.toRadians(fov / 2)) / max(1, height)
+        if (m != null && hasSat && satSize > 0) {
+            val mPerTex = m.spanDeg * mPerDegLat / satSize
+            sb.append("\nBASE atlas ${satSize}px over ${"%.2f".format(java.util.Locale.US, m.spanDeg)} deg, ${satCells} cells with imagery, uv %.4f,%.4f, %.1f m/texel, %.2f m/screen px -> %.2f texels/px (mip ~%.1f)".format(
+                java.util.Locale.US, (p.lon - m.west) / m.spanDeg, (m.north - p.lat) / m.spanDeg, mPerTex, mPerPx, mPerPx / mPerTex,
+                max(0.0, ln(mPerPx / mPerTex) / ln(2.0))))
+        } else sb.append("\nBASE atlas none (hasSat=$hasSat)")
+        val d = det
+        if (d != null && detSize > 0) {
+            val u = (p.lon - d.west) / (3.0 / 8); val v = (d.north - p.lat) / (3.0 / 8)
+            val mPerTex = (3.0 / 8) * mPerDegLat / detSize
+            sb.append("\nDETAIL key ${d.key.first}_${d.key.second} ${detSize}px over 0.375 deg, uv %.3f,%.3f inside=%b, %.1f m/texel -> %.2f texels/px (mip ~%.1f), drawn=%b".format(
+                java.util.Locale.US, u, v, u in 0.0..1.0 && v in 0.0..1.0, mPerTex, mPerPx / mPerTex, max(0.0, ln(mPerPx / mPerTex) / ln(2.0)), p.altM < 9000))
+        } else sb.append("\nDETAIL none (key ${detailKey?.let { "${it.first}_${it.second}" }}, retry in ${((detailRetryAt - System.currentTimeMillis()) / 1000).coerceAtMost(9999)} s)")
+        return sb.toString()
+    }
+
+    /** Height of the actual mesh triangle (same split as the index buffer) at a point. */
+    private fun triHeight(m: TerrainMesh, lat: Double, lon: Double): Double? {
+        val r = (m.north - lat) / m.step; val c = (lon - m.west) / m.step
+        if (r < 0 || c < 0 || r >= m.n - 1 || c >= m.n - 1) return null
+        val r0 = floor(r).toInt(); val c0 = floor(c).toInt(); val fr = r - r0; val fc = c - c0
+        fun hh(rr: Int, cc: Int) = max(0f, m.h[rr * m.n + cc]).toDouble()
+        val a = hh(r0, c0); val b = hh(r0, c0 + 1); val dd = hh(r0 + 1, c0); val e = hh(r0 + 1, c0 + 1)
+        return if (fr + fc <= 1.0) a + (b - a) * fc + (dd - a) * fr else e + (dd - e) * (1 - fc) + (b - e) * (1 - fr)
+    }
+
+    /** Saves the frame as PNG plus the diagnostic text (adb pull from Android/data/<package>/files/diag). */
+    private fun dumpFrame(path: String) {
+        runCatching {
+            val buf = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+            GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bmp.copyPixelsFromBuffer(buf)
+            val flip = android.graphics.Matrix().apply { postScale(1f, -1f, width / 2f, height / 2f) }
+            val out = Bitmap.createBitmap(bmp, 0, 0, width, height, flip, false)
+            val text = diag + "\n" + diagData
+            worker.execute {
+                runCatching {
+                    java.io.File("$path.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    java.io.File("$path.txt").writeText(text)
+                }
+                bmp.recycle(); out.recycle()
+            }
+        }
     }
 
     // Night keeps the ground readable (moonlit), never crushed to black.
@@ -511,13 +607,16 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         mesh = m
     }
 
-    private fun uploadAtlas(b: Bitmap) {
+    private var satSize = 0; private var satCells = 0; private var detSize = 0
+    private fun uploadAtlas(b: Bitmap, cells: Int = 0) {
+        satSize = b.width; satCells = cells
         if (satTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); satTex = t[0] }
         uploadTexture(satTex, b)
         hasSat = true
     }
 
     private fun uploadDetail(d: Detail) {
+        detSize = d.bmp.width
         if (detTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); detTex = t[0] }
         uploadTexture(detTex, d.bmp)
         det = d

@@ -1157,6 +1157,7 @@ class FlightDataSource(context: Context) {
         stop()
         liveJob?.cancel()
         liveTracker.reset()
+        liveTracker.floorFt = null
         liveDecl = null
         liveJob = scope.launch {
             while (isActive) {
@@ -1204,6 +1205,9 @@ class FlightDataSource(context: Context) {
             }
         }
     }
+
+    /** Ground elevation (ft) under the tracked aircraft, from the app's terrain tiles (vertical DR floor). */
+    fun setLiveFloorFt(ft: Double?) { liveTracker.floorFt = ft }
 
     /** One report for the tracked aircraft (from the app's poller). */
     fun onLiveFix(fix: com.adityaapte.virtualcockpit.navmath.LiveFix) {
