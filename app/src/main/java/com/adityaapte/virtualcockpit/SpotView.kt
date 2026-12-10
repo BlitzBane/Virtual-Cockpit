@@ -92,15 +92,10 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
                               val north: Double, val west: Double, val spanDeg: Double,
                               val h: FloatArray, val n: Int, val step: Double) {
-        /** Ground (metres, sea = 0) under a point, bilinear between grid posts; null outside the grid. */
-        fun groundM(lat: Double, lon: Double): Double? {
-            val r = (north - lat) / step; val c = (lon - west) / step
-            if (r < 0 || c < 0 || r > n - 1 || c > n - 1) return null
-            val r0 = floor(r).toInt().coerceAtMost(n - 2); val c0 = floor(c).toInt().coerceAtMost(n - 2)
-            val fr = r - r0; val fc = c - c0
-            fun at(rr: Int, cc: Int) = max(0f, h[rr * n + cc]).toDouble()
-            return (at(r0, c0) * (1 - fc) + at(r0, c0 + 1) * fc) * (1 - fr) + (at(r0 + 1, c0) * (1 - fc) + at(r0 + 1, c0 + 1) * fc) * fr
-        }
+        /** Ground (metres, sea = 0) under a point; null outside the grid. */
+        fun groundM(lat: Double, lon: Double): Double? =
+            com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
+    }
     }
     /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
     private class Atlas(val bmp: Bitmap, val north: Double, val west: Double)
@@ -329,11 +324,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
         val gear = 2.6 * shapeLen / 38.0
         val g = mesh?.groundM(p0.lat, p0.lon)
-        val p = if (g == null) p0 else when {
-            p0.onGround -> p0.copy(altM = g + gear)
-            p0.altM < g + gear -> p0.copy(altM = g + gear)
-            else -> p0
-        }
+        val p = p0.copy(altM = com.adityaapte.virtualcockpit.navmath.SpotGround.aircraftAltM(p0.altM, g, gear, p0.onGround))
         requestTerrain(p.lat, p.lon, p.altM)
         requestDetail(p.lat, p.lon, p.altM)
         readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
@@ -394,14 +385,19 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         }
 
         // The camera never goes under the ground either (low chase, tower spot).
+        var eyeGround: Double? = null
         if (m != null && cam != SpotView.Cam.WING) {
             val ge = m.groundM(lat0 - eye[2] / mPerDegLat, lon0 + eye[0] / mPerDegLon(lat0))
-            if (ge != null && eye[1] < ge + 2.0) eye[1] = ge + 2.0
+            eye[1] = com.adityaapte.virtualcockpit.navmath.SpotGround.cameraAltM(eye[1], ge)
+            eyeGround = ge
         }
         // Pass 1: sky + terrain, far range.
         val camAlt = eye[1]
         val far = 420_000f
-        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, max(20f, (camAlt / 200).toFloat().coerceAtMost(400f)), far)
+        // Near plane from the camera's height above the ground: a fixed 20 m clipped the ground in front of a
+        // low camera, which looked like being under the terrain.
+        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect,
+            com.adityaapte.virtualcockpit.navmath.SpotGround.terrainNearM(camAlt, eyeGround ?: m?.groundM(p.lat, p.lon)).toFloat(), far)
         Matrix.setLookAtM(view, 0, eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat(), at[0].toFloat(), at[1].toFloat(), at[2].toFloat(),
             up[0].toFloat(), up[1].toFloat(), up[2].toFloat())
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
@@ -603,7 +599,7 @@ void main() {
   gl_Position = uVP * vec4(p, 1.0);
 }"""
         private const val TERRAIN_FS = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
 uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;

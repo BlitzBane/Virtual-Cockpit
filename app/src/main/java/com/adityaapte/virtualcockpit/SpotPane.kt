@@ -53,9 +53,12 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
         return
     }
     val renderer = remember { SpotRenderer(ctx.applicationContext) }
-    var cam by remember { mutableStateOf(SpotView.Cam.CHASE) }
-    // Lighting AUTO (real sun) / DAY / NIGHT, kept across restarts.
+    // Camera and lighting are kept across pane switches and restarts.
     val uiPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var cam by remember {
+        mutableStateOf(runCatching { SpotView.Cam.valueOf(uiPrefs.getString("spot_cam", "CHASE")!!) }.getOrDefault(SpotView.Cam.CHASE))
+    }
+    LaunchedEffect(cam) { renderer.cam = cam }
     var light by remember {
         mutableStateOf(runCatching { SpotView.Light.valueOf(uiPrefs.getString("spot_light", "AUTO")!!) }.getOrDefault(SpotView.Light.AUTO))
     }
@@ -111,7 +114,10 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
         Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SpotView.Cam.entries.forEach { c ->
-                    AvChip(c.label, selected = cam == c) { cam = c; renderer.cam = c; renderer.resetView() }
+                    AvChip(c.label, selected = cam == c) {
+                        cam = c; renderer.cam = c; renderer.resetView()
+                        uiPrefs.edit().putString("spot_cam", c.name).apply()
+                    }
                 }
                 // One chip cycles the lighting: AUTO (real sun) -> DAY -> NIGHT.
                 AvChip(when (light) { SpotView.Light.AUTO -> "SUN AUTO"; SpotView.Light.DAY -> "DAY"; SpotView.Light.NIGHT -> "NIGHT" },
@@ -135,8 +141,9 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             if (alt != null) lastAlt = alt
             if (gs != null) lastGs = gs
             val showAlt = alt ?: lastAlt?.takeIf { nav.live != null }
+            val onGnd = nav.live?.onGround == true
             val showGs = gs ?: lastGs?.takeIf { nav.live != null }
-            Text("$src · " + (showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
+            Text("$src · " + (if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
                 " · " + (showGs?.let { "${it.roundToInt()} kt" } ?: "--"),
                 color = Color.White, fontSize = 12.sp, fontFamily = Av.mono,
                 modifier = Modifier.background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
