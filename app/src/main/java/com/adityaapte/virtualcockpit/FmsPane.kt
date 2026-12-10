@@ -457,9 +457,10 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
     val isDep = side == "DEP"
     H(if (isDep) "DEPARTURE · $ap" else "ARRIVAL · $ap")
     if (sel != null && sel.airport == ap) {
+        // CLEAR first, then the (wrapping) name, so CLEAR is always on screen.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            R("IN ROUTE: ${sel.label}", if (sel.source == "CIFP") Av.cyan else Av.magenta, 12)
             AvChip("CLEAR") { ProcSelection.set(ctx, side, ap, null) }
+            Text("IN ROUTE: ${sel.label}", color = if (sel.source == "CIFP") Av.cyan else Av.magenta, fontSize = 12.sp, modifier = Modifier.weight(1f))
         }
         if (sel.source == "CIFP") sel.pts.zip(sel.marks).forEach { (w, m) -> Cols(w.ident to 80, m to 100, color = Av.text) }
         else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", Av.dim, 10)
@@ -494,7 +495,7 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
         if (list.isNotEmpty()) {
             Text("TYPICAL TRACKS (as flown, not published)", color = Av.dim, fontSize = 10.sp, fontFamily = Av.mono)
             list.forEach { t ->
-                val on = sel?.let { it.source == "TYP" && it.airport == ap && it.label == "Typical ${t.label}" } == true
+                val on = sel?.let { it.source == "TYP" && it.airport == ap && it.ident == ProcSelection.typicalId(t) } == true
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AvChip(if (on) "SELECTED" else "SELECT", selected = on) { ProcSelection.set(ctx, side, ap, if (on) null else ProcSelection.fromTypical(t)) }
                     R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)

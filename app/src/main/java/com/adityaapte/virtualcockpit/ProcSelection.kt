@@ -63,9 +63,16 @@ object ProcSelection {
         val step = (t.pts.size / 20).coerceAtLeast(1)
         val kept = t.pts.filterIndexed { i, _ -> i % step == 0 || i == t.pts.lastIndex }
         val tag = if (side == "DEP") "TD" else "TA"
-        return Sel(side, "TYP", t.airport, "Typical ${t.label}",
+        return Sel(side, "TYP", t.airport, "Typical ${t.label} · ${t.n} flights",
             kept.mapIndexed { i, (la, lo, _) -> Waypoint("%s%02d".format(tag, i + 1), "DCT", la, lo) },
-            kept.mapIndexed { i, p -> if (i % 4 == 3) (if (p.third >= 10000) "FL%03d".format(p.third / 100) else "${(p.third / 100) * 100}") else "" })
+            kept.mapIndexed { i, p -> if (i % 4 == 3) (if (p.third >= 10000) "FL%03d".format(p.third / 100) else "${(p.third / 100) * 100}") else "" },
+            ident = typicalId(t))
+    }
+
+    /** Unique id of a typical track (two tracks can share runway and direction). */
+    fun typicalId(t: AdsbStore.Typical): String {
+        val first = t.pts.firstOrNull(); val last = t.pts.lastOrNull()
+        return "${t.airport}|${t.kind}|${t.rwy}|${t.dir}|${t.n}|${t.pts.size}|${first?.first}|${last?.second}"
     }
 
     private fun write(s: Sel) = JSONObject()

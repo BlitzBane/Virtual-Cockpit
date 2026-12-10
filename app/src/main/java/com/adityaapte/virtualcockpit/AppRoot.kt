@@ -76,8 +76,15 @@ private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
     val to = decodeWp(prefs.getString(KEY_ROUTE_TO, null))
     val active = prefs.getBoolean(KEY_ROUTE_ACTIVE, false) && from != null && to != null
     fun list(k: String) = prefs.getString(k, null)?.split(';')?.mapNotNull { decodeWp(it) }.orEmpty()
-    return DirectToPlan(from = from, to = to, isActive = active, via = list(KEY_ROUTE_VIA), leg = prefs.getInt(KEY_ROUTE_LEG, 0),
+    val d = DirectToPlan(from = from, to = to, isActive = active, via = list(KEY_ROUTE_VIA), leg = prefs.getInt(KEY_ROUTE_LEG, 0),
         sid = list("route_sid"), star = list("route_star"))
+    // The next fix is also saved by name: if the index no longer points at it, find it again.
+    val next = prefs.getString("route_next", null)
+    if (next != null && d.hasAirways && d.legTo?.ident != next) {
+        val i = d.points.indexOfFirst { it.ident == next }
+        if (i >= 1) return d.copy(leg = i - 1)
+    }
+    return d
 }
 
 /**
@@ -112,6 +119,7 @@ private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan
         .putString("route_sid", dt.sid.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
         .putString("route_star", dt.star.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
         .putInt(KEY_ROUTE_LEG, dt.leg)
+        .putString("route_next", if (dt.hasAirways) dt.legTo?.ident else null)
         .apply()
 }
 
@@ -240,7 +248,17 @@ fun AppRoot(
         )
     }
     val gnss: @Composable (Modifier) -> Unit = { m -> NerdsPane(nav = nav, flight = flight, modifier = m) }
-    LaunchedEffect(Unit) { Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx) }
+    LaunchedEffect(Unit) {
+        Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx)
+        // Short AUTO recordings left by GPS jitter or DEMO are not flights: clear them (and their log entries).
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            flight.cleanJunkRecordings()
+            val sessions = runCatching { flight.recorder.sessions().map { it.id }.toSet() }.getOrNull()
+            if (sessions != null) java.io.File(ctx.filesDir, "logbook").listFiles()?.forEach { f ->
+                if (f.name.endsWith(".txt") && f.name.removeSuffix(".txt") !in sessions) f.delete()
+            }
+        }
+    }
 
     Column(
         Modifier

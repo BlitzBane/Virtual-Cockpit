@@ -220,6 +220,21 @@ class FlightRecorder(context: Context, private val appVersion: String) {
 
     data class Integrity(val ok: Boolean, val lines: Long, val summary: String)
 
+    /**
+     * Removes finished AUTO recordings shorter than 3 minutes (GPS jitter on a desk, DEMO hand-over):
+     * they never were flights. User-started recordings are always kept.
+     */
+    fun deleteJunkAuto(): Int {
+        var n = 0
+        rootDir.listFiles()?.filter { it.isDirectory && it != sessionDir }?.forEach { dir ->
+            val m = runCatching { JSONObject(File(dir, "manifest.json").readText()) }.getOrNull() ?: return@forEach
+            if (m.optString("reason") != "auto") return@forEach
+            val d = readInfo(dir).durationS ?: return@forEach
+            if (d < 180 && dir.deleteRecursively()) n++
+        }
+        return n
+    }
+
     fun sessions(): List<SessionInfo> =
         (rootDir.listFiles()?.filter { it.isDirectory } ?: emptyList())
             .sortedByDescending { it.name }

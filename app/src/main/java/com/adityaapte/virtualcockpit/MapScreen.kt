@@ -742,36 +742,32 @@ private fun setupStyle(
     )
 
     // ---- Airports refresh on camera idle ----
-    // FOLLOW eases the camera on every position update, so camera-idle fires all the time. Each
-    // refresh used to cancel the previous one, and a zoomed-out query never finished. Now a refresh
-    // that is running is never cancelled: a newer request waits and runs once it ends, and a view
-    // that barely moved (same size bucket, < 1/8 of the span) is not queried again.
-    var lastKey: String? = null
-    var pending = false
+    // FOLLOW eases the camera on every position update, so camera-idle fires all the time. Requests
+    // go into a StateFlow (newest wins, identical ones dropped) and ONE collector runs them in turn:
+    // a running query is never cancelled, and a failed one cannot stop later refreshes.
+    data class AirportReq(val s: Double, val w: Double, val n: Double, val e: Double, val zoom: Double)
+    val airportReq = kotlinx.coroutines.flow.MutableStateFlow<AirportReq?>(null)
     fun refreshAirports(m: MapLibreMap) {
-        val s = m.style ?: return
         val b = m.projection.visibleRegion.latLngBounds
         val zoom = m.cameraPosition.zoom
+        // Round to ~1/8 of the view so small FOLLOW moves don't re-query; pad by that much.
+        val q = maxOf(b.northEast.latitude - b.southWest.latitude, 0.01) / 8.0
+        fun dn(v: Double) = Math.floor(v / q) * q
+        fun up(v: Double) = Math.ceil(v / q) * q
+        airportReq.value = AirportReq(dn(b.southWest.latitude), dn(b.southWest.longitude), up(b.northEast.latitude), up(b.northEast.longitude),
+            Math.round(zoom * 10) / 10.0)
+    }
+    airportsJobState()?.cancel()
+    setAirportsJobState(scope.launch {
+        airportReq.collect { r ->
+            if (r == null) return@collect
+            val s = map.style ?: return@collect
+            val zoom = r.zoom
+            try {
+                val rows = repo.queryVisible(south = r.s, west = r.w, north = r.n, east = r.e, zoom = zoom)
 
-        val sw = b.southWest
-        val ne = b.northEast
-        val span = maxOf(ne.latitude - sw.latitude, 0.01) / 8.0
-        val key = "${zoom.toInt()}:${(sw.latitude / span).toInt()}:${(sw.longitude / span).toInt()}:${(ne.latitude / span).toInt()}:${(ne.longitude / span).toInt()}"
-        if (key == lastKey) return
-        if (airportsJobState()?.isActive == true) { pending = true; return }
-        lastKey = key
-
-        setAirportsJobState(
-            scope.launch {
-                val rows = repo.queryVisible(
-                    south = sw.latitude,
-                    west = sw.longitude,
-                    north = ne.latitude,
-                    east = ne.longitude,
-                    zoom = zoom
-                )
-
-                val allowNames = rows.size < MAX_ONSCREEN_FOR_NAMES
+                // Names from z8 always; overlapping labels are dropped by the map's own collision check.
+                val allowNames = true
 
                 val features = rows.map { a ->
                     val iata = a.iata?.trim().orEmpty()
@@ -803,16 +799,10 @@ private fun setupStyle(
                     s.getSourceAs<GeoJsonSource>(AIRPORT_SRC_ID)
                         ?.setGeoJson(FeatureCollection.fromFeatures(features))
                 }
-            }.also { job ->
-                job.invokeOnCompletion { cause ->
-                    if (cause != null) lastKey = null
-                    scope.launch(Dispatchers.Main) {
-                        if (pending) { pending = false; refreshAirports(m) }
-                    }
-                }
-            }
-        )
-    }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { android.util.Log.w("MapScreen", "airport refresh failed", e) }
+        }
+    })
 
     refreshAirports(map)
     map.addOnCameraIdleListener { refreshAirports(map) }

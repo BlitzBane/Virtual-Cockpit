@@ -128,6 +128,9 @@ class FlightDataSource(context: Context) {
     @Volatile private var uiVisible = false
     private var autoStarted = false
     private var lastFastMs = 0L
+    private var fastSinceMs = 0L
+    private var demoStoppedMs = 0L
+    private var recordStartedMs = 0L
     private var lastNavLogMs = 0L
     private var lastSatLogMs = 0L
     var autoRecord: Boolean = prefs.getBoolean(KEY_AUTO_REC, true)
@@ -230,10 +233,14 @@ class FlightDataSource(context: Context) {
         if (visible) start() else if (!recorder.isRecording) stop()
     }
 
+    /** Deletes short junk AUTO recordings (see FlightRecorder.deleteJunkAuto). */
+    fun cleanJunkRecordings(): Int = runCatching { recorder.deleteJunkAuto() }.getOrDefault(0)
+
     fun startRecording(reason: String = "user") {
         if (recorder.isRecording) return
         autoStarted = reason == "auto"
         lastFastMs = SystemClock.elapsedRealtime()
+        recordStartedMs = lastFastMs
         if (!running && !_nav.value.isDemo) start()
         recorder.start(reason, mapOf("bodyAngleDeg" to gpsAtt.bodyAngleDeg.toString()))
         logSettings()
@@ -243,7 +250,12 @@ class FlightDataSource(context: Context) {
 
     fun stopRecording(reason: String = "user") {
         if (!recorder.isRecording) return
+        val dir = recorder.currentSession
+        val wasAuto = autoStarted
+        val startedMs = recordStartedMs
         recorder.stop(reason)
+        // An auto recording that never became a flight (under 3 min) is junk: remove it.
+        if (wasAuto && dir != null && SystemClock.elapsedRealtime() - startedMs < 3 * 60_000L) runCatching { dir.deleteRecursively() }
         autoStarted = false
         publish { it.copy(recording = false) }
         onRecordingChanged?.invoke(false)
@@ -551,10 +563,15 @@ class FlightDataSource(context: Context) {
                     recorder.log("EVT,${FlightRecorder.nowMs()},${m.event.name.lowercase()}," +
                         "utc=${m.utcMs};lat=${"%.6f".format(java.util.Locale.US, m.lat)};lon=${"%.6f".format(java.util.Locale.US, m.lon)}")
                 }
-                if (spd >= AUTO_REC_MPS) {
+                // Auto-record needs a real take-off roll: >= 30 kt on every fix for 10 s, a decent
+                // speed estimate, and not within a minute of DEMO (one jittery fix used to start it).
+                val sAcc = if (Build.VERSION.SDK_INT >= 26 && loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond.toDouble() else null
+                if (spd >= AUTO_REC_MPS && (sAcc == null || sAcc < 3.0)) {
                     lastFastMs = nowMs
-                    if (autoRecord && !recorder.isRecording && !_nav.value.isDemo) startRecording("auto")
-                }
+                    if (fastSinceMs == 0L) fastSinceMs = nowMs
+                    if (autoRecord && !recorder.isRecording && !_nav.value.isDemo && nowMs - fastSinceMs >= 10_000L &&
+                        nowMs - demoStoppedMs > 60_000L) startRecording("auto")
+                } else fastSinceMs = 0L
             }
         }
         if (recorder.isRecording) logFix(loc, fixTimeMs, msl, fromGnss)
@@ -1040,6 +1057,7 @@ class FlightDataSource(context: Context) {
     }
 
     fun stopDemo() {
+        demoStoppedMs = SystemClock.elapsedRealtime()
         demoJob?.cancel()
         demoJob = null
         publish { it.copy(isDemo = false) }
