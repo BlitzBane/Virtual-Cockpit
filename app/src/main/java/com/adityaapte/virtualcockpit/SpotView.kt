@@ -90,7 +90,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
     private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
-                              val north: Double, val west: Double, val spanDeg: Double)
+                              val north: Double, val west: Double, val spanDeg: Double,
+                              val h: FloatArray, val n: Int, val step: Double) {
+        /** Ground (metres, sea = 0) under a point, bilinear between grid posts; null outside the grid. */
+        fun groundM(lat: Double, lon: Double): Double? {
+            val r = (north - lat) / step; val c = (lon - west) / step
+            if (r < 0 || c < 0 || r > n - 1 || c > n - 1) return null
+            val r0 = floor(r).toInt().coerceAtMost(n - 2); val c0 = floor(c).toInt().coerceAtMost(n - 2)
+            val fr = r - r0; val fc = c - c0
+            fun at(rr: Int, cc: Int) = max(0f, h[rr * n + cc]).toDouble()
+            return (at(r0, c0) * (1 - fc) + at(r0, c0 + 1) * fc) * (1 - fr) + (at(r0 + 1, c0) * (1 - fc) + at(r0 + 1, c0 + 1) * fc) * fr
+        }
+    }
     /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
     private class Atlas(val bmp: Bitmap, val north: Double, val west: Double)
     @Volatile private var readyAtlas: Atlas? = null
@@ -108,6 +119,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var tVbo = 0; private var tIbo = 0; private var tCount = 0
     private var gridCenter: Pair<Double, Double>? = null
     private var gridSpan = 0.0
+    @Volatile private var atlasRetryAt = Long.MAX_VALUE
 
     // Local frame: x = east, y = up, z = south (metres), centred on the terrain grid's centre.
     private fun mPerDegLon(lat0: Double) = 111_320.0 * cos(Math.toRadians(lat0))
@@ -116,7 +128,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private fun requestTerrain(lat: Double, lon: Double, altM: Double) {
         val span = if (altM > 4500) 3.0 else 1.5
         val c = gridCenter
-        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0) return
+        // Imagery cells that were missing (still downloading, pack fetched later) are retried every 30 s.
+        val retrySat = System.currentTimeMillis() > atlasRetryAt
+        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat) return
         if (!building.compareAndSet(false, true)) return
         val sunAz = pose?.sunAzDeg ?: 315.0; val sunEl = pose?.sunElDeg ?: 45.0
         worker.execute {
@@ -131,6 +145,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 ready = m
                 gridCenter = lat to lon; gridSpan = span
                 status = ""
+                atlasRetryAt = Long.MAX_VALUE
                 if (Features.isOn(AppFeature.SATELLITE)) readyAtlas = buildAtlas(m)
             } catch (e: Throwable) {
                 status = "Terrain failed: ${e.javaClass.simpleName}"
@@ -171,7 +186,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val a = r * n + c; val b = a + 1; val d = a + n; val e = d + 1
             idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e
         }
-        return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg)
+        return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg, h, n, step)
     }
 
     /**
@@ -199,6 +214,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             cv.drawBitmap(b, null, RectF(left, top, left + ppd.toFloat(), top + ppd.toFloat()), paint)
             b.recycle(); any = true
         }
+        if (cells.any { (la, lo) -> !SatStore.has(ctx, la, Math.floorMod(lo + 180, 360) - 180) })
+            atlasRetryAt = System.currentTimeMillis() + 30_000
         if (!any) { bmp.recycle(); return null }
         return Atlas(bmp, m.north, m.west)
     }
@@ -210,13 +227,15 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile private var readyDetail: Detail? = null
     @Volatile private var detailKey: Pair<Int, Int>? = null
     private var detTex = 0
+    @Volatile private var detailRetryAt = Long.MAX_VALUE
     private var det: Detail? = null    // geometry of the uploaded detail texture (bitmap recycled)
 
     private fun requestDetail(lat: Double, lon: Double, altM: Double) {
         if (altM > 9000 || !Features.isOn(AppFeature.SATELLITE)) return
         val key = floor(lat * 8).toInt() to floor(lon * 8).toInt()
-        if (key == detailKey || !detailBusy.compareAndSet(false, true)) return
+        if ((key == detailKey && System.currentTimeMillis() < detailRetryAt) || !detailBusy.compareAndSet(false, true)) return
         detailKey = key
+        detailRetryAt = Long.MAX_VALUE
         detailWorker.execute {
             try { readyDetail = buildDetail(key) } catch (_: Throwable) { } finally { detailBusy.set(false) }
         }
@@ -231,6 +250,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val xx = Math.floorMod(x + 1440, 2880) - 1440
             SatStore.has(ctx, y, xx, SatStore.DETAIL) || (online && SatStore.fetch(ctx, y, xx, SatStore.DETAIL))
         }
+        // Not all known yet (offline, download failed): look again in 30 s; shown as soon as it is there.
+        if (have.size < tiles.size) detailRetryAt = System.currentTimeMillis() + 30_000
         if (have.isEmpty()) return null
         val bmp = Bitmap.createBitmap(3 * n, 3 * n, Bitmap.Config.RGB_565)
         val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
@@ -292,18 +313,27 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val p = pose?.let { q ->
+        val p0 = pose?.let { q ->
             when (light) {
                 SpotView.Light.AUTO -> q
                 SpotView.Light.DAY -> q.copy(sunElDeg = 50.0, sunAzDeg = if (q.sunElDeg > 15) q.sunAzDeg else 160.0)
                 SpotView.Light.NIGHT -> q.copy(sunElDeg = -20.0)
             }
         }
-        val night = (p?.sunElDeg ?: 30.0)
+        val night = (p0?.sunElDeg ?: 30.0)
         val (sky, horizon) = skyColours(night)
         GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        if (p == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
+        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
+        // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
+        // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
+        val gear = 2.6 * shapeLen / 38.0
+        val g = mesh?.groundM(p0.lat, p0.lon)
+        val p = if (g == null) p0 else when {
+            p0.onGround -> p0.copy(altM = g + gear)
+            p0.altM < g + gear -> p0.copy(altM = g + gear)
+            else -> p0
+        }
         requestTerrain(p.lat, p.lon, p.altM)
         requestDetail(p.lat, p.lon, p.altM)
         readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
@@ -363,6 +393,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             }
         }
 
+        // The camera never goes under the ground either (low chase, tower spot).
+        if (m != null && cam != SpotView.Cam.WING) {
+            val ge = m.groundM(lat0 - eye[2] / mPerDegLat, lon0 + eye[0] / mPerDegLon(lat0))
+            if (ge != null && eye[1] < ge + 2.0) eye[1] = ge + 2.0
+        }
         // Pass 1: sky + terrain, far range.
         val camAlt = eye[1]
         val far = 420_000f

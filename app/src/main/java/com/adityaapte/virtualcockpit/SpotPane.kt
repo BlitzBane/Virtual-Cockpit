@@ -167,7 +167,7 @@ private fun poseOf(n: NavData): SpotView.Pose? {
     return SpotView.Pose(
         lat = lat, lon = lon, altM = altM, headingDeg = ((hdgTrue % 360) + 360) % 360,
         pitchDeg = n.pitchDeg ?: 0.0, rollDeg = n.rollDeg ?: 0.0,
-        onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(n.live?.type),
+        onGround = n.live?.onGround == true || (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(n.live?.type),
         sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
     )
 }

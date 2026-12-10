@@ -66,7 +66,11 @@ class GroundData(val icao: String, val lat: Double, val lon: Double, val feature
  * © OpenStreetMap contributors, ODbL.
  */
 object GroundStore {
-    private const val OVERPASS = "https://overpass-api.de/api/interpreter"
+    private val SERVERS = listOf(
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+    )
     private fun file(ctx: Context, icao: String) = File(File(ctx.filesDir, "ground").apply { mkdirs() }, "${icao.uppercase()}.json")
 
     fun has(ctx: Context, icao: String) = file(ctx, icao).isFile
@@ -78,23 +82,40 @@ object GroundStore {
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
         val q = "[out:json][timeout:90];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
             "node[\"aeroway\"~\"gate|parking_position|holding_position|windsock|navigationaid\"]($bbox););out geom;"
-        val conn = (URL(OVERPASS).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 20000
-            readTimeout = 90000
-            setRequestProperty("User-Agent", "VirtualCockpit/1.x (Android flight companion)")
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        // The main Overpass server often answers 429/502/504 when busy: retry with backoff and
+        // alternate between public instances (same OSM data).
+        var last: Exception? = null
+        for (attempt in 0 until 6) {
+            val server = SERVERS[attempt % SERVERS.size]
+            val conn = (URL(server).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 20000
+                readTimeout = 90000
+                setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            try {
+                conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val n = JSONObject(body).getJSONArray("elements").length()
+                    if (n == 0) error("OpenStreetMap has no taxiway data here")
+                    val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("osm", JSONObject(body))
+                    file(ctx, icao).writeText(wrapped.toString())
+                    return
+                }
+                if (code != 429 && code !in 500..599) error("Overpass HTTP $code")
+                last = java.io.IOException("Overpass HTTP $code")
+            } catch (e: java.io.IOException) {
+                last = e
+            } catch (e: org.json.JSONException) {
+                last = java.io.IOException("Overpass sent a broken answer")
+            } finally { conn.disconnect() }
+            Thread.sleep(listOf(2, 4, 8, 15, 30, 0)[attempt] * 1000L)
         }
-        try {
-            conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
-            if (conn.responseCode !in 200..299) error("Overpass HTTP ${conn.responseCode}")
-            val body = conn.inputStream.bufferedReader().readText()
-            val n = JSONObject(body).getJSONArray("elements").length()
-            if (n == 0) error("OpenStreetMap has no taxiway data here")
-            val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("osm", JSONObject(body))
-            file(ctx, icao).writeText(wrapped.toString())
-        } finally { conn.disconnect() }
+        throw last ?: java.io.IOException("Overpass unreachable")
     }
 
     fun load(ctx: Context, icao: String): GroundData? = runCatching {
