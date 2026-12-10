@@ -169,6 +169,8 @@ class FlightDataSource(context: Context) {
     fun wasRecordingWhenKilled(): Boolean = prefs.getBoolean(KEY_REC_ACTIVE, false)
 
     @Volatile private var uiVisible = false
+    /** True while the app's UI is in the foreground. */
+    val uiShown: Boolean get() = uiVisible
     private var autoStarted = false
     private var lastFastMs = 0L
     private var fastSinceMs = 0L
@@ -273,7 +275,8 @@ class FlightDataSource(context: Context) {
     /** The activity is visible (sensors must run) or not (they may stop unless recording). */
     fun setUiVisible(visible: Boolean) {
         uiVisible = visible
-        if (visible) { exitRequested = false; start() } else backgroundSinceMs = SystemClock.elapsedRealtime()
+        // Back in the foreground: re-send the keep-alive state (a start skipped in the background is redone).
+        if (visible) { keepAliveSent = null; exitRequested = false; start() } else backgroundSinceMs = SystemClock.elapsedRealtime()
         updateKeepAlive()
     }
 
@@ -1075,6 +1078,16 @@ class FlightDataSource(context: Context) {
                     lastFixS = t
                     gnssFixTimes.addLast(nowMs)
                     gpsAtt.onFix(nowMs / 1000.0, gs, track, vs)
+                    // DEMO + REC: log the simulated fixes too, so RELIVE has a track (provider "demo").
+                    if (recorder.isRecording) {
+                        val loc = Location("demo").apply {
+                            latitude = lat; longitude = lon; altitude = altM - 90.0
+                            time = System.currentTimeMillis()
+                            elapsedRealtimeNanos = nowMs * 1_000_000L
+                            accuracy = 5f; speed = gs.toFloat(); bearing = track.toFloat()
+                        }
+                        logFix(loc, nowMs, altM, fromGnss = false)
+                    }
                 }
                 publish {
                     it.copy(

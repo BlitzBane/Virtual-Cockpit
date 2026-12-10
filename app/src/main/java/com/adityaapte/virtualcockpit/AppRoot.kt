@@ -501,11 +501,11 @@ private fun FlyScreen(
         val mfdContent: @Composable (MfdPane) -> Unit = { p ->
             when (p) {
                 MfdPane.MAP -> map(Modifier.fillMaxSize())
-                MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
                 MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                 MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
+                MfdPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
             }
         }
         val mfd: @Composable (Modifier) -> Unit = { m ->
@@ -586,11 +586,11 @@ private fun FlyScreen(
                         when (p) {
                             CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }
                             CoverPane.MAP -> map(Modifier.fillMaxSize())
-                            CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                            CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
+                            CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
                             CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
                             CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                            CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
+                            CoverPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
                         }
                     }
                 }

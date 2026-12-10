@@ -128,8 +128,8 @@ fun <T> SwipePanes(
         if (shownIdx != -1 && shownIdx != idx) {
             nameAlpha.snapTo(0f)
             nameAlpha.animateTo(1f, tween(140))
-            delay(650)
-            nameAlpha.animateTo(0f, tween(450))
+            delay(1100)
+            nameAlpha.animateTo(0f, tween(500))
         }
         shownIdx = idx
         // First time a map-like pane is shown: say once how to move the map.
@@ -161,6 +161,9 @@ fun <T> SwipePanes(
                             val ev = awaitPointerEvent(pass)
                             val ch = ev.changes.firstOrNull { it.id == id } ?: break
                             if (!ch.pressed) break
+                            // The DOWN itself arrives again on the Main pass, already consumed by a tap
+                            // detector (PFD, list rows): that is not a child scroll, so skip it.
+                            if (!ch.previousPressed) continue
                             if (!claimed && !dragging && ev.changes.count { it.pressed } > 1) return@awaitEachGesture   // 2 fingers: the map's
                             val d = ch.positionChange()
                             if (!claimed && !dragging) {
@@ -251,8 +254,8 @@ fun <T> SwipePanes(
             }
         }
 
-        // Page dots, tappable.
-        if (dotsAlpha.value > 0.01f) Row(
+        // Page dots, tappable even while faded out (a tap on a hidden dot still changes pane).
+        Row(
             Modifier
                 .align(Alignment.BottomCenter)
                 .alpha(dotsAlpha.value)
@@ -268,7 +271,7 @@ fun <T> SwipePanes(
                     Modifier
                         .size(width = 22.dp, height = 26.dp)
                         .semantics { contentDescription = "Show $label" }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(key) },
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pokes++; onSelect(key) },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else Color(0x4DE6EDF3)))

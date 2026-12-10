@@ -12,10 +12,26 @@ class VirtualCockpitApp : Application() {
         FlightDataSource(this).also { f ->
             // Location foreground service while recording, DEMO or an active route needs the
             // process alive in the background (app switch, screen off).
+            // Changes are coalesced (250 ms) so a quick start-then-stop never reaches Android: stopping
+            // a service before its startForeground() crashes the app (build 194).
             f.onKeepAliveChanged = { keep, recording ->
-                if (keep) RecordingService.start(this, recording) else RecordingService.stop(this)
+                wanted = keep to recording
+                handler.removeCallbacks(applyKeepAlive)
+                handler.postDelayed(applyKeepAlive, 250)
             }
         }
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var wanted: Pair<Boolean, Boolean> = false to false
+    private var applied: Pair<Boolean, Boolean>? = null
+    private val applyKeepAlive = Runnable {
+        val w = wanted
+        if (w == applied && (w.first == RecordingService.isRunning)) return@Runnable
+        // A location foreground service can't be started from the background: wait for the UI.
+        if (w.first && !RecordingService.isRunning && !flight.uiShown) { applied = null; return@Runnable }
+        applied = w
+        if (w.first) RecordingService.start(this, w.second) else RecordingService.stop(this)
     }
 
     override fun onCreate() {

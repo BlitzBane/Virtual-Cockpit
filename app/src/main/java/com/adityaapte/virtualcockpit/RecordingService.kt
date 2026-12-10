@@ -25,31 +25,35 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val flight = (application as VirtualCockpitApp).flight
-        if (intent?.action == ACTION_STOP) {
-            flight.stopRecording("notification")
-            flight.exitRequested = true
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        // Restarted by Android after the process died (null intent): resume only a recording.
         val restarted = intent == null
-        if (restarted && !flight.wasRecordingWhenKilled()) { stopSelf(); return START_NOT_STICKY }
-        val recording = restarted || intent?.getBooleanExtra(EXTRA_RECORDING, false) == true
-        val n = buildNotification(recording)
+        val stopAction = intent?.action == ACTION_STOP
+        val recording = !stopAction && (restarted || intent?.getBooleanExtra(EXTRA_RECORDING, false) == true)
+        // Every start (also a stop action or a sticky restart) calls startForeground FIRST: Android
+        // kills the app if a startForegroundService() is not followed by it (build 194 crash).
         val ok = runCatching {
+            val n = buildNotification(recording)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             } else {
                 startForeground(NOTIF_ID, n)
             }
         }.isSuccess
-        if (!ok) { stopSelf(); return START_NOT_STICKY }
+        if (stopAction) {
+            flight.exitRequested = true   // first, so stopping the recording does not ask for "following"
+            flight.stopRecording("notification")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Restarted by Android after the process died (null intent): resume only a recording.
+        if (!ok || (restarted && !flight.wasRecordingWhenKilled())) { stopSelf(); return START_NOT_STICKY }
         if (restarted) flight.startRecording("resume")
         setWakeLock(recording)
         return START_STICKY
     }
 
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    override fun onCreate() { super.onCreate(); isRunning = true }
 
     private fun setWakeLock(on: Boolean) {
         if (on && wakeLock == null) {
@@ -65,6 +69,7 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         setWakeLock(false)
         super.onDestroy()
     }
@@ -108,8 +113,14 @@ class RecordingService : Service() {
         private const val ACTION_STOP = "com.adityaapte.virtualcockpit.STOP_RECORDING"
         private const val EXTRA_RECORDING = "recording"
 
+        @Volatile var isRunning = false
+            private set
+
         fun start(context: Context, recording: Boolean) {
             val i = Intent(context, RecordingService::class.java).putExtra(EXTRA_RECORDING, recording)
+            // Already running in the foreground: a plain start only updates the notification (no
+            // startForeground deadline). Otherwise a foreground start.
+            if (isRunning && runCatching { context.startService(i) }.isSuccess) return
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
             }
