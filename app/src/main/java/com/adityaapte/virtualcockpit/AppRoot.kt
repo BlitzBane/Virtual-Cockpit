@@ -165,7 +165,7 @@ fun AppRoot(
             lastBackMs = now
             android.widget.Toast.makeText(
                 ctx,
-                if (flight.isRecording) "Press back again to exit. Recording continues in the background; stop it from the notification."
+                if (flight.isRecording) "Back again to exit. Recording keeps running."
                 else "Press back again to exit",
                 android.widget.Toast.LENGTH_SHORT
             ).show()
@@ -503,8 +503,8 @@ private fun FlyScreen(
                 MfdPane.MAP -> map(Modifier.fillMaxSize())
                 MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
                 MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
-                MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
+                MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize().padding(bottom = 30.dp))
                 MfdPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
             }
         }
@@ -588,8 +588,8 @@ private fun FlyScreen(
                             CoverPane.MAP -> map(Modifier.fillMaxSize())
                             CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
                             CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
-                            CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                            CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
+                            CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize().padding(bottom = 30.dp))
                             CoverPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
                         }
                     }
