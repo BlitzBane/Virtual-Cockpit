@@ -93,7 +93,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             glView?.requestRender()
             if (++tick % 15 == 0) {
                 status = renderer.status; imagery = renderer.imagery; groundDrawn = renderer.groundDrawn
-                if (diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace('\n', ' | ')) }
+                if (diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             delay(33)
         }

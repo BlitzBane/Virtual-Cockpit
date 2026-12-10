@@ -487,7 +487,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (diagOn || dump != null) {
             if (++diagFrame % 15 == 0 || dump != null) {
                 diag = diagText(p0, p, m, eye, at, fov, nearT, far, g, lat0, lon0)
-                if (diagOn) android.util.Log.i("SpotDiag", diag.replace('\n', ' | '))
+                if (diagOn) android.util.Log.i("SpotDiag", diag.replace("\n", " | "))
             }
             if (dump != null) { dumpTo = null; dumpFrame(dump) }
         }
