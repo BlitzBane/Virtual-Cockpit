@@ -102,7 +102,7 @@ private fun rejoin(old: DirectToPlan, new: DirectToPlan, nav: NavData): DirectTo
         return new.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(ll,
             com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(ll, la, lo).first, la, lo))
     }
-    if (!old.hasAirways || !old.isActive) return new.copy(leg = 0)
+    if (!old.hasAirways) return new.copy(leg = 0)
     val next = old.legTo?.ident
     val idx = pts.indexOfFirst { it.ident == next }
     return new.copy(leg = if (idx >= 1) idx - 1 else 0)
@@ -151,6 +151,27 @@ fun AppRoot(
     var directTo by remember { mutableStateOf(loadRoute(prefs)) }
     // A tracked flight's route (flight tracker) is temporary and never replaces the saved one.
     LaunchedEffect(directTo, navSource) { if (LiveTrackStore.routeRequest.value == null) saveRoute(prefs, directTo, navSource) }
+    // An active route (GPS NAV) keeps GPS tracking alive when the user switches apps (foreground service).
+    LaunchedEffect(directTo.isActive, navSource) { flight.routeActive = directTo.isActive && navSource == NavSource.GPS }
+
+    // Double back to exit (Aditya, 10 Dec). Inner screens' own back handlers run first. While
+    // recording, the recording keeps going in the background (stop it from the notification).
+    var lastBackMs by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastBackMs < 2000L) {
+            if (!flight.isRecording) { flight.stopDemoIfRunning(); flight.exitRequested = true }
+            ctx.findActivity()?.finish()
+        } else {
+            lastBackMs = now
+            android.widget.Toast.makeText(
+                ctx,
+                if (flight.isRecording) "Back again to exit. Recording keeps running."
+                else "Press back again to exit",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     // Departure / arrival procedures picked on FMS › PROC, spliced into the route; saved per airport.
     val depSel by ProcSelection.dep.collectAsState()
@@ -161,8 +182,11 @@ fun AppRoot(
     LaunchedEffect(depSel, arrSel, procLoaded, routeKey) {
         // Wait for this route's saved picks, else the start-up (empty) values would wipe the saved route.
         if (procLoaded != routeKey) return@LaunchedEffect
-        val sid = depSel?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
-        val star = arrSel?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
+        // Read the flows directly: the collected values can lag one frame behind load(), and that stale
+        // empty pick used to strip the procedure at start-up and reset the next fix to the first one (S13).
+        val depNow = ProcSelection.dep.value; val arrNow = ProcSelection.arr.value
+        val sid = depNow?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
+        val star = arrNow?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
         if (sid.map { it.ident } == directTo.sid.map { it.ident } && star.map { it.ident } == directTo.star.map { it.ident }) return@LaunchedEffect
         directTo = rejoin(directTo, directTo.copy(sid = sid, star = star), nav)
     }
@@ -495,11 +519,11 @@ private fun FlyScreen(
             when (p) {
                 MfdPane.MAP -> map(Modifier.fillMaxSize())
                 MfdPane.SPOT -> SpotPane(nav, Modifier.fillMaxSize())
-                MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                MfdPane.GNSS -> gnss(Modifier.fillMaxSize())
+                MfdPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                MfdPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
             }
         }
         val mfd: @Composable (Modifier) -> Unit = { m ->
@@ -582,11 +606,11 @@ private fun FlyScreen(
                             CoverPane.PFD -> pfdWithControls(Modifier.fillMaxSize().padding(bottom = 30.dp)) { onCoverPane(CoverPane.GNSS) }
                             CoverPane.MAP -> map(Modifier.fillMaxSize())
                             CoverPane.SPOT -> SpotPane(nav, Modifier.fillMaxSize())
-                            CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize())
-                            CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize())
-                            CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize())
-                            CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize())
-                            CoverPane.GNSS -> gnss(Modifier.fillMaxSize())
+                            CoverPane.FMS -> FmsPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.AROUND -> AroundPane(nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.CHARTS -> ChartsPane(chartAirports, autoChart, nav, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.GROUND -> GroundPane(nav, groundAirports, Modifier.fillMaxSize().padding(bottom = 30.dp))
+                            CoverPane.GNSS -> gnss(Modifier.fillMaxSize().padding(bottom = 30.dp))
                         }
                     }
                 }

@@ -95,6 +95,10 @@ fun <T> SwipePanes(
 ) {
     val idx = panes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val offset = remember { Animatable(0f) }
+    // Neighbouring panes are composed while a swipe is in progress, so the next page follows the
+    // finger instead of a black gap (Aditya, 10 Dec). Keyed by pane, so the page that lands keeps
+    // its state (the map is not rebuilt).
+    var neighbours by remember { androidx.compose.runtime.mutableStateOf(false) }
     val nameAlpha = remember { Animatable(0f) }
     val hintAlpha = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -115,14 +119,22 @@ fun <T> SwipePanes(
             hintAlpha.animateTo(1f, tween(180)); delay(1800); hintAlpha.animateTo(0f, tween(500))
         }
     }
+    // Page dots: shown on a pane change or any touch, faded out after a few seconds (Aditya, 10 Dec).
+    val dotsAlpha = remember { Animatable(1f) }
+    var pokes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(idx, pokes) {
+        dotsAlpha.animateTo(1f, tween(150))
+        delay(2500)
+        dotsAlpha.animateTo(0f, tween(600))
+    }
     // Name overlay only when the pane changes (not on first show).
     var shownIdx by remember { mutableIntStateOf(-1) }
     LaunchedEffect(idx) {
         if (shownIdx != -1 && shownIdx != idx) {
             nameAlpha.snapTo(0f)
             nameAlpha.animateTo(1f, tween(140))
-            delay(650)
-            nameAlpha.animateTo(0f, tween(450))
+            delay(1100)
+            nameAlpha.animateTo(0f, tween(500))
         }
         shownIdx = idx
         // First time a map-like pane is shown: say once how to move the map.
@@ -135,12 +147,14 @@ fun <T> SwipePanes(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val widthNow by rememberUpdatedState(widthPx)
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pokes++
                         val key = panesNow.getOrNull(idxNow)?.first
                         val onMap = key != null && mapLikeNow(key)
                         // Map-like panes: claimed before the map sees the drag; elsewhere the child goes first.
@@ -153,6 +167,9 @@ fun <T> SwipePanes(
                             val ev = awaitPointerEvent(pass)
                             val ch = ev.changes.firstOrNull { it.id == id } ?: break
                             if (!ch.pressed) break
+                            // The DOWN itself arrives again on the Main pass, already consumed by a tap
+                            // detector (PFD, list rows): that is not a child scroll, so skip it.
+                            if (!ch.previousPressed) continue
                             if (!claimed && !dragging && ev.changes.count { it.pressed } > 1) return@awaitEachGesture   // 2 fingers: the map's
                             val d = ch.positionChange()
                             if (!claimed && !dragging) {
@@ -172,6 +189,7 @@ fun <T> SwipePanes(
                             } else {
                                 ev.changes.forEach { it.consume() }
                                 if (dragging) {
+                                    neighbours = true
                                     dx += d.x
                                     val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
                                     scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
@@ -179,33 +197,38 @@ fun <T> SwipePanes(
                             }
                         }
                         if (!dragging) return@awaitEachGesture
+                        val w = widthNow
                         val target = when {
-                            dx < -widthPx * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
-                            dx > widthPx * 0.16f && idxNow > 0 -> idxNow - 1
+                            dx < -w * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
+                            dx > w * 0.16f && idxNow > 0 -> idxNow - 1
                             else -> idxNow
                         }
                         scope.launch {
                             if (target == idxNow) {
-                                offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                                offset.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                             } else {
                                 val dir = if (target > idxNow) -1f else 1f
-                                offset.animateTo(dir * widthPx * 0.5f, tween(90))
+                                offset.animateTo(dir * w, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
+                                // Same frame: the new pane becomes "selected" at offset 0, exactly where it already is.
                                 onSelectNow(panesNow[target].first)
-                                offset.snapTo(-dir * widthPx * 0.35f)
-                                offset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                                offset.snapTo(0f)
                             }
+                            neighbours = false
                         }
                     }
                 }
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = offset.value
-                        alpha = 1f - (abs(offset.value) / widthPx * 0.9f).coerceIn(0f, 0.6f)
-                    }
-            ) { content(selected) }
+            val shown = if (neighbours) (idx - 1..idx + 1).filter { it in panes.indices } else listOf(idx)
+            shown.forEach { i ->
+                val k = panes[i].first
+                androidx.compose.runtime.key(k) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationX = offset.value + (i - idx) * widthPx }
+                    ) { content(k) }
+                }
+            }
         }
 
         // "2 fingers to move map": once on the first map-like pane, and when a one-finger drag there is blocked.
@@ -223,30 +246,31 @@ fun <T> SwipePanes(
             }
         }
 
-        // Pane name, faint glass pill in the upper middle.
+        // Pane name: small glass pill at the bottom, above the dots; fades in and out.
         if (nameAlpha.value > 0.01f) {
             Box(
                 Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = maxHeight * 0.16f)
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 36.dp)
                     .alpha(nameAlpha.value)
                     .graphicsLayer { val s = 0.94f + 0.06f * nameAlpha.value; scaleX = s; scaleY = s }
-                    .background(Color(0x990B0F14), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 24.dp, vertical = 10.dp)
+                    .background(Color(0x990B0F14), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 Text(
-                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString(" "),
-                    color = Color(0xEEE6EDF3), fontSize = 22.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
-                    letterSpacing = 3.sp, maxLines = 1
+                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString("\u2009"),
+                    color = Color(0xEEE6EDF3), fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
+                    letterSpacing = 2.sp, maxLines = 1
                 )
             }
         }
 
-        // Page dots, tappable.
+        // Page dots, tappable even while faded out (a tap on a hidden dot still changes pane).
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
+                .alpha(dotsAlpha.value)
                 .padding(bottom = 4.dp)
                 .background(Color(0x660B0F14), RoundedCornerShape(12.dp))
                 .padding(horizontal = 4.dp),
@@ -259,7 +283,7 @@ fun <T> SwipePanes(
                     Modifier
                         .size(width = 22.dp, height = 26.dp)
                         .semantics { contentDescription = "Show $label" }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(key) },
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pokes++; onSelect(key) },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else Color(0x4DE6EDF3)))

@@ -125,7 +125,52 @@ class FlightDataSource(context: Context) {
     val recorder = FlightRecorder(app, appVersion(app))
     /** Called (main thread) when recording starts or stops, so the app can run its foreground service. */
     var onRecordingChanged: ((Boolean) -> Unit)? = null
+
+    // ---- Background keep-alive (Aditya, 10 Dec: switching apps must not stop tracking) ----
+    /**
+     * Called (main thread) when the process should be kept alive in the background by the location
+     * foreground service: (keepAlive, recording). Keep-alive = recording, DEMO, or an active route
+     * (GPS NAV) until 30 min after the app went to the background with no fast movement.
+     */
+    var onKeepAliveChanged: ((Boolean, Boolean) -> Unit)? = null
+    private var keepAliveSent: Pair<Boolean, Boolean>? = null
+    private var backgroundSinceMs = 0L
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Set by the app: a route is being flown (GPS NAV). */
+    @Volatile var routeActive: Boolean = false
+        set(v) { if (field != v) { field = v; updateKeepAlive() } }
+    /** Set by the app when the user exits with double back: no keep-alive for route/DEMO until the UI is shown again. */
+    @Volatile var exitRequested: Boolean = false
+        set(v) { field = v; updateKeepAlive() }
+
+    private fun wantsKeepAlive(): Boolean {
+        if (recorder.isRecording) return true
+        if (exitRequested) return false
+        if (_nav.value.isDemo) return true
+        if (!routeActive) return false
+        if (uiVisible) return true
+        val since = maxOf(lastFastMs, backgroundSinceMs)
+        return SystemClock.elapsedRealtime() - since < BG_ROUTE_KEEP_MS
+    }
+
+    /** Re-evaluates keep-alive; stops sensors when nothing needs them in the background. */
+    fun updateKeepAlive() {
+        val k = wantsKeepAlive()
+        val r = recorder.isRecording
+        val now = k to r
+        if (now != keepAliveSent) {
+            keepAliveSent = now
+            mainHandler.post { onKeepAliveChanged?.invoke(k, r) }
+        }
+        if (!k && !uiVisible && running) stop()
+    }
+
+    /** True if a recording was running when the process last died (the service restarts and resumes it). */
+    fun wasRecordingWhenKilled(): Boolean = prefs.getBoolean(KEY_REC_ACTIVE, false)
+
     @Volatile private var uiVisible = false
+    /** True while the app's UI is in the foreground. */
+    val uiShown: Boolean get() = uiVisible
     private var autoStarted = false
     private var lastFastMs = 0L
     private var fastSinceMs = 0L
@@ -231,7 +276,9 @@ class FlightDataSource(context: Context) {
     /** The activity is visible (sensors must run) or not (they may stop unless recording). */
     fun setUiVisible(visible: Boolean) {
         uiVisible = visible
-        if (visible) start() else if (!recorder.isRecording) stop()
+        // Back in the foreground: re-send the keep-alive state (a start skipped in the background is redone).
+        if (visible) { keepAliveSent = null; exitRequested = false; start() } else backgroundSinceMs = SystemClock.elapsedRealtime()
+        updateKeepAlive()
     }
 
     /** Deletes short junk AUTO recordings (see FlightRecorder.deleteJunkAuto). */
@@ -246,7 +293,9 @@ class FlightDataSource(context: Context) {
         recorder.start(reason, mapOf("bodyAngleDeg" to gpsAtt.bodyAngleDeg.toString()))
         logSettings()
         publish { it.copy(recording = true) }
+        prefs.edit().putBoolean(KEY_REC_ACTIVE, true).apply()
         onRecordingChanged?.invoke(true)
+        updateKeepAlive()
     }
 
     fun stopRecording(reason: String = "user") {
@@ -259,8 +308,9 @@ class FlightDataSource(context: Context) {
         if (wasAuto && dir != null && SystemClock.elapsedRealtime() - startedMs < 3 * 60_000L) runCatching { dir.deleteRecursively() }
         autoStarted = false
         publish { it.copy(recording = false) }
+        prefs.edit().putBoolean(KEY_REC_ACTIVE, false).apply()
         onRecordingChanged?.invoke(false)
-        if (!uiVisible) stop()
+        updateKeepAlive()
     }
 
     private fun logSettings() {
@@ -530,6 +580,7 @@ class FlightDataSource(context: Context) {
                 if (recorder.isRecording && autoStarted &&
                     SystemClock.elapsedRealtime() - lastFastMs > AUTO_STOP_SLOW_MS
                 ) stopRecording("auto_slow")
+                updateKeepAlive()
             }
         }
     }
@@ -998,6 +1049,7 @@ class FlightDataSource(context: Context) {
             Seg(113.0, 140.0, 0.0, 0.0, -1200.0)
         )
         val cycle = plan.last().t1
+        mainHandler.postDelayed({ updateKeepAlive() }, 1500) // after the first demo fix (isDemo)
         demoJob = scope.launch {
             val startMs = SystemClock.elapsedRealtime()
             var lastT = 0.0
@@ -1030,6 +1082,16 @@ class FlightDataSource(context: Context) {
                     lastFixS = t
                     gnssFixTimes.addLast(nowMs)
                     gpsAtt.onFix(nowMs / 1000.0, gs, track, vs)
+                    // DEMO + REC: log the simulated fixes too, so RELIVE has a track (provider "demo").
+                    if (recorder.isRecording) {
+                        val loc = Location("demo").apply {
+                            latitude = lat; longitude = lon; altitude = altM - 90.0
+                            time = System.currentTimeMillis()
+                            elapsedRealtimeNanos = nowMs * 1_000_000L
+                            accuracy = 5f; speed = gs.toFloat(); bearing = track.toFloat()
+                        }
+                        logFix(loc, nowMs, altM, fromGnss = false)
+                    }
                 }
                 publish {
                     it.copy(
@@ -1060,12 +1122,15 @@ class FlightDataSource(context: Context) {
         }
     }
 
+    fun stopDemoIfRunning() { if (demoJob != null || _nav.value.isDemo) stopDemo() }
+
     fun stopDemo() {
         demoStoppedMs = SystemClock.elapsedRealtime()
         demoJob?.cancel()
         demoJob = null
         publish { it.copy(isDemo = false) }
-        start()
+        if (uiVisible || recorder.isRecording) start()
+        updateKeepAlive()
     }
 
     // =====================================================================
@@ -1223,6 +1288,8 @@ class FlightDataSource(context: Context) {
         private const val KEY_ATT_MODE = "attitude_mode"
         private const val KEY_BODY_ANGLE = "airliner_body_angle_deg"
         private const val KEY_AUTO_REC = "auto_record"
+        private const val KEY_REC_ACTIVE = "recording_active"
+        private const val BG_ROUTE_KEEP_MS = 30 * 60_000L
         private const val AUTO_GPS_ATT_KT = 40.0
         private const val AIRLINER_BODY_FALLBACK = 2.5
         private const val AUTO_REC_MPS = 15.4          // 30 kt

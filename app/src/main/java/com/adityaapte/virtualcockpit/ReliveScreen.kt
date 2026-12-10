@@ -101,6 +101,19 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
             withContext(Dispatchers.IO) { writeSummary(ctx, si.id, sum) }
             summaries = summaries + (si.id to sum)
         }
+        // Not flights: under a minute, or nowhere (same airport, 0 NM / no positions). Removed from disk.
+        val junk = list.filter { si -> si.id != live && isJunkRecording(si, summaries[si.id].orEmpty()) }
+        if (junk.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                junk.forEach { si ->
+                    si.dir.deleteRecursively()
+                    summaryFile(ctx, si.id).delete()
+                    java.io.File(ctx.filesDir, "logbook/${si.id}.txt").delete()
+                }
+            }
+            val ids = junk.map { it.id }.toSet()
+            sessions = list.filter { it.id !in ids }
+        }
     }
 
     val sel = open
@@ -426,6 +439,17 @@ private fun writeSummary(ctx: Context, id: String, text: String) = runCatching {
 
 private fun cruiseFl(f: LoggedFlight): String? =
     f.phases.filter { it.phase == FlightTrack.Phase.CRUISE }.maxByOrNull { it.durationS }?.altFt?.let { "FL%03d".format(((it / 100) / 10).roundToInt() * 10) }
+
+/** A finished recording that is not a flight: under a minute, or "XXXX → XXXX · … · 0 NM" / no GPS positions. */
+private fun isJunkRecording(si: FlightRecorder.SessionInfo, summary: String): Boolean {
+    val d = si.durationS ?: return false
+    if (d < 60) return true
+    if (summary.isEmpty()) return false
+    if (summary == "No GPS positions") return d < 600
+    val m = Regex("""^(\w{3,4}) → (\w{3,4})""").find(summary) ?: return false
+    val zero = Regex("""(^| · )0 NM( · |$)""").containsMatchIn(summary)
+    return m.groupValues[1] == m.groupValues[2] && zero
+}
 
 private fun summarise(f: LoggedFlight): String {
     val st = f.stats
