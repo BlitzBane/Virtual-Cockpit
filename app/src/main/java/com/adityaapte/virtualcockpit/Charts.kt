@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -422,7 +423,7 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) Color(0xFF0B0D10) else Color.White)
             .pointerInput(file, page) {
                 // Pinch zooms around the fingers (Aditya, 10 Dec), like the map; drag pans.
-                androidx.compose.foundation.gestures.detectTransformGestures { centroid, pan, zoom, _ ->
+                detectTransformGestures { centroid, pan, zoom, _ ->
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val newScale = (scale * zoom).coerceIn(1f, 8f)
                     val k = newScale / scale

@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -162,7 +163,7 @@ fun AirportDiagram(
             AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Canvas(Modifier.weight(1f).fillMaxWidth().clipToBounds().pointerInput(Unit) {
-            androidx.compose.foundation.gestures.detectTransformGestures { centroid, p, z, _ -> onTransform(size, centroid, p, z) }
+            detectTransformGestures { centroid, p, z, _ -> onTransform(size, centroid, p, z) }
         }) {
             val fitPpm = model.fitPpm(size.width, size.height, 58 * density)
             val ppm = fitPpm * zoom
