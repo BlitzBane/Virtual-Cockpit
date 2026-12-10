@@ -102,7 +102,7 @@ private fun rejoin(old: DirectToPlan, new: DirectToPlan, nav: NavData): DirectTo
         return new.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(ll,
             com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(ll, la, lo).first, la, lo))
     }
-    if (!old.hasAirways || !old.isActive) return new.copy(leg = 0)
+    if (!old.hasAirways) return new.copy(leg = 0)
     val next = old.legTo?.ident
     val idx = pts.indexOfFirst { it.ident == next }
     return new.copy(leg = if (idx >= 1) idx - 1 else 0)
@@ -160,8 +160,11 @@ fun AppRoot(
     LaunchedEffect(depSel, arrSel, procLoaded, routeKey) {
         // Wait for this route's saved picks, else the start-up (empty) values would wipe the saved route.
         if (procLoaded != routeKey) return@LaunchedEffect
-        val sid = depSel?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
-        val star = arrSel?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
+        // Read the flows directly: the collected values can lag one frame behind load(), and that stale
+        // empty pick used to strip the procedure at start-up and reset the next fix to the first one (S13).
+        val depNow = ProcSelection.dep.value; val arrNow = ProcSelection.arr.value
+        val sid = depNow?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
+        val star = arrNow?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
         if (sid.map { it.ident } == directTo.sid.map { it.ident } && star.map { it.ident } == directTo.star.map { it.ident }) return@LaunchedEffect
         directTo = rejoin(directTo, directTo.copy(sid = sid, star = star), nav)
     }

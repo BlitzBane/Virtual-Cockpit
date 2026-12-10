@@ -5,6 +5,7 @@ import com.adityaapte.virtualcockpit.navmath.distanceNm
 import com.adityaapte.virtualcockpit.navmath.formatEta
 import com.adityaapte.virtualcockpit.navmath.magneticToTrue
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
@@ -119,7 +120,8 @@ fun MapScreen(
     val etaText: String? = dtgNm?.let { formatEta(it, gsKtForEta) }
 
 
-    var follow by remember { mutableStateOf(true) }
+    // FOLLOW is ON at every app launch and kept for the session (pane swipes, rotation, unfold).
+    var follow by MapSession.follow
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var styleReady by remember { mutableStateOf(false) }
 
@@ -177,11 +179,19 @@ fun MapScreen(
 
                 // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
                 // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
+                // Two fingers now both pan and pinch: only a real pan (~25 dp without a pinch) turns FOLLOW off.
+                var panPx = 0f
+                val panLimit = 25f * ctx.resources.displayMetrics.density
                 map.addOnMoveListener(object : MapLibreMap.OnMoveListener {
-                    override fun onMoveBegin(detector: org.maplibre.android.gestures.MoveGestureDetector) { if (!pinching) follow = false }
-                    override fun onMove(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
+                    override fun onMoveBegin(detector: org.maplibre.android.gestures.MoveGestureDetector) { panPx = 0f }
+                    override fun onMove(detector: org.maplibre.android.gestures.MoveGestureDetector) {
+                        if (pinching) return
+                        panPx += kotlin.math.abs(detector.lastDistanceX) + kotlin.math.abs(detector.lastDistanceY)
+                        if (panPx > panLimit && follow) follow = false
+                    }
                     override fun onMoveEnd(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
                 })
+                map.addOnCameraMoveListener { zoomUi = map.cameraPosition.zoom }
                 map.addOnScaleListener(object : MapLibreMap.OnScaleListener {
                     override fun onScaleBegin(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) { pinching = true }
                     override fun onScale(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) {}
@@ -587,49 +597,30 @@ fun MapScreen(
                     )
                 }
 
-                // Right-hand controls in ONE column (zoom row above RECENTER), so they cannot
-                // overlap each other however short the pane is (cover screen in landscape).
-                Column(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ControlChip(label = " − ", modifier = Modifier) {
-                            mapViewRef?.getMapAsync { map ->
-                                val z = ((targetZoom ?: map.cameraPosition.zoom) - 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
-                                targetZoom = z
-                                ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putFloat("map_zoom", z.toFloat()).apply()
-                                map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
-                            }
-                        }
-                        Text(
-                            text = "Z ${(targetZoom ?: zoomUi)?.let { String.format("%.1f", it) } ?: "--"}",
-                            color = Color(0xFF00E676),
-                            modifier = Modifier
-                                .background(Color(0xCC0B0F14))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                        ControlChip(label = " + ", modifier = Modifier) {
-                            mapViewRef?.getMapAsync { map ->
-                                val z = ((targetZoom ?: map.cameraPosition.zoom) + 1.0).coerceIn(map.minZoomLevel, map.maxZoomLevel)
-                                targetZoom = z
-                                ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putFloat("map_zoom", z.toFloat()).apply()
-                                map.animateCamera(CameraUpdateFactory.zoomTo(z), 300)
-                            }
-                        }
-                    }
-                    ControlChip(label = "RECENTER", modifier = Modifier) {
-                        val mv = mapViewRef ?: return@ControlChip
-                        if (lat == null || lon == null) return@ControlChip
-                        follow = true
-                        targetZoom = 10.5
-                        mv.getMapAsync { map ->
-                            map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 10.5))
-                        }
+                // Zoom is pinch-only (Aditya, 10 Dec): a small readout fades in while it changes.
+                val zoomAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+                val zoomTenth = zoomUi?.let { (it * 10).roundToInt() }
+                var firstZoom by remember { mutableStateOf<Int?>(null) }
+                LaunchedEffect(zoomTenth) {
+                    if (zoomTenth == null) return@LaunchedEffect
+                    if (firstZoom == null) { firstZoom = zoomTenth; return@LaunchedEffect }
+                    zoomAlpha.animateTo(1f, androidx.compose.animation.core.tween(120))
+                    kotlinx.coroutines.delay(1200)
+                    zoomAlpha.animateTo(0f, androidx.compose.animation.core.tween(500))
+                }
+                if (zoomAlpha.value > 0.01f) Text(
+                    "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
+                        .graphicsLayer { alpha = zoomAlpha.value }
+                        .background(Color(0xCC0B0F14), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                // RECENTER only when the map is not following the aircraft.
+                if (!follow) ControlChip(label = "RECENTER", modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp)) {
+                    val mv = mapViewRef ?: return@ControlChip
+                    if (lat == null || lon == null) return@ControlChip
+                    follow = true
+                    mv.getMapAsync { map ->
+                        map.animateCamera(CameraUpdateFactory.newLatLng(LatLng(lat, lon)))
                     }
                 }
 
@@ -850,6 +841,11 @@ private fun ControlChip(label: String, modifier: Modifier, onClick: () -> Unit) 
     ) {
         Text(label, color = Color(0xFF00E676))
     }
+}
+
+/** Map state that lives as long as the app process: a new launch starts with FOLLOW on. */
+object MapSession {
+    val follow = mutableStateOf(true)
 }
 
 private fun distanceOk(a: Point, b: Point): Boolean {

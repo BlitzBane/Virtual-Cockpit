@@ -114,6 +114,14 @@ fun <T> SwipePanes(
             hintAlpha.animateTo(1f, tween(180)); delay(1800); hintAlpha.animateTo(0f, tween(500))
         }
     }
+    // Page dots: shown on a pane change or any touch, faded out after a few seconds (Aditya, 10 Dec).
+    val dotsAlpha = remember { Animatable(1f) }
+    var pokes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(idx, pokes) {
+        dotsAlpha.animateTo(1f, tween(150))
+        delay(2500)
+        dotsAlpha.animateTo(0f, tween(600))
+    }
     // Name overlay only when the pane changes (not on first show).
     var shownIdx by remember { mutableIntStateOf(-1) }
     LaunchedEffect(idx) {
@@ -140,6 +148,7 @@ fun <T> SwipePanes(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pokes++
                         val key = panesNow.getOrNull(idxNow)?.first
                         val onMap = key != null && mapLikeNow(key)
                         // Map-like panes: claimed before the map sees the drag; elsewhere the child goes first.
@@ -222,30 +231,31 @@ fun <T> SwipePanes(
             }
         }
 
-        // Pane name, faint glass pill in the upper middle.
+        // Pane name: small glass pill at the bottom, above the dots; fades in and out.
         if (nameAlpha.value > 0.01f) {
             Box(
                 Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = maxHeight * 0.16f)
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 36.dp)
                     .alpha(nameAlpha.value)
                     .graphicsLayer { val s = 0.94f + 0.06f * nameAlpha.value; scaleX = s; scaleY = s }
-                    .background(Color(0x990B0F14), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 24.dp, vertical = 10.dp)
+                    .background(Color(0x990B0F14), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 Text(
-                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString(" "),
-                    color = Color(0xEEE6EDF3), fontSize = 22.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
-                    letterSpacing = 3.sp, maxLines = 1
+                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString("\u2009"),
+                    color = Color(0xEEE6EDF3), fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
+                    letterSpacing = 2.sp, maxLines = 1
                 )
             }
         }
 
         // Page dots, tappable.
-        Row(
+        if (dotsAlpha.value > 0.01f) Row(
             Modifier
                 .align(Alignment.BottomCenter)
+                .alpha(dotsAlpha.value)
                 .padding(bottom = 4.dp)
                 .background(Color(0x660B0F14), RoundedCornerShape(12.dp))
                 .padding(horizontal = 4.dp),
