@@ -61,10 +61,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.adityaapte.virtualcockpit.flightdata.AltitudeMode
+import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
-import com.adityaapte.virtualcockpit.flightdata.HeadingMode
+import com.adityaapte.virtualcockpit.navmath.HeadingMode
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
