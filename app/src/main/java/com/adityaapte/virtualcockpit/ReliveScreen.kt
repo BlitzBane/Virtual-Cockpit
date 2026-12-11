@@ -35,6 +35,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -126,27 +128,42 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("RELIVE · LOGBOOK", color = Av.text, fontSize = AvType.titleSize, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("RELIVE · LOGBOOK", color = Av.text, style = AvType.title, modifier = Modifier.weight(1f))
+                sessions?.size?.takeIf { it > 0 }?.let { AvPill("$it FLIGHTS", Av.cyan) }
+            }
             val list = sessions
             when {
                 list == null -> Text("Reading recordings…", color = Av.dim, fontSize = AvType.lg)
-                list.isEmpty() -> Text(
-                    "No recordings yet. Turn on REC (or AUTO record in Settings › Flight recorder) and your flights appear here.",
-                    color = Av.dim, fontSize = AvType.lg, lineHeight = AvType.heading2
-                )
+                list.isEmpty() -> AvCard {
+                    AvEmptyState(
+                        glyph = "◷", title = "No recordings yet",
+                        body = "Turn on REC (or AUTO record in Settings › Flight recorder) and your flights appear here, ready to replay and share."
+                    )
+                }
                 else -> list.forEach { s ->
-                    Column(
+                    val live = flight.recorder.currentSession?.name == s.id
+                    Row(
                         Modifier.fillMaxWidth()
-                            .background(Av.panel, RoundedCornerShape(8.dp))
-                            .border(1.dp, Av.line, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(AvRadius.md))
+                            .background(Av.panel)
+                            .border(1.dp, if (live) Av.red.copy(alpha = 0.6f) else Av.lineSubtle, RoundedCornerShape(AvRadius.md))
                             .clickable { open = s }
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(localDateTime(s.startedUtc), color = Av.cyan, fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-                        summaries[s.id]?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono) }
-                        val dur = s.durationS?.let { hm(it) } ?: "in progress / not closed"
-                        Text("$dur · ${"%.1f".format(s.bytes / 1e6)} MB · ${s.segments} segments", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val sum = summaries[s.id].orEmpty()
+                            val route = Regex("""^(\w{3,4}) → (\w{3,4})""").find(sum)
+                            if (route != null) Text("${route.groupValues[1]}  →  ${route.groupValues[2]}", color = Av.text, style = AvType.telemetryLarge)
+                            Text(localDateTime(s.startedUtc), color = Av.cyan, style = AvType.label)
+                            sum.takeIf { it.isNotEmpty() }?.let { t -> Text(if (route != null) t.removePrefix(route.value).removePrefix(" · ") else t, color = Av.text, style = AvType.telemetrySmall.copy(fontSize = AvType.lg)) }
+                            val dur = s.durationS?.let { hm(it) } ?: "in progress / not closed"
+                            Text("$dur · ${"%.1f".format(s.bytes / 1e6)} MB · ${s.segments} segments", color = Av.dim, style = AvType.telemetrySmall)
+                        }
+                        if (live) AvPill("REC", Av.red, filled = true)
+                        Text("›", color = Av.dim, style = AvType.telemetryLarge)
                     }
                 }
             }
@@ -164,6 +181,12 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
     var playing by remember { mutableStateOf(false) }
     var traffic by remember(info.id) { mutableStateOf<List<AdsbStore.Traffic>>(emptyList()) }
     var trafficMsg by remember(info.id) { mutableStateOf<String?>(null) }
+    // Styled map when it can draw (offline pack, or online); the vector view is always one tap away.
+    var useMap by remember(info.id) { mutableStateOf(replayMapUsable(ctx)) }
+    var mapNote by remember(info.id) { mutableStateOf<String?>(null) }
+    var follow by remember(info.id) { mutableStateOf(false) }
+    var fitKey by remember(info.id) { mutableStateOf(0) }
+    var series by remember { mutableStateOf(ProfileSeries.BOTH) }
 
     LaunchedEffect(info.id) {
         flight = withContext(Dispatchers.IO) {
@@ -188,7 +211,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AvButton("‹ LOGBOOK", onClick = onBack)
-                Text(flight?.title ?: info.id, color = Av.text, fontSize = AvType.heading2, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                Text(flight?.title ?: info.id, color = Av.text, style = AvType.title, maxLines = 1)
             }
             Text(localDateTime(info.startedUtc), color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
             val f = flight
@@ -200,8 +223,28 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                     StatsGrid(f)
                     PhasesRow(f)
                     val idx = ((f.points.size - 1) * pos).roundToInt().coerceIn(0, f.points.size - 1)
-                    TrackView(f.points, idx, Modifier.fillMaxWidth().aspectRatio(1.3f), traffic)
-                    AltitudeProfile(f.points, idx, Modifier.fillMaxWidth().height(110.dp))
+                    Box(Modifier.fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(AvRadius.md)).border(1.dp, Av.line, RoundedCornerShape(AvRadius.md))) {
+                        if (useMap) ReplayMap(f.points, idx, follow, fitKey, traffic, Modifier.fillMaxSize()) { why ->
+                            useMap = false; mapNote = "Map unavailable ($why): showing the offline vector view."
+                        } else TrackView(f.points, idx, Modifier.fillMaxSize(), traffic)
+                        Row(Modifier.align(Alignment.TopEnd).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                            if (useMap) {
+                                AvChip("FOLLOW", selected = follow) { follow = !follow }
+                                AvChip("FIT") { follow = false; fitKey++ }
+                            }
+                            AvChip(if (useMap) "VECTOR" else "MAP") { useMap = !useMap; mapNote = null }
+                        }
+                    }
+                    mapNote?.let { Text(it, color = Av.amber, style = AvType.caption) }
+                    if (useMap && traffic.isNotEmpty()) Text("Traffic callsigns are labelled in the VECTOR view.", color = Av.dim, style = AvType.caption)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text("PROFILE", color = Av.green, style = AvType.section, modifier = Modifier.weight(1f))
+                        ProfileSeries.values().forEach { sr -> AvChip(sr.label, selected = series == sr) { series = sr } }
+                    }
+                    ProfileChart(
+                        f.points, f.phases, idx, series, phaseColor = { phaseColor[it] ?: Av.cyan },
+                        modifier = Modifier.fillMaxWidth().height(170.dp)
+                    ) { i -> playing = false; pos = i.toFloat() / (f.points.size - 1).coerceAtLeast(1) }
                     CabinTimeline(f, idx)
                     val p = f.points[idx]
                     Text(
@@ -267,15 +310,7 @@ private fun StatsGrid(f: LoggedFlight) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         cells.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { (k, v) ->
-                    Column(
-                        Modifier.weight(1f).background(Av.panel, RoundedCornerShape(8.dp))
-                            .border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(8.dp)
-                    ) {
-                        Text(k, color = Av.dim, fontSize = AvType.md)
-                        Text(v, color = Av.text, fontSize = AvType.heading3, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-                    }
-                }
+                row.forEachIndexed { i, (k, v) -> AvStatTile(k, v, Modifier.weight(1f), color = if (i == 0 && k == "Recorded") Av.cyan else Color.Unspecified) }
             }
         }
     }
@@ -328,23 +363,6 @@ private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier, tr
         }
         drawCircle(Av.bg, 13f, xy(points[idx]))
         drawCircle(Av.cyan, 10f, xy(points[idx]))
-    }
-}
-
-@Composable
-private fun AltitudeProfile(points: List<TrackPoint>, idx: Int, modifier: Modifier) {
-    val maxAlt = remember(points) { max(1.0, points.maxOf { it.altM ?: 0.0 }) }
-    Canvas(modifier.background(Av.panel, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp))) {
-        val t0 = points.first().utcMs
-        val span = max(1L, points.last().utcMs - t0).toFloat()
-        fun x(p: TrackPoint) = 8f + (p.utcMs - t0) / span * (size.width - 16f)
-        fun y(p: TrackPoint) = size.height - 8f - ((p.altM ?: 0.0) / maxAlt).toFloat() * (size.height - 16f)
-        val path = Path()
-        points.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
-        drawPath(path, Av.cyan, style = Stroke(3f))
-        val p = points[idx]
-        drawLine(Av.text.copy(alpha = 0.6f), Offset(x(p), 0f), Offset(x(p), size.height), 2f)
-        drawCircle(Av.text, 7f, Offset(x(p), y(p)))
     }
 }
 
@@ -506,73 +524,31 @@ private fun CabinTimeline(f: LoggedFlight, idx: Int) {
     }
 }
 
-/** A 1080 x 1350 picture of the flight (route, profile, stats) to share. Drawn offline, no map tiles. */
+/** A 1080 x 1350 picture of the flight (route, stats, profile) to share. Drawn offline, no map tiles. */
 private suspend fun shareCard(ctx: Context, f: LoggedFlight) {
     val file = withContext(Dispatchers.Default) {
-        val W = 1080; val H = 1350
-        val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
-        c.drawColor(0xFF0B0F14.toInt())
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.MONOSPACE }
-        fun txt(t: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
-            paint.style = android.graphics.Paint.Style.FILL; paint.textSize = size; paint.color = color; paint.isFakeBoldText = bold
-            c.drawText(t, x, y, paint)
+        val repo = AirportRepository.get(ctx)
+        suspend fun place(id: String?): String? = id?.let { i ->
+            runCatching { repo.searchAirports(i, 3).firstOrNull { it.icao == i } }.getOrNull()?.let { a -> a.municipality?.takeIf { it.isNotBlank() } ?: a.name }
         }
-        txt(f.title, 60f, 120f, 84f, 0xFFE8EEF6.toInt(), bold = true)
-        txt(localDateTime(f.info.startedUtc), 60f, 180f, 36f, 0xFF8A96A8.toInt())
-        // Route in an equirectangular box.
-        val pts = f.points
-        val box = android.graphics.RectF(60f, 230f, W - 60f, 830f)
-        paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = 0xFF1E2833.toInt()
-        c.drawRoundRect(box, 24f, 24f, paint)
-        if (pts.size >= 2) {
-            val n = pts.maxOf { it.lat }; val sLat = pts.minOf { it.lat }; val e = pts.maxOf { it.lon }; val w = pts.minOf { it.lon }
-            val k = cos(Math.toRadians((n + sLat) / 2))
-            val sx = (e - w) * k; val sy = n - sLat
-            val scale = (minOf((box.width() - 80) / max(sx, 1e-6), (box.height() - 80) / max(sy, 1e-6))).toFloat()
-            val ox = box.centerX() - (sx * scale / 2).toFloat(); val oy = box.centerY() - (sy * scale / 2).toFloat()
-            val path = android.graphics.Path()
-            pts.forEachIndexed { i, p ->
-                val x = ox + ((p.lon - w) * k * scale).toFloat(); val y = oy + ((n - p.lat) * scale).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            paint.color = 0xFFFF5AD9.toInt(); paint.strokeWidth = 7f; paint.strokeCap = android.graphics.Paint.Cap.ROUND; paint.strokeJoin = android.graphics.Paint.Join.ROUND
-            c.drawPath(path, paint)
-            paint.style = android.graphics.Paint.Style.FILL
-            listOf(pts.first() to (f.fromIdent ?: ""), pts.last() to (f.toIdent ?: "")).forEach { (p, id) ->
-                val x = ox + ((p.lon - w) * k * scale).toFloat(); val y = oy + ((n - p.lat) * scale).toFloat()
-                paint.color = 0xFFE8EEF6.toInt(); c.drawCircle(x, y, 12f, paint)
-                txt(id, x + 18f, y - 14f, 40f, 0xFFE8EEF6.toInt(), bold = true)
-            }
-            // Altitude profile coloured by phase.
-            val pr = android.graphics.RectF(60f, 870f, W - 60f, 1060f)
-            val t0 = pts.first().utcMs; val span = max(1L, pts.last().utcMs - t0).toFloat()
-            val maxAlt = max(1.0, pts.maxOf { it.altM ?: 0.0 })
-            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 5f
-            for (i in 1 until pts.size) {
-                val a = pts[i - 1]; val b = pts[i]
-                val ph = f.phases.firstOrNull { b.utcMs in it.startMs..it.endMs }?.phase
-                paint.color = (ph?.let { phaseColor[it] } ?: Av.cyan).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
-                c.drawLine(pr.left + (a.utcMs - t0) / span * pr.width(), pr.bottom - ((a.altM ?: 0.0) / maxAlt).toFloat() * pr.height(),
-                    pr.left + (b.utcMs - t0) / span * pr.width(), pr.bottom - ((b.altM ?: 0.0) / maxAlt).toFloat() * pr.height(), paint)
-            }
-        }
-        val st = f.stats
-        val cells = listOf(
-            "AIRBORNE" to (st?.airborneS?.let { hm(it) } ?: "—"),
-            "DISTANCE" to (st?.let { "${"%,d".format(it.distanceNm.roundToInt())} NM" } ?: "—"),
-            "CRUISE" to (cruiseFl(f) ?: "—"),
-            "MAX GS" to (st?.maxGsKt?.let { "${it.roundToInt()} KT" } ?: "—"),
-        )
-        cells.forEachIndexed { i, (k, v) ->
-            val x = 60f + i * (W - 120f) / 4
-            txt(k, x, 1130f, 28f, 0xFF8A96A8.toInt())
-            txt(v, x, 1180f, 44f, 0xFF3FD6FF.toInt(), bold = true)
-        }
+        // A saved flight with the same airports lends its flight number to the badge.
+        val flightNo = runCatching {
+            FlightPlanStore.all(ctx).firstOrNull { it.from.ident == f.fromIdent && it.to.ident == f.toIdent }?.flight
+        }.getOrNull()
         val td = f.events.lastOrNull { it.second == "touchdown_g" }?.third
-        val turbBad = f.turb.count { it.second >= 0.15 }
-        txt(listOfNotNull(td?.let { "Touchdown $it g" }, if (f.turb.isNotEmpty()) "Turbulence $turbBad min mod+" else null).joinToString("   ·   "), 60f, 1250f, 32f, 0xFFE8EEF6.toInt())
-        txt("Virtual Cockpit · phone GPS · not for navigation", 60f, 1310f, 26f, 0xFF5A6678.toInt())
+        val day = runCatching {
+            DateTimeFormatter.ofPattern("EEE d MMM yyyy").withZone(ZoneId.systemDefault()).format(Instant.parse(f.info.startedUtc))
+        }.getOrDefault(f.info.startedUtc)
+        val phaseArgb = phaseColor.mapValues { it.value.toArgb() }
+        val bmp = renderShareCard(ShareCardInput(
+            fromIdent = f.fromIdent, toIdent = f.toIdent,
+            fromName = place(f.fromIdent), toName = place(f.toIdent),
+            dateText = day, badge = flightNo,
+            points = f.points, phases = f.phases,
+            stats = FlightReplay.cardStats(f.stats, f.phases, f.points, touchdownG = td,
+                turbulenceMin = if (f.turb.isNotEmpty()) f.turb.count { it.second >= 0.15 } else null),
+            phaseArgb = { phaseArgb[it] ?: 0xFF3FD6FF.toInt() },
+        ))
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
         File(dir, "virtual-cockpit-${f.info.id}-card.png").apply { outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
             .also { bmp.recycle() }
