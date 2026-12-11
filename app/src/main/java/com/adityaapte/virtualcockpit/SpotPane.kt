@@ -54,7 +54,14 @@ import kotlin.math.roundToInt
  * finger still swipes panes. Hidden when the phone has no OpenGL ES 3 (capability detection).
  */
 @Composable
-fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
+fun SpotPane(
+    nav: NavData,
+    modifier: Modifier = Modifier,
+    // GLASS DECK (additive): an outside camera switcher drives the camera; its own chrome can be hidden
+    // (the attribution line always stays).
+    camOverride: SpotView.Cam? = null,
+    showChrome: Boolean = true,
+) {
     val ctx = LocalContext.current
     if (!SpotView.supported(ctx)) {
         Box(modifier.fillMaxSize().background(Av.bg), contentAlignment = Alignment.Center) {
@@ -69,6 +76,10 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
         mutableStateOf(runCatching { SpotView.Cam.valueOf(uiPrefs.getString("spot_cam", "CHASE")!!) }.getOrDefault(SpotView.Cam.CHASE))
     }
     LaunchedEffect(cam) { renderer.cam = cam }
+    LaunchedEffect(camOverride) {
+        val c = camOverride ?: return@LaunchedEffect
+        if (c != cam) { cam = c; renderer.cam = c; renderer.resetView(); uiPrefs.edit().putString("spot_cam", c.name).apply() }
+    }
     var light by remember {
         mutableStateOf(runCatching { SpotView.Light.valueOf(uiPrefs.getString("spot_light", "AUTO")!!) }.getOrDefault(SpotView.Light.AUTO))
     }
@@ -133,7 +144,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             }
         })
         // ---------------- glass-cockpit HUD ----------------
-        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showChrome) Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
