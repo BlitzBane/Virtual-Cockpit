@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FORGE BRANCH ONLY (do not merge): distinct launcher name for the side-by-side forge build. -->
+<!-- REIMAGINED BRANCH ONLY (do not merge): distinct launcher name for the side-by-side GLASS DECK build. -->
 <resources>
-    <string name="app_name">VC Forge</string>
+    <string name="app_name">VC Reimagined</string>
 </resources>

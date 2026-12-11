@@ -26,8 +26,10 @@ android {
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
         versionCode = 67
-        // FORGE BRANCH ONLY (do not merge): elite-cockpit-ux design track.
-        versionName = "2.19.0-forge"
+        // REIMAGINED BRANCH ONLY (do not merge): GLASS DECK clean-sheet UI track.
+        versionName = "2.20.0-reimagined"
+        // REIMAGINED BRANCH ONLY (do not merge): which root the activity launches (release keeps AppRoot).
+        buildConfigField("boolean", "GLASS_DECK", "false")
     }
 
     signingConfigs {
@@ -53,9 +55,10 @@ android {
     buildTypes {
         debug {
             // Installs next to the Play version
-            // FORGE BRANCH ONLY (do not merge): own package so it installs beside
-            // the .debug flight build and the .tracker3d build.
-            applicationIdSuffix = ".forge"
+            // REIMAGINED BRANCH ONLY (do not merge): own package so it installs beside
+            // the .forge, .debug and .tracker3d builds; debug launches the GLASS DECK root.
+            applicationIdSuffix = ".reimagined"
+            buildConfigField("boolean", "GLASS_DECK", "true")
             versionNameSuffix = "-debug"
         }
         release {
@@ -72,6 +75,8 @@ android {
 
     buildFeatures {
         compose = true
+        // REIMAGINED BRANCH ONLY (do not merge): BuildConfig.GLASS_DECK.
+        buildConfig = true
     }
 
     androidResources {
