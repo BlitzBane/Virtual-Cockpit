@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -601,21 +603,41 @@ fun MapScreen(
 
                 // Map options in one ⋯ menu (top right), so chips never sit on airport labels.
                 var menuOpen by remember { mutableStateOf(false) }
-                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(AvViz.glass80)
-                            .border(1.dp, AvViz.hairline15, CircleShape)
+                // Tap anywhere on the map to close the open drawer (only present while it is open,
+                // so pan/pinch/rotate are untouched the rest of the time).
+                if (menuOpen) Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menuOpen = false } }
+                )
+                Column(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalAlignment = Alignment.End) {
+                    // Glass pill: layers glyph + label, 48 dp tall.
+                    Row(
+                        Modifier.height(AvTouch).clip(RoundedCornerShape(AvRadius.pill))
+                            .background(if (menuOpen) AvViz.glassSheet else AvViz.glass80)
+                            .border(1.dp, if (menuOpen) Av.cyan.copy(alpha = 0.6f) else AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
                             .semantics { contentDescription = "Map options" }
-                            .clickable { menuOpen = !menuOpen },
-                        contentAlignment = Alignment.Center
-                    ) { Text("⋯", color = Av.text, fontSize = AvType.titleSize, fontWeight = FontWeight.Bold) }
-                    if (menuOpen) Column(
-                        Modifier.padding(top = 52.dp).width(200.dp)
-                            .background(AvViz.glassSheet, RoundedCornerShape(14.dp))
-                            .border(1.dp, AvViz.hairline10, RoundedCornerShape(14.dp))
-                            .padding(6.dp),
+                            .clickable { menuOpen = !menuOpen }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("◈", color = if (menuOpen) Av.cyan else Av.text, fontSize = AvType.xxl)
+                        Text("LAYERS", color = if (menuOpen) Av.cyan else Av.text, style = AvType.labelSmall)
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = menuOpen,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) +
+                            androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(200), expandFrom = Alignment.Top),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
+                            androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(160), shrinkTowards = Alignment.Top)
+                    ) {
+                    Column(
+                        Modifier.padding(top = 8.dp).width(232.dp)
+                            .background(AvViz.glassSheet, RoundedCornerShape(AvRadius.lg))
+                            .border(1.dp, AvViz.hairline10, RoundedCornerShape(AvRadius.lg))
+                            .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Text("MAP OPTIONS", color = Av.dim, style = AvType.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 2.dp, bottom = 2.dp))
                         MenuRow("Follow aircraft", if (follow) "ON" else "OFF", follow) { follow = !follow }
                         if (tawsFeature && tawsPts.isNotEmpty()) {
                             MenuRow("Terrain colours", if (tawsOn) "ON" else "OFF", tawsOn) {
@@ -626,6 +648,7 @@ fun MapScreen(
                                 "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
+                    }
                     }
                 }
 
@@ -658,15 +681,24 @@ fun MapScreen(
                     "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = Av.green, fontSize = AvType.base, fontFamily = Av.mono,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
                         .graphicsLayer { alpha = zoomAlpha.value }
-                        .background(AvViz.glass80, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
+                        .background(AvViz.glass80, RoundedCornerShape(AvRadius.pill))
+                        .border(1.dp, AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
                 // RECENTER only when the map is not following the aircraft.
-                if (!follow) ControlChip(label = "RECENTER", modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp)) {
-                    val mv = mapViewRef ?: return@ControlChip
-                    if (lat == null || lon == null) return@ControlChip
-                    follow = true
-                    mv.getMapAsync { map ->
-                        map.animateCamera(CameraUpdateFactory.newLatLng(LatLng(lat, lon)))
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !follow,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp),
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f)
+                ) {
+                    ControlChip(label = "RECENTER", modifier = Modifier) {
+                        val mv = mapViewRef ?: return@ControlChip
+                        if (lat == null || lon == null) return@ControlChip
+                        follow = true
+                        mv.getMapAsync { map ->
+                            map.animateCamera(CameraUpdateFactory.newLatLng(LatLng(lat, lon)))
+                        }
                     }
                 }
 
@@ -675,7 +707,9 @@ fun MapScreen(
                     Text(
                         "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = Av.magenta, fontSize = AvType.base, fontFamily = Av.mono,
                         modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                            .background(AvViz.glass80, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
+                            .background(AvViz.glass80, RoundedCornerShape(AvRadius.pill))
+                            .border(1.dp, Av.magenta.copy(alpha = 0.35f), RoundedCornerShape(AvRadius.pill))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
 
@@ -869,23 +903,38 @@ private fun setupStyle(
 @Composable
 private fun MenuRow(label: String, value: String, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = AvTouch).clip(RoundedCornerShape(AvRadius.md)).clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = Av.text, fontSize = AvType.lg, modifier = Modifier.weight(1f))
-        Text(value, color = if (on) Av.green else Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
+        // Pill switch: track + knob, green when on. The text value stays for accessibility.
+        val knobX by androidx.compose.animation.core.animateDpAsState(if (on) 18.dp else 2.dp, androidx.compose.animation.core.tween(160), label = "knob")
+        Box(
+            Modifier.width(40.dp).height(24.dp)
+                .background(if (on) Av.green.copy(alpha = 0.35f) else AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
+                .border(1.dp, if (on) Av.green else AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
+                .semantics { contentDescription = "$label $value" }
+        ) {
+            Box(Modifier.padding(start = knobX, top = 2.dp).size(20.dp).background(if (on) Av.green else Av.dim, CircleShape))
+        }
     }
 }
 
 @Composable
 private fun ControlChip(label: String, modifier: Modifier, onClick: () -> Unit) {
-    Box(
+    Row(
         modifier = modifier
+            .height(AvTouch)
+            .clip(RoundedCornerShape(AvRadius.pill))
             .background(AvViz.glass80)
+            .border(1.dp, Av.green.copy(alpha = 0.6f), RoundedCornerShape(AvRadius.pill))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(label, color = AvViz.rawGreen)
+        Text("⌖", color = Av.green, fontSize = AvType.xxl)
+        Text(label, color = Av.green, style = AvType.labelSmall)
     }
 }
 
