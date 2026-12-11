@@ -83,7 +83,7 @@ fun SettingsScreen(
                 listOf(AvThemeMode.GLASS_DARK to "GLASS DARK", AvThemeMode.NIGHT_NVG to "NIGHT NVG", AvThemeMode.DAYLIGHT to "DAYLIGHT"),
                 AvThemeState.mode
             ) { AvThemeState.set(ctx, it) }
-            Hint("GLASS DARK: the default glass cockpit. NIGHT NVG: red/amber on black to keep your night vision. DAYLIGHT: high-contrast light panels for a sunny window seat. The PFD, map overlays and 3D view stay dark-backed, as on real glass cockpits.")
+            Hint("GLASS DARK: the default glass cockpit. NIGHT NVG: red/amber on black to keep your night vision. DAYLIGHT: high-contrast light panels for a sunny window seat. Every page follows the theme; only the map tiles and the 3D scenery keep their natural colours.")
 
             Section("FLIGHT RECORDER")
             LinkRow(if (nav.recording) "● Recording now · recordings, check and share" else "Recordings, check and share") { page = SettingsPage.RECORDINGS }
