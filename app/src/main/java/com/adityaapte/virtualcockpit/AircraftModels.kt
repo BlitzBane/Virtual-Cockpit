@@ -35,6 +35,40 @@ object AircraftModels {
         return PlaneMesh.build(s, gearDown) to "procedural"
     }
 
+    /** Anchors from a studio model's metadata: lights, contrail emitters, wheel height and length (metres). */
+    class StudioMeta(val lights: PlaneMesh.Lights, val gearDepthM: Double?, val lengthM: Double)
+
+    fun studioMeta(ctx: Context, s: SpotView.Shape): StudioMeta? = runCatching {
+        ctx.assets.open("models/${s.name.lowercase()}_metadata.json").bufferedReader().use { parseMeta(it.readText()) }
+    }.getOrNull()
+
+    /**
+     * Reads `light_anchors`, `contrail_emitters.engine_exhausts`, `coordinate_system.ground_plane_y_gear_down`
+     * and `normalized_dimensions` from Skunkworks' metadata JSON. Plain regex (no org.json) so it runs in JVM tests.
+     * Null when the required nav lights are missing, so the caller keeps the procedural anchors.
+     */
+    fun parseMeta(json: String): StudioMeta? {
+        val num = """-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"""
+        fun vec(key: String): FloatArray? = Regex("\"$key\"\\s*:\\s*\\[\\s*($num)\\s*,\\s*($num)\\s*,\\s*($num)\\s*]").find(json)
+            ?.groupValues?.drop(1)?.map { it.toFloat() }?.toFloatArray()
+        fun scalar(key: String): Double? = Regex("\"$key\"\\s*:\\s*($num)").find(json)?.groupValues?.get(1)?.toDouble()
+        val navL = vec("nav_left_red") ?: return null; val navR = vec("nav_right_green") ?: return null
+        val tail = vec("nav_tail_white") ?: return null
+        val exhausts = Regex("\"engine_exhausts\"\\s*:\\s*\\[(.*?)]\\s*]", RegexOption.DOT_MATCHES_ALL).find(json)?.groupValues?.get(1)?.let { body ->
+            Regex("\\[\\s*($num)\\s*,\\s*($num)\\s*,\\s*($num)").findAll(body + "]").map { m -> m.groupValues.drop(1).map { it.toFloat() }.toFloatArray() }.toList()
+        }.orEmpty()
+        val span = scalar("wingspan_m")?.toFloat() ?: (navR[0] - navL[0])
+        val len = scalar("length_m") ?: return null
+        val lights = PlaneMesh.Lights(
+            navLeft = navL, navRight = navR, navTail = tail,
+            beaconTop = vec("beacon_top") ?: floatArrayOf(0f, 2f, 0f), beaconBottom = vec("beacon_bottom") ?: floatArrayOf(0f, -2f, 0f),
+            landing = listOfNotNull(vec("landing_left"), vec("landing_right")),
+            exhausts = exhausts, span = span, len = len.toFloat(),
+            strobeLeft = vec("strobe_left"), strobeRight = vec("strobe_right"), strobeTail = vec("strobe_tail"),
+        )
+        return StudioMeta(lights, scalar("ground_plane_y_gear_down")?.let { -it }?.takeIf { it > 0 }, len)
+    }
+
     /** Minimal OBJ parser (positions, normals, faces, usemtl colours). Pure, so it is unit-testable. */
     fun parseObj(text: String): FloatArray {
         val v = ArrayList<FloatArray>(); val vn = ArrayList<FloatArray>()

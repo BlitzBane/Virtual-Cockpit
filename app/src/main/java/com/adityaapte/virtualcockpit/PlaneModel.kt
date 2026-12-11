@@ -48,6 +48,8 @@ object PlaneMesh {
         val navLeft: FloatArray, val navRight: FloatArray, val navTail: FloatArray,
         val beaconTop: FloatArray, val beaconBottom: FloatArray,
         val landing: List<FloatArray>, val exhausts: List<FloatArray>, val span: Float, val len: Float,
+        /** White strobes; null = flash at the nav-light positions (procedural meshes). */
+        val strobeLeft: FloatArray? = null, val strobeRight: FloatArray? = null, val strobeTail: FloatArray? = null,
     )
 
     fun lights(s: SpotView.Shape): Lights {

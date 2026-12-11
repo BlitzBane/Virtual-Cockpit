@@ -298,6 +298,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var aVbo = 0; private var aCount = 0; private var aShape: SpotView.Shape? = null
     private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
     private var lightsAt: PlaneMesh.Lights? = null
+    @Volatile private var studioGearM: Double? = null
     /** Where the drawn model came from ("procedural" or "asset:models/<class>.obj"), for DIAG. */
     @Volatile var modelSource = "procedural"
         private set
@@ -360,7 +361,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
         // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
-        val gear = PlaneMesh.gearDepth(p0.shape)
+        // A bundled studio model brings its own wheel height (metadata ground plane); else the procedural one.
+        val gear = studioGearM?.takeIf { aShape == p0.shape } ?: PlaneMesh.gearDepth(p0.shape)
         val g = mesh?.groundM(p0.lat, p0.lon)
         val p = p0.copy(altM = com.adityaapte.virtualcockpit.navmath.SpotGround.aircraftAltM(p0.altM, g, gear, p0.onGround))
         groundDrawn = g != null && p.altM <= g + gear + 0.01
@@ -712,8 +714,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val (up, src) = AircraftModels.load(ctx, s, gearDown = false)
         val (down, _) = AircraftModels.load(ctx, s, gearDown = true)
         modelSource = src
-        shapeLen = PlaneMesh.length(s)
-        lightsAt = PlaneMesh.lights(s)
+        // Studio models carry exact light / contrail / wheel anchors in models/<class>_metadata.json.
+        val meta = if (src.startsWith("asset:")) AircraftModels.studioMeta(ctx, s) else null
+        shapeLen = meta?.lengthM ?: PlaneMesh.length(s)
+        lightsAt = meta?.lights ?: PlaneMesh.lights(s)
+        studioGearM = meta?.gearDepthM
         if (aVbo == 0) { val x = IntArray(2); GLES30.glGenBuffers(2, x, 0); aVbo = x[0]; gVbo = x[1] }
         if (gVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); gVbo = x[0] }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
@@ -779,8 +784,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (beat in 0.5..0.62) put(L.beaconBottom, 1f, 0.10f, 0.05f, 1f, (2.2f + 3.5f * nightK) * base)
         val sb = tS % 1.2
         if (sb < 0.05 || sb in 0.15..0.20) {
-            put(L.navLeft, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
-            put(L.navRight, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            put(L.strobeLeft ?: L.navLeft, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            put(L.strobeRight ?: L.navRight, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            L.strobeTail?.let { put(it, 1f, 1f, 1f, 0.9f, (2.4f + 4f * nightK) * base) }
         }
         if (p.onGround || agl < 2500.0) L.landing.forEach { put(it, 1f, 0.97f, 0.88f, 1f, (2.5f + 7f * nightK) * base) }
         drawPoints(out.toFloatArray(), mvp, fov, additive = true)
