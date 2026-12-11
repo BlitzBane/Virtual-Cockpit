@@ -63,7 +63,10 @@ fun PlanScreen(
     onSetFrom: (Waypoint) -> Unit,
     onSetTo: (Waypoint) -> Unit,
     onSetVia: (List<Waypoint>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // GLASS DECK BRIEF (additive): the lens draws its own title and checklist cards.
+    showTitle: Boolean = true,
+    showPreflight: Boolean = true,
 ) {
     val dt = nav.directTo
     val ctx = LocalContext.current
@@ -148,7 +151,7 @@ fun PlanScreen(
     }
 
     ScreenColumn(modifier) {
-        Title("PLAN")
+        if (showTitle) Title("PLAN")
         AvCard(
             title = "MY FLIGHTS",
             subtitle = if (plans.isNullOrEmpty()) null else "Tap a flight to view it. ACTIVATE below loads it into GPS NAV.",
@@ -189,12 +192,12 @@ fun PlanScreen(
         }
         if (p != null && onPhone != null) SelectedFlight(nav, p, packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone,
             onOpenMap = onOpenMap, onActivate = { load(p); onActivate() }, onClear = onClear, onBrowse = { fetching = it })
-        PreflightCard(nav, current)
+        if (showPreflight) PreflightCard(nav, current)
     }
 }
 
 /** Planning cruise speed for the ETE badges (a typical jet block speed). Shown on screen as an estimate. */
-private const val PLAN_TAS_KT = 450
+internal const val PLAN_TAS_KT = 450
 
 /** Route length along the active routing (airways / as flown / direct), NM. */
 private fun routeNm(p: FlightPlan): Double {
@@ -536,13 +539,7 @@ private fun PreflightCard(nav: NavData, plan: FlightPlan?) {
     val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
     val unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName)
     val pack = remember(plan, packs) { plan?.let { FlightPackDownloader.status(ctx, it) } }
-    val items = listOf(
-        (plan != null) to "Flight selected${plan?.let { ": ${it.title}" } ?: ""}",
-        (pack != null && pack.done == pack.steps.size) to "Flight pack downloaded",
-        nav.gpsValid to "GPS fix seen (sit by a window)",
-        unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
-        (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"
-    )
+    val items = preflightItems(ctx, nav, plan, pack, unrestricted)
     val ready = items.count { it.first }
     AvCard(title = "PRE-FLIGHT CHECKLIST", subtitle = "Then: airplane mode on, location left on.",
         trailing = { AvPill("$ready/${items.size} READY", if (ready == items.size) Av.green else Av.amber, filled = ready == items.size) }) {
@@ -561,6 +558,17 @@ private fun PreflightCard(nav: NavData, plan: FlightPlan?) {
         }
     }
 }
+
+/** The pre-flight checklist rows (shared with the GLASS DECK BRIEF checklist cards). */
+internal fun preflightItems(
+    ctx: android.content.Context, nav: NavData, plan: FlightPlan?, pack: FlightPackDownloader.PackState?, unrestricted: Boolean,
+): List<Pair<Boolean, String>> = listOf(
+    (plan != null) to "Flight selected${plan?.let { ": ${it.title}" } ?: ""}",
+    (pack != null && pack.done == pack.steps.size) to "Flight pack downloaded",
+    nav.gpsValid to "GPS fix seen (sit by a window)",
+    unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
+    (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"
+)
 
 private fun prefsAutoRecord(ctx: android.content.Context): Boolean =
     runCatching { (ctx.applicationContext as VirtualCockpitApp).flight.autoRecord }.getOrDefault(false)

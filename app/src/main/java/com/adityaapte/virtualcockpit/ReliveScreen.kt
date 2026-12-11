@@ -84,7 +84,7 @@ private class LoggedFlight(
  * Reads the recorder's files only; it never touches a recording in progress beyond reading what is on disk.
  */
 @Composable
-fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
+fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier, story: ReliveStory? = null) {
     val ctx = LocalContext.current
     var sessions by remember { mutableStateOf<List<FlightRecorder.SessionInfo>?>(null) }
     var open by remember { mutableStateOf<FlightRecorder.SessionInfo?>(null) }
@@ -119,7 +119,25 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
 
     val sel = open
     if (sel != null) {
-        FlightDetail(sel, isLive = flight.recorder.currentSession?.name == sel.id, onBack = { open = null }, modifier = modifier)
+        FlightDetail(sel, isLive = flight.recorder.currentSession?.name == sel.id, onBack = { open = null }, modifier = modifier, story = story)
+        return
+    }
+    if (story != null) {
+        val list = sessions
+        story.Feed(
+            entries = list?.map { s ->
+                val sum = summaries[s.id].orEmpty()
+                val route = Regex("""^(\w{3,4}) → (\w{3,4})""").find(sum)
+                ReliveStory.Entry(
+                    id = s.id, from = route?.groupValues?.get(1), to = route?.groupValues?.get(2),
+                    date = localDateTime(s.startedUtc), startedUtc = s.startedUtc,
+                    summary = if (route != null) sum.removePrefix(route.value).removePrefix(" · ") else sum,
+                    duration = s.durationS?.let { hm(it) }, live = flight.recorder.currentSession?.name == s.id,
+                )
+            },
+            onOpen = { id -> open = list?.firstOrNull { it.id == id } },
+            modifier = modifier,
+        )
         return
     }
 
@@ -172,7 +190,7 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBack: () -> Unit, modifier: Modifier) {
+private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBack: () -> Unit, modifier: Modifier, story: ReliveStory? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var flight by remember(info.id) { mutableStateOf<LoggedFlight?>(null) }
@@ -209,18 +227,33 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (story != null) {
+                val st = flight?.stats
+                story.DetailHero(
+                    from = flight?.fromIdent, to = flight?.toIdent, title = flight?.title ?: info.id,
+                    date = localDateTime(info.startedUtc),
+                    stats = listOf(
+                        "BLOCK" to (st?.let { hm(it.durationS) } ?: "—"),
+                        "FLOWN" to (st?.let { "${"%,d".format(it.distanceNm.roundToInt())} NM" } ?: "—"),
+                        "MAX ALT" to (st?.maxAltFt?.let { if (it >= 18_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format((it / 10).roundToInt() * 10) } ?: "—"),
+                        "MAX GS" to (st?.maxGsKt?.let { "${it.roundToInt()} KT" } ?: "—"),
+                    ),
+                    onBack = onBack,
+                )
+            } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AvButton("‹ LOGBOOK", onClick = onBack)
                 Text(flight?.title ?: info.id, color = Av.text, style = AvType.title, maxLines = 1)
             }
             Text(localDateTime(info.startedUtc), color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
+            }
             val f = flight
             when {
                 error != null -> Text("Could not read this recording: $error", color = Av.red, fontSize = AvType.lg)
                 f == null -> Text("Reading the track… (a long flight takes a few seconds the first time)", color = Av.dim, fontSize = AvType.lg)
                 f.points.size < 2 -> Text("No GPS positions in this recording.", color = Av.amber, fontSize = AvType.lg)
                 else -> {
-                    StatsGrid(f)
+                    if (story == null) StatsGrid(f)
                     PhasesRow(f)
                     val idx = ((f.points.size - 1) * pos).roundToInt().coerceIn(0, f.points.size - 1)
                     Box(Modifier.fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(AvRadius.md)).border(1.dp, Av.line, RoundedCornerShape(AvRadius.md))) {
@@ -561,4 +594,19 @@ private suspend fun shareCard(ctx: Context, f: LoggedFlight) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     ctx.startActivity(Intent.createChooser(send, "Share flight card"))
+}
+
+/**
+ * Optional presentation for Relive (GLASS DECK LOGBOOK story lens). All loading, clean-up, replay
+ * (MAP / VECTOR), profile scrubbing, traffic and export stay in ReliveScreen; the story only draws
+ * the feed and the detail hero.
+ */
+interface ReliveStory {
+    class Entry(
+        val id: String, val from: String?, val to: String?, val date: String, val startedUtc: String,
+        val summary: String, val duration: String?, val live: Boolean,
+    )
+    /** [entries] is null while reading. */
+    @Composable fun Feed(entries: List<Entry>?, onOpen: (String) -> Unit, modifier: Modifier)
+    @Composable fun DetailHero(from: String?, to: String?, title: String, date: String, stats: List<Pair<String, String>>, onBack: () -> Unit)
 }
