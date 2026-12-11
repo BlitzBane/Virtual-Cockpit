@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.navmath.Ad2Data
 import com.adityaapte.virtualcockpit.navmath.GeoPoint
 import com.adityaapte.virtualcockpit.navmath.trueToMagnetic
@@ -50,14 +49,14 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
     val mv = ad.magVarAt(year)
     Column(modifier.fillMaxSize().background(Av.bg).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column {
-            Text(ad.icao + (name?.let { " · ${it.uppercase()}" } ?: ""), color = Av.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+            Text(ad.icao + (name?.let { " · ${it.uppercase()}" } ?: ""), color = Av.text, fontSize = AvType.titleSize, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
             Text(
                 listOfNotNull(
                     ad.elevationFt?.let { "ELEV ${it.roundToInt()} ft" },
                     mv?.let { "VAR %.1f°%s".format(abs(it), if (it >= 0) "E" else "W") },
                     ad.arp?.let { "ARP ${fmtLatLon(it)}" },
                 ).joinToString("  ·  "),
-                color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono,
+                color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono,
             )
         }
 
@@ -67,8 +66,8 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
             val min = (System.currentTimeMillis() - wx.fetchedMs) / 60_000
             Accordion("WX  ·  saved ${if (min < 120) "$min min" else "${min / 60} h"} ago", color = if (min > 180) Av.amber else Av.dim) {
                 Column {
-                    wx.metar?.let { Text(it, color = Av.text, fontSize = 11.sp, fontFamily = Av.mono) }
-                    wx.taf?.let { Text(it, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono) }
+                    wx.metar?.let { Text(it, color = Av.text, fontSize = AvType.md, fontFamily = Av.mono) }
+                    wx.taf?.let { Text(it, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono) }
                 }
             }
         }
@@ -89,7 +88,7 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
                         highlight = 0,
                     )
                     val note = listOfNotNull(r.displacedM?.let { "THR displaced $it m" }, r.surface).joinToString(", ")
-                    if (note.isNotBlank()) Text(note, color = Av.dim, fontSize = 11.sp, modifier = Modifier.padding(start = 40.dp, bottom = 2.dp))
+                    if (note.isNotBlank()) Text(note, color = Av.dim, fontSize = AvType.md, modifier = Modifier.padding(start = 40.dp, bottom = 2.dp))
                 }
             }
         }
@@ -99,30 +98,30 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
             groups.forEach { (svc, list) ->
                 list.groupBy { it.callsign }.forEach { (call, fs) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(SERVICE_NAME[svc] ?: svc, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.width(92.dp))
-                        Text(fs.joinToString("  ") { fmtMhz(it.mhz) }, color = Av.cyan, fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(call, color = Av.text, fontSize = 11.sp, maxLines = 1, modifier = Modifier.width(130.dp))
+                        Text(SERVICE_NAME[svc] ?: svc, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, modifier = Modifier.width(92.dp))
+                        Text(fs.joinToString("  ") { fmtMhz(it.mhz) }, color = Av.cyan, fontSize = AvType.xl, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(call, color = Av.text, fontSize = AvType.md, maxLines = 1, modifier = Modifier.width(130.dp))
                     }
                 }
             }
-            if (ad.frequencies.isEmpty()) Text("None found in AD 2.18.", color = Av.amber, fontSize = 12.sp)
+            if (ad.frequencies.isEmpty()) Text("None found in AD 2.18.", color = Av.amber, fontSize = AvType.base)
         }
 
         Section("ILS") {
-            if (ad.ilsRunways.isEmpty()) Text("No ILS in AD 2.19.", color = Av.dim, fontSize = 12.sp)
+            if (ad.ilsRunways.isEmpty()) Text("No ILS in AD 2.19.", color = Av.dim, fontSize = AvType.base)
             ad.ilsRunways.forEach { rw ->
                 val (loc, gp, dme) = ad.ils(rw)!!
                 val crs = ad.runway(rw)?.trueBearingDeg?.let { t -> mv?.let { "%03d°".format(wrap360(trueToMagnetic(t, it)).roundToInt().let { v -> if (v == 0) 360 else v }) } } ?: "—"
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text("RWY $rw", color = Av.text, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
-                    Text("${loc.ident ?: "—"}  ${loc.freq?.let { "%.2f".format(it) } ?: "—"}", color = Av.green, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(120.dp))
+                    Text("RWY $rw", color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
+                    Text("${loc.ident ?: "—"}  ${loc.freq?.let { "%.2f".format(it) } ?: "—"}", color = Av.green, fontSize = AvType.lg, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(120.dp))
                     Text(
                         listOfNotNull("CRS $crs", gp?.glideAngleDeg?.let { "GS %.1f°".format(it) }, dme?.channel?.let { "DME $it" }, loc.category).joinToString(" · "),
-                        color = Av.text, fontSize = 12.sp, fontFamily = Av.mono,
+                        color = Av.text, fontSize = AvType.base, fontFamily = Av.mono,
                     )
                 }
                 listOfNotNull(loc, gp, dme).flatMap { aid -> aid.remarks.map { "${aid.type}: $it" } }.forEach {
-                    Text("⚠ $it", color = Av.amber, fontSize = 12.sp, modifier = Modifier.padding(start = 72.dp, bottom = 2.dp))
+                    Text("⚠ $it", color = Av.amber, fontSize = AvType.base, modifier = Modifier.padding(start = 72.dp, bottom = 2.dp))
                 }
             }
         }
@@ -131,23 +130,23 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
         if (others.isNotEmpty()) Section("NAVAIDS") {
             others.forEach { a ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text(a.type, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.width(92.dp))
-                    Text(a.ident ?: "—", color = Av.green, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp))
+                    Text(a.type, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, modifier = Modifier.width(92.dp))
+                    Text(a.ident ?: "—", color = Av.green, fontSize = AvType.lg, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp))
                     Text(
                         listOfNotNull(a.freq?.let { if (a.freqUnit == "KHZ") "${it.roundToInt()} kHz" else "%.2f".format(it) }, a.channel?.let { "CH $it" }).joinToString(" · "),
-                        color = Av.text, fontSize = 12.sp, fontFamily = Av.mono,
+                        color = Av.text, fontSize = AvType.base, fontFamily = Av.mono,
                     )
                 }
-                a.remarks.forEach { Text("⚠ $it", color = Av.amber, fontSize = 12.sp, modifier = Modifier.padding(start = 92.dp, bottom = 2.dp)) }
+                a.remarks.forEach { Text("⚠ $it", color = Av.amber, fontSize = AvType.base, modifier = Modifier.padding(start = 92.dp, bottom = 2.dp)) }
             }
         }
 
         if (ad.warnings.isNotEmpty()) Section("DATA CHECKS", Av.amber) {
-            ad.warnings.forEach { Text("• $it", color = Av.text, fontSize = 12.sp) }
+            ad.warnings.forEach { Text("• $it", color = Av.text, fontSize = AvType.base) }
         }
         Text(
             "Source: AAI eAIP AD 2${rec.amendment?.let { " ($it)" } ?: ""}. Check NOTAMs. Not for navigation.",
-            color = Av.dim, fontSize = 11.sp,
+            color = Av.dim, fontSize = AvType.md,
         )
     }
 }
@@ -155,21 +154,21 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
 @Composable
 private fun Section(title: String, color: Color = Av.cyan, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().border(1.dp, Av.line).background(Av.panel).padding(8.dp)) {
-        Text(title, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Av.mono, modifier = Modifier.padding(bottom = 4.dp))
+        Text(title, color = color, fontSize = AvType.base, fontWeight = FontWeight.Bold, fontFamily = Av.mono, modifier = Modifier.padding(bottom = 4.dp))
         content()
     }
 }
 
 @Composable
 private fun HeaderRow(cols: List<Pair<String, Dp>>) = Row {
-    cols.forEach { (t, w) -> Text(t, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, modifier = Modifier.width(w).padding(vertical = 2.dp)) }
+    cols.forEach { (t, w) -> Text(t, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, modifier = Modifier.width(w).padding(vertical = 2.dp)) }
 }
 
 @Composable
 private fun DataRow(cols: List<Pair<String, Dp>>, highlight: Int) = Row {
     cols.forEachIndexed { i, (t, w) ->
         Text(
-            t, color = if (i == highlight) Av.text else Av.text.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = Av.mono,
+            t, color = if (i == highlight) Av.text else Av.text.copy(alpha = 0.9f), fontSize = AvType.base, fontFamily = Av.mono,
             fontWeight = if (i == highlight) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
             modifier = Modifier.width(w).padding(vertical = 2.dp),
         )

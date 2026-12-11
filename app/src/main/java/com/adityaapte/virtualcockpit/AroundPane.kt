@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.M_TO_FT
 import com.adityaapte.virtualcockpit.navmath.distanceNm
@@ -176,7 +175,7 @@ fun AroundPane(nav: NavData, modifier: Modifier = Modifier) {
         }
         Text(
             "For curiosity, not for navigation. Places: GeoNames (CC BY 4.0). Airports: OurAirports.",
-            color = Av.dim, fontSize = 11.sp
+            color = Av.dim, fontSize = AvType.md
         )
     }
 }
@@ -216,12 +215,12 @@ private fun RowLine(r: Item) {
     val (sd, col) = side(r.rel, r.distNm)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(r.title, color = Av.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(r.sub + if (r.extra.isNotEmpty()) " · ${r.extra}" else "", color = Av.dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(r.title, color = Av.text, fontSize = AvType.xl2, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(r.sub + if (r.extra.isNotEmpty()) " · ${r.extra}" else "", color = Av.dim, fontSize = AvType.md, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.width(150.dp)) {
-            Text("${r.distNm.roundToInt()} NM · ${r.bearingMag.roundToInt().toString().padStart(3, '0')}°", color = Av.text, fontSize = 14.sp, fontFamily = Av.mono)
-            if (sd.isNotEmpty()) Text(sd, color = col, fontSize = 12.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text("${r.distNm.roundToInt()} NM · ${r.bearingMag.roundToInt().toString().padStart(3, '0')}°", color = Av.text, fontSize = AvType.xl, fontFamily = Av.mono)
+            if (sd.isNotEmpty()) Text(sd, color = col, fontSize = AvType.base, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -232,11 +231,11 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         Modifier.fillMaxWidth().background(Av.panel, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(title, color = Av.green, fontSize = 12.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+        Text(title, color = Av.green, fontSize = AvType.base, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
         content()
     }
 }
 
 @Composable
 private fun Line(t: String, c: Color, bold: Boolean = false) =
-    Text(t, color = c, fontSize = 13.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, lineHeight = 17.sp)
+    Text(t, color = c, fontSize = AvType.lg, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, lineHeight = AvType.heading3)

@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.FlightRecorder
@@ -68,7 +67,7 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
     ) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("FLIGHT RECORDINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("FLIGHT RECORDINGS", color = Av.text, fontSize = AvType.titleSize, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 AvButton("BACK", onClick = onClose)
             }
 
@@ -86,11 +85,11 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
             Text(
                 "AUTO starts recording when ground speed passes 30 kt (take-off roll) and stops after 15 minutes below it. " +
                     "Recording keeps running with the screen off; a notification shows while it does.",
-                color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
+                color = Av.dim, fontSize = AvType.base, lineHeight = AvType.xxl
             )
             Text(
                 "Before the flight: set this app's battery use to Unrestricted, so the phone never pauses the recorder.",
-                color = Av.amber, fontSize = 12.sp, lineHeight = 16.sp
+                color = Av.amber, fontSize = AvType.base, lineHeight = AvType.xxl
             )
             AvButton("OPEN APP BATTERY SETTINGS", color = Av.amber) {
                 runCatching {
@@ -102,11 +101,11 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
             }
             Text(
                 "Stored in: Android/data/${ctx.packageName}/files/flights/",
-                color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono
+                color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono
             )
 
             if (sessions.isEmpty()) {
-                Text("No recordings yet.", color = Av.dim, fontSize = 13.sp)
+                Text("No recordings yet.", color = Av.dim, fontSize = AvType.lg)
             }
             sessions.forEach { s ->
                 val live = nav.recording && flight.recorder.currentSession?.name == s.id
@@ -120,18 +119,18 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                 ) {
                     Text(
                         s.startedUtc.replace('T', ' ') + if (live) "   ● RECORDING" else "",
-                        color = if (live) Av.red else Av.cyan, fontSize = 14.sp, fontFamily = Av.mono
+                        color = if (live) Av.red else Av.cyan, fontSize = AvType.xl, fontFamily = Av.mono
                     )
                     val dur = s.durationS?.let { "%d:%02d h".format(it / 3600, (it % 3600) / 60) } ?: "—"
                     val size = "%.1f MB".format(s.bytes / 1e6)
                     Text("$dur · $size · ${s.segments} segment(s) · ${if (s.cleanStop) "closed" else if (live) "open" else "not closed (app stopped)"}",
-                        color = Av.text, fontSize = 12.sp, fontFamily = Av.mono)
+                        color = Av.text, fontSize = AvType.base, fontFamily = Av.mono)
                     val perHour = listOfNotNull(
                         s.mbPerHour?.let { "%.1f MB/h".format(it) },
                         s.batteryPctPerHour?.let { "battery %.0f %%/h".format(it) }
                     ).joinToString(" · ")
-                    if (perHour.isNotEmpty()) Text(perHour, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
-                    checks[s.id]?.let { Text(it, color = if (it.startsWith("OK")) Av.green else Av.amber, fontSize = 12.sp) }
+                    if (perHour.isNotEmpty()) Text(perHour, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
+                    checks[s.id]?.let { Text(it, color = if (it.startsWith("OK")) Av.green else Av.amber, fontSize = AvType.base) }
                     if (!live) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AvButton("CHECK", enabled = busy == null) {
@@ -161,7 +160,7 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                             }
                         }
                     }
-                    if (busy == s.id) Text("Working…", color = Av.dim, fontSize = 12.sp)
+                    if (busy == s.id) Text("Working…", color = Av.dim, fontSize = AvType.base)
                 }
             }
             Spacer(Modifier.height(24.dp))

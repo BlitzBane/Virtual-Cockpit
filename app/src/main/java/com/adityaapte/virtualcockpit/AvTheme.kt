@@ -162,7 +162,9 @@ object AvType {
     val telemetrySmall = TextStyle(fontFamily = mono, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = TNUM)
 
     /** Raw sizes for the dense instrument readouts that pick size by screen class. */
-    val xs = 9.sp; val sm = 10.sp; val md = 11.sp; val base = 12.sp; val lg = 13.sp; val xl = 14.sp; val xxl = 16.sp
+    val xs = 9.sp; val sm = 10.sp; val md = 11.sp; val base = 12.sp; val lg = 13.sp; val xl = 14.sp
+    val xl2 = 15.sp; val xxl = 16.sp; val heading3 = 17.sp; val heading2 = 18.sp; val heading1 = 19.sp
+    val titleSize = 20.sp; val telemetryXl = 22.sp; val displayS = 28.sp; val displayL = 30.sp
 }
 
 private fun colorScheme(c: AvColors): ColorScheme {

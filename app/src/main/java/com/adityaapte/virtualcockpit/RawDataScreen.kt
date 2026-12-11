@@ -21,7 +21,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -46,7 +45,7 @@ fun RawDataScreen(
 
     Column(
         modifier = modifier
-            .background(Color(0xFF101418))
+            .background(AvViz.rawBg)
             .padding(12.dp)
             .verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -132,7 +131,7 @@ private fun fmt(v: Double): String = "%.3f".format(v)
 private fun SectionTitle(text: String) {
     androidx.compose.material3.Text(
         text = text,
-        color = Color(0xFF00E676),
+        color = AvViz.rawGreen,
         modifier = Modifier.padding(top = 10.dp)
     )
 }
@@ -140,7 +139,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun ValueRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        androidx.compose.material3.Text(label, color = Color(0xFFE0E0E0))
+        androidx.compose.material3.Text(label, color = AvViz.rawText)
         androidx.compose.material3.Text(value, color = Color.White)
     }
 }
@@ -151,18 +150,18 @@ private fun Chip(label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-            .background(Color(0xAA000000))
+            .background(AvViz.scrim67)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        androidx.compose.material3.Text(label, color = Color(0xFF00E676))
+        androidx.compose.material3.Text(label, color = AvViz.rawGreen)
     }
 }
 
 @Composable
 private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) Color(0xFF00E676) else Color(0xAA000000)
-    val fg = if (selected) Color.Black else Color(0xFF00E676)
+    val bg = if (selected) AvViz.rawGreen else AvViz.scrim67
+    val fg = if (selected) Color.Black else AvViz.rawGreen
 
     Box(
         contentAlignment = Alignment.Center,
@@ -182,8 +181,8 @@ private fun SatelliteSkyPlot(
     onSelect: (GnssSat?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = Color(0xFF0E1A22)
-    val ring = Color(0xFF2A3A45)
+    val bg = AvViz.rawSkyBg
+    val ring = AvViz.rawRing
     val textColor = android.graphics.Color.argb(220, 220, 220, 220)
 
     Canvas(modifier = modifier
@@ -235,7 +234,7 @@ private fun SatelliteSkyPlot(
             val p = android.graphics.Paint().apply {
                 isAntiAlias = true
                 color = textColor
-                textSize = 12.sp.toPx()
+                textSize = AvType.base.toPx()
                 textAlign = android.graphics.Paint.Align.CENTER
             }
             drawText("N", cx, cy - r - 10f, p)
@@ -258,10 +257,10 @@ private fun SatelliteSkyPlot(
             val y = cy + (sin(ang) * satR).toFloat()
 
             val c = when {
-                s.usedInFix -> Color(0xFF00E676)
-                s.cn0DbHz >= 30f -> Color(0xFFFFEB3B)
-                s.cn0DbHz >= 20f -> Color(0xFFFF9800)
-                else -> Color(0xFFFF3D00)
+                s.usedInFix -> AvViz.rawGreen
+                s.cn0DbHz >= 30f -> AvViz.rawYellow
+                s.cn0DbHz >= 20f -> AvViz.rawOrange
+                else -> AvViz.rawRed
             }
 
             // circle dot
@@ -276,7 +275,7 @@ private fun SatelliteSkyPlot(
                 val p = android.graphics.Paint().apply {
                     isAntiAlias = true
                     color = android.graphics.Color.BLACK
-                    textSize = 12.sp.toPx()
+                    textSize = AvType.base.toPx()
                     textAlign = android.graphics.Paint.Align.CENTER
                 }
                 drawText(s.svid.toString(), x, y + 5f, p)

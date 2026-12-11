@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import kotlinx.coroutines.Job
@@ -58,7 +57,7 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xB3000000))
+            .background(AvViz.scrim70)
             .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         contentAlignment = Alignment.BottomCenter
     ) {
@@ -73,10 +72,10 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("ALTIMETER SETTING", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+            Text("ALTIMETER SETTING", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
             Text(
                 "QNH ${"%.0f".format(nav.qnhHpa)} hPa",
-                color = Av.cyan, fontSize = 30.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold
+                color = Av.cyan, fontSize = AvType.displayL, fontFamily = Av.mono, fontWeight = FontWeight.Bold
             )
             Text(
                 "${"%.2f".format(nav.qnhHpa * HPA_TO_INHG)} inHg  ·  " + when (nav.qnhSource) {
@@ -87,7 +86,7 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                     val min = ((android.os.SystemClock.elapsedRealtime() - t) / 60000).toInt()
                     if (min < 1) ", just now" else ", $min min ago"
                 } ?: ""),
-                color = Av.dim, fontSize = 13.sp, fontFamily = Av.mono
+                color = Av.dim, fontSize = AvType.lg, fontFamily = Av.mono
             )
 
             Row(
@@ -118,10 +117,10 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                 AvButton("DONE", selected = true, onClick = onDismiss)
             }
 
-            message?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
+            message?.let { Text(it, color = Av.amber, fontSize = AvType.base) }
             Text(
                 "Turn the knob or hold − / +. Get QNH from ATIS or the nearest METAR.",
-                color = Av.dim, fontSize = 12.sp
+                color = Av.dim, fontSize = AvType.base
             )
         }
     }
@@ -164,18 +163,18 @@ private fun QnhKnob(onStep: (Int) -> Unit) {
     ) {
         val r = size.minDimension / 2f
         val c = Offset(size.width / 2f, size.height / 2f)
-        drawCircle(Color(0xFF1A212B), r, c)
+        drawCircle(AvViz.dialKey, r, c)
         drawCircle(Av.line, r, c, style = Stroke(3f))
         rotate(knobAngle, c) {
             // Grip ridges around the rim, and the index line.
             for (i in 0 until 36) {
                 rotate(i * 10f, c) {
-                    drawLine(Color(0xFF2E3946), Offset(c.x, c.y - r + 4f), Offset(c.x, c.y - r * 0.82f), 4f)
+                    drawLine(AvViz.dialKeyEdge, Offset(c.x, c.y - r + 4f), Offset(c.x, c.y - r * 0.82f), 4f)
                 }
             }
             drawLine(Av.cyan, Offset(c.x, c.y - r * 0.78f), Offset(c.x, c.y - r * 0.35f), 8f)
         }
-        drawCircle(Color(0xFF10151C), r * 0.30f, c)
+        drawCircle(Av.raised, r * 0.30f, c)
     }
 }
 
@@ -210,6 +209,6 @@ fun HoldButton(label: String, modifier: Modifier = Modifier, color: Color = Av.c
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = color, fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+        Text(label, color = color, fontSize = AvType.displayS, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
     }
 }

@@ -238,11 +238,11 @@ fun <T> SwipePanes(
                     .align(Alignment.Center)
                     .padding(top = maxHeight * 0.2f)
                     .alpha(hintAlpha.value)
-                    .background(Color(0xB30B0F14), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
+                    .background(AvViz.glass70, RoundedCornerShape(14.dp))
+                    .border(1.dp, AvViz.hairline12, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Text("2 fingers to move map · 1 finger to change page", color = Color(0xEEE6EDF3), fontSize = 13.sp, fontFamily = Av.mono)
+                Text("2 fingers to move map · 1 finger to change page", color = AvViz.textGlass93, fontSize = AvType.lg, fontFamily = AvInstr.mono)
             }
         }
 
@@ -254,13 +254,13 @@ fun <T> SwipePanes(
                     .padding(bottom = 36.dp)
                     .alpha(nameAlpha.value)
                     .graphicsLayer { val s = 0.94f + 0.06f * nameAlpha.value; scaleX = s; scaleY = s }
-                    .background(Color(0x990B0F14), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(12.dp))
+                    .background(AvViz.glass60, RoundedCornerShape(12.dp))
+                    .border(1.dp, AvViz.hairline12, RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 Text(
                     panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString("\u2009"),
-                    color = Color(0xEEE6EDF3), fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
+                    color = AvViz.textGlass93, fontSize = AvType.xl2, fontFamily = AvInstr.mono, fontWeight = FontWeight.Medium,
                     letterSpacing = 2.sp, maxLines = 1
                 )
             }
@@ -272,7 +272,7 @@ fun <T> SwipePanes(
                 .align(Alignment.BottomCenter)
                 .alpha(dotsAlpha.value)
                 .padding(bottom = 4.dp)
-                .background(Color(0x660B0F14), RoundedCornerShape(12.dp))
+                .background(AvViz.glass40, RoundedCornerShape(12.dp))
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -286,7 +286,7 @@ fun <T> SwipePanes(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pokes++; onSelect(key) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else Color(0x4DE6EDF3)))
+                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) AvInstr.text else AvViz.textGhost30))
                 }
             }
         }
@@ -300,14 +300,14 @@ fun PfdControlsHandle(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier
             .size(44.dp)
             .clip(CircleShape)
-            .background(Color(0xB30B0F14))
-            .border(1.dp, Color(0x26FFFFFF), CircleShape)
+            .background(AvViz.glass70)
+            .border(1.dp, AvViz.hairline15, CircleShape)
             .semantics { contentDescription = "PFD controls" }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(3) { Box(Modifier.width(18.dp).height(2.dp).background(Av.text)) }
+            repeat(3) { Box(Modifier.width(18.dp).height(2.dp).background(AvInstr.text)) }
         }
     }
 }
@@ -331,7 +331,7 @@ fun PfdControlsSheet(
     if (!visible && shown.value < 0.01f) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize().alpha(shown.value.coerceIn(0f, 1f)).background(Color(0x61000000))
+            Modifier.fillMaxSize().alpha(shown.value.coerceIn(0f, 1f)).background(AvViz.scrim38)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
         )
         val wide = maxWidth > 520.dp
@@ -343,17 +343,17 @@ fun PfdControlsSheet(
                 .fillMaxWidth()
                 .heightIn(max = maxHeight - 16.dp)
                 .graphicsLayer { translationY = (1f - shown.value) * size.height * 1.1f }
-                .background(Color(0xF0121922), RoundedCornerShape(20.dp))
-                .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(20.dp))
+                .background(AvViz.glassSheet, RoundedCornerShape(20.dp))
+                .border(1.dp, AvViz.hairline10, RoundedCornerShape(20.dp))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("PFD CONTROLS", color = Av.text, fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("PFD CONTROLS", color = AvInstr.text, fontSize = AvType.xl, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Box(Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Close controls" }.clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                    Text("✕", color = Av.text, fontSize = 16.sp)
+                    Text("✕", color = AvInstr.text, fontSize = AvType.xxl)
                 }
             }
             val baroOn = featureOn(AppFeature.BARO_ALT)
@@ -362,12 +362,12 @@ fun PfdControlsSheet(
             val sensAttOn = featureOn(AppFeature.SENSOR_ATTITUDE)
             // QNH: one row with − / + / STD (long knob stays in the QNH sheet from the PFD's QNH box).
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x0DFFFFFF)).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AvViz.hairline5).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("QNH", color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
-                    Text(if (baroOn) "%.0f hPa".format(nav.qnhHpa) else "no barometer", color = if (baroOn) Av.cyan else Av.dim, fontSize = 17.sp, fontFamily = Av.mono)
+                    Text("QNH", color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono)
+                    Text(if (baroOn) "%.0f hPa".format(nav.qnhHpa) else "no barometer", color = if (baroOn) AvInstr.cyan else AvInstr.dim, fontSize = AvType.heading3, fontFamily = AvInstr.mono)
                 }
                 if (baroOn) {
                     SheetKey("−") { flight.setQnh(nav.qnhHpa - 1) }
@@ -378,25 +378,25 @@ fun PfdControlsSheet(
             val liveOn = featureOn(AppFeature.LIVE_TRACK)
             val tr by LiveTrackStore.state.collectAsState()
             val tiles = buildList<Triple<String, Pair<String, Color>, (() -> Unit)?>> {
-                add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to Av.text,
+                add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to AvInstr.text,
                     if (baroOn) ({ flight.setAltitudeMode(when (nav.altitudeMode) { AltitudeMode.AUTO -> AltitudeMode.BARO; AltitudeMode.BARO -> AltitudeMode.GPS; AltitudeMode.GPS -> AltitudeMode.AUTO }) }) else null))
-                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to Av.text,
+                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to AvInstr.text,
                     if (compassOn) ({ flight.setHeadingMode(when (nav.headingMode) { HeadingMode.AUTO -> HeadingMode.MAG; HeadingMode.MAG -> HeadingMode.TRACK; HeadingMode.TRACK -> HeadingMode.AUTO }) }) else null))
                 add(Triple("ATTITUDE", when {
                     gpsAttOn && sensAttOn -> when (nav.attitudeMode) { AttitudeMode.AUTO -> "AUTO"; AttitudeMode.GPS -> "GPS"; AttitudeMode.SENSORS -> "SENSORS" }
                     gpsAttOn -> "GPS"; sensAttOn -> "SENSORS"; else -> "OFF"
-                } to Av.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
-                add(Triple("LEVEL", "SET ZERO" to Av.green, { flight.levelNow(); onDismiss() }))
-                add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) Av.red else Av.dim),
+                } to AvInstr.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
+                add(Triple("LEVEL", "SET ZERO" to AvInstr.green, { flight.levelNow(); onDismiss() }))
+                add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) AvInstr.red else AvInstr.dim),
                     { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") }))
-                add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
-                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
+                add(Triple("SCREEN", "LOCK" to AvInstr.amber, { onDismiss(); onLock() }))
+                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) AvInstr.green else AvInstr.dim),
                     { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
                 if (liveOn) {
-                    add(Triple("LIVE TRACK", (if (tr.tracking) (tr.label ?: "ON") else "FIND ›") to (if (tr.tracking) Av.green else Av.cyan),
+                    add(Triple("LIVE TRACK", (if (tr.tracking) (tr.label ?: "ON") else "FIND ›") to (if (tr.tracking) AvInstr.green else AvInstr.cyan),
                         { onDismiss(); TrackerUi.open.value = true }))
                 }
-                if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
+                if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to AvInstr.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2
             tiles.chunked(cols).forEach { row ->
@@ -413,9 +413,9 @@ fun PfdControlsSheet(
 private fun SheetKey(label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(width = if (label.length > 1) 52.dp else 44.dp, height = 44.dp).clip(RoundedCornerShape(22.dp))
-            .background(Color(0x14FFFFFF)).clickable(onClick = onClick),
+            .background(AvViz.hairline8).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = Av.text, fontSize = if (label.length > 1) 13.sp else 20.sp, fontFamily = Av.mono) }
+    ) { Text(label, color = AvInstr.text, fontSize = if (label.length > 1) AvType.lg else AvType.titleSize, fontFamily = AvInstr.mono) }
 }
 
 @Composable
@@ -424,14 +424,14 @@ private fun SheetTile(key: String, value: String, color: Color, onClick: (() -> 
         modifier
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x0DFFFFFF))
-            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(12.dp))
+            .background(AvViz.hairline5)
+            .border(1.dp, AvViz.hairline8, RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier.alpha(0.45f))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(key, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, maxLines = 1)
-        Text(value, color = color, fontSize = 15.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(key, color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono, maxLines = 1)
+        Text(value, color = color, fontSize = AvType.xl2, fontFamily = AvInstr.mono, maxLines = 1)
     }
 }
 

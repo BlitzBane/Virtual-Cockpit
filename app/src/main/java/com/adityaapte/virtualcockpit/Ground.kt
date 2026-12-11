@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.distanceNm
 import kotlinx.coroutines.Dispatchers
@@ -182,7 +181,7 @@ fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>,
         Text(
             if (airports.isEmpty()) "Select a flight in Plan and download its flight pack."
             else "Nothing saved for ${airports.joinToString { it.first }}. Download the flight pack in Plan.",
-            color = AvInstr.dim, fontSize = 13.sp, modifier = modifier.background(AvInstr.bg).padding(14.dp)
+            color = AvInstr.dim, fontSize = AvType.lg, modifier = modifier.background(AvInstr.bg).padding(14.dp)
         )
         return
     }

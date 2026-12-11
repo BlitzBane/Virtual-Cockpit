@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.Ad2Data
 import com.adityaapte.virtualcockpit.navmath.GeoPoint
@@ -187,7 +186,7 @@ fun AirportDiagram(
                     if (ground != null) append("Taxiways, stands, buildings: © OpenStreetMap contributors (ODbL). ")
                     append("Drawn on this phone. Not an official chart.")
                 },
-                color = pal.dim, fontSize = 11.sp,
+                color = pal.dim, fontSize = AvType.md,
             )
         }
     }

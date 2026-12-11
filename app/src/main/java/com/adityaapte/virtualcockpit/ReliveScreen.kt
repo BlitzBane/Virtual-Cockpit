@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.FlightRecorder
@@ -127,13 +126,13 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("RELIVE · LOGBOOK", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text("RELIVE · LOGBOOK", color = Av.text, fontSize = AvType.titleSize, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
             val list = sessions
             when {
-                list == null -> Text("Reading recordings…", color = Av.dim, fontSize = 13.sp)
+                list == null -> Text("Reading recordings…", color = Av.dim, fontSize = AvType.lg)
                 list.isEmpty() -> Text(
                     "No recordings yet. Turn on REC (or AUTO record in Settings › Flight recorder) and your flights appear here.",
-                    color = Av.dim, fontSize = 13.sp, lineHeight = 18.sp
+                    color = Av.dim, fontSize = AvType.lg, lineHeight = AvType.heading2
                 )
                 else -> list.forEach { s ->
                     Column(
@@ -144,10 +143,10 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier) {
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(localDateTime(s.startedUtc), color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-                        summaries[s.id]?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Av.text, fontSize = 13.sp, fontFamily = Av.mono) }
+                        Text(localDateTime(s.startedUtc), color = Av.cyan, fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        summaries[s.id]?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono) }
                         val dur = s.durationS?.let { hm(it) } ?: "in progress / not closed"
-                        Text("$dur · ${"%.1f".format(s.bytes / 1e6)} MB · ${s.segments} segments", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+                        Text("$dur · ${"%.1f".format(s.bytes / 1e6)} MB · ${s.segments} segments", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
                     }
                 }
             }
@@ -189,14 +188,14 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AvButton("‹ LOGBOOK", onClick = onBack)
-                Text(flight?.title ?: info.id, color = Av.text, fontSize = 18.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                Text(flight?.title ?: info.id, color = Av.text, fontSize = AvType.heading2, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
             }
-            Text(localDateTime(info.startedUtc), color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+            Text(localDateTime(info.startedUtc), color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
             val f = flight
             when {
-                error != null -> Text("Could not read this recording: $error", color = Av.red, fontSize = 13.sp)
-                f == null -> Text("Reading the track… (a long flight takes a few seconds the first time)", color = Av.dim, fontSize = 13.sp)
-                f.points.size < 2 -> Text("No GPS positions in this recording.", color = Av.amber, fontSize = 13.sp)
+                error != null -> Text("Could not read this recording: $error", color = Av.red, fontSize = AvType.lg)
+                f == null -> Text("Reading the track… (a long flight takes a few seconds the first time)", color = Av.dim, fontSize = AvType.lg)
+                f.points.size < 2 -> Text("No GPS positions in this recording.", color = Av.amber, fontSize = AvType.lg)
                 else -> {
                     StatsGrid(f)
                     PhasesRow(f)
@@ -209,7 +208,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                         "${localTime(p.utcMs)}  ·  GS ${p.speedMps?.let { (it * MPS_TO_KT).roundToInt() } ?: "—"} kt  ·  " +
                             "ALT ${p.altM?.let { "%,d".format((it * M_TO_FT / 10).roundToInt() * 10) } ?: "—"} ft  ·  " +
                             "TRK ${p.trackDeg?.roundToInt()?.toString()?.padStart(3, '0') ?: "—"}°",
-                        color = Av.text, fontSize = 13.sp, fontFamily = Av.mono
+                        color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono
                     )
                     Slider(
                         value = pos, onValueChange = { pos = it; playing = false },
@@ -242,11 +241,11 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                             }
                         }
                     }
-                    trafficMsg?.let { Text(it + if (traffic.isNotEmpty()) " · " + AdsbStore.ATTRIBUTION else "", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono) }
+                    trafficMsg?.let { Text(it + if (traffic.isNotEmpty()) " · " + AdsbStore.ATTRIBUTION else "", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono) }
                     Text(
                         "GPX opens in most map apps. KML opens in Google Earth and draws the flight at altitude. " +
                             "The raw recording (all sensors) is in Settings › Flight recorder › SHARE.",
-                        color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp
+                        color = Av.dim, fontSize = AvType.base, lineHeight = AvType.xxl
                     )
                 }
             }
@@ -273,8 +272,8 @@ private fun StatsGrid(f: LoggedFlight) {
                         Modifier.weight(1f).background(Av.panel, RoundedCornerShape(8.dp))
                             .border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(8.dp)
                     ) {
-                        Text(k, color = Av.dim, fontSize = 11.sp)
-                        Text(v, color = Av.text, fontSize = 17.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        Text(k, color = Av.dim, fontSize = AvType.md)
+                        Text(v, color = Av.text, fontSize = AvType.heading3, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -290,7 +289,7 @@ private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier, tr
         points.forEach { s = minOf(s, it.lat); n = maxOf(n, it.lat); w = minOf(w, it.lon); e = maxOf(e, it.lon) }
         doubleArrayOf(s, n, w, e)
     }
-    Canvas(modifier.background(Color(0xFF08182A), RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp))) {
+    Canvas(modifier.background(AvViz.replaySky, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp))) {
         val (s, n, w, e) = listOf(bounds[0], bounds[1], bounds[2], bounds[3])
         val k = cos(Math.toRadians((s + n) / 2))
         val spanX = max((e - w) * k, 1e-4)
@@ -463,8 +462,8 @@ private fun summarise(f: LoggedFlight): String {
 }
 
 private val phaseColor = mapOf(
-    FlightTrack.Phase.TAXI to Color(0xFF8A96A8), FlightTrack.Phase.TAKEOFF to Color(0xFFFFC21A), FlightTrack.Phase.CLIMB to Color(0xFF45E07C),
-    FlightTrack.Phase.CRUISE to Color(0xFF3FD6FF), FlightTrack.Phase.DESCENT to Color(0xFFB388FF), FlightTrack.Phase.LANDING to Color(0xFFFF8A3D),
+    FlightTrack.Phase.TAXI to AvViz.seriesSlate, FlightTrack.Phase.TAKEOFF to AvViz.seriesYellow, FlightTrack.Phase.CLIMB to AvInstr.green,
+    FlightTrack.Phase.CRUISE to AvInstr.cyan, FlightTrack.Phase.DESCENT to AvViz.seriesViolet, FlightTrack.Phase.LANDING to AvViz.seriesOrange,
 )
 
 @Composable
@@ -479,7 +478,7 @@ private fun PhasesRow(f: LoggedFlight) {
     }
     val airborne = f.phases.filter { it.phase != FlightTrack.Phase.TAXI }
     Text(airborne.joinToString("  ") { "${it.phase.name.lowercase()} ${hm(it.durationS)}" } + (cruiseFl(f)?.let { "  · cruise $it" } ?: ""),
-        color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+        color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono)
 }
 
 @Composable
@@ -491,19 +490,19 @@ private fun CabinTimeline(f: LoggedFlight, idx: Int) {
             val w = size.width / max(1f, span / 60_000f)
             f.turb.forEach { (t, rms) ->
                 val x = (t - t0) / span * size.width
-                val col = when { rms < 0.05 -> Color(0xFF2E7D32); rms < 0.15 -> Color(0xFFFFC21A); rms < 0.30 -> Color(0xFFFF8A3D); else -> Color(0xFFE53935) }
+                val col = when { rms < 0.05 -> AvViz.seriesDeepGreen; rms < 0.15 -> AvViz.seriesYellow; rms < 0.30 -> AvViz.seriesOrange; else -> AvViz.alertRed }
                 val h = (rms / 0.4).coerceIn(0.08, 1.0).toFloat() * size.height
                 drawRect(col, Offset(x, size.height - h), androidx.compose.ui.geometry.Size(w.coerceAtLeast(1f), h))
             }
             f.events.forEach { (t, _, _) -> val x = (t - t0) / span * size.width; drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 2f) }
             val cx = (f.points[idx].utcMs - t0) / span * size.width
-            drawLine(Color(0xFF3FD6FF), Offset(cx, 0f), Offset(cx, size.height), 2f)
+            drawLine(AvInstr.cyan, Offset(cx, 0f), Offset(cx, size.height), 2f)
         }
         val bad = f.turb.count { it.second >= 0.15 }
-        Text("Turbulence: ${f.turb.size} min logged, $bad min moderate or worse", color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
+        Text("Turbulence: ${f.turb.size} min logged, $bad min moderate or worse", color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono)
     }
     f.events.take(30).forEach { (t, k, d) ->
-        Text("${localTime(t)}  ${k.replace('_', ' ').uppercase()}  $d", color = Av.text, fontSize = 12.sp, fontFamily = Av.mono)
+        Text("${localTime(t)}  ${k.replace('_', ' ').uppercase()}  $d", color = Av.text, fontSize = AvType.base, fontFamily = Av.mono)
     }
 }
 
@@ -553,7 +552,7 @@ private suspend fun shareCard(ctx: Context, f: LoggedFlight) {
             for (i in 1 until pts.size) {
                 val a = pts[i - 1]; val b = pts[i]
                 val ph = f.phases.firstOrNull { b.utcMs in it.startMs..it.endMs }?.phase
-                paint.color = (ph?.let { phaseColor[it] } ?: Color(0xFF3FD6FF)).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+                paint.color = (ph?.let { phaseColor[it] } ?: AvInstr.cyan).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
                 c.drawLine(pr.left + (a.utcMs - t0) / span * pr.width(), pr.bottom - ((a.altM ?: 0.0) / maxAlt).toFloat() * pr.height(),
                     pr.left + (b.utcMs - t0) / span * pr.width(), pr.bottom - ((b.altM ?: 0.0) / maxAlt).toFloat() * pr.height(), paint)
             }

@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.flightdata.NavSource
 import com.adityaapte.virtualcockpit.flightdata.Waypoint
@@ -149,7 +148,7 @@ fun PlanScreen(
         Title("PLAN")
         Card {
             Label("MY FLIGHTS")
-            if (plans.isNullOrEmpty()) Text("No flights saved yet. Scan a boarding pass or add one.", color = Av.dim, fontSize = 13.sp)
+            if (plans.isNullOrEmpty()) Text("No flights saved yet. Scan a boarding pass or add one.", color = Av.dim, fontSize = AvType.lg)
             plans.orEmpty().forEach { p -> androidx.compose.runtime.key(p.id) {
                 val onPhone = remember(p, refresh, packs) { FlightPackDownloader.status(ctx, p) }
                 val st = packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone
@@ -165,10 +164,10 @@ fun PlanScreen(
                 AvButton("PASS FROM FILE", enabled = !scanning) { pickFile.launch(arrayOf("image/*", "application/pdf")) }
                 AvButton(if (adding) "CANCEL" else "+ ADD", color = Av.green) { adding = !adding }
             }
-            if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = 12.sp)
-            scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = 12.sp) }
+            if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = AvType.base)
+            scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = AvType.base) }
             if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(adopt); adding = false })
-            Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = 11.sp)
+            Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = AvType.md)
         }
         val p = current
         // Keep GPS NAV's fixes in step with the flight's airway route (found by the pack, or toggled).
@@ -195,7 +194,7 @@ private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: F
     ) {
         Column(Modifier.weight(1f)) {
             Text(p.title + (p.flight?.let { "  ·  $it" } ?: ""), color = if (selected) Av.magenta else Av.cyan,
-                fontSize = 15.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
+                fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
             val packTxt = when {
                 pack.running -> "Pack downloading ${pack.done}/${pack.steps.size}"
                 pack.failed > 0 -> "Pack: ${pack.failed} failed"
@@ -203,12 +202,12 @@ private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: F
                 else -> "Pack ${pack.done}/${pack.steps.size}"
             }
             Text(listOfNotNull(p.date, p.seat?.let { "seat $it" }, packTxt, if (active) "GPS NAV ACTIVE" else null).joinToString("  ·  "),
-                color = when { pack.failed > 0 -> Av.amber; pack.done == pack.steps.size -> Av.green; else -> Av.dim }, fontSize = 12.sp, maxLines = 1)
+                color = when { pack.failed > 0 -> Av.amber; pack.done == pack.steps.size -> Av.green; else -> Av.dim }, fontSize = AvType.base, maxLines = 1)
         }
         if (confirm) {
             AvButton("DELETE", color = Av.red) { confirm = false; onDelete() }
             AvButton("NO") { confirm = false }
-        } else Text("✕", color = Av.dim, fontSize = 16.sp, modifier = Modifier.clickable { confirm = true }.padding(8.dp))
+        } else Text("✕", color = Av.dim, fontSize = AvType.xxl, modifier = Modifier.clickable { confirm = true }.padding(8.dp))
     }
 }
 
@@ -233,8 +232,8 @@ private fun NewFlight(onSave: (FlightPlan) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(
             value = flight, onValueChange = { flight = it.uppercase().take(8) }, singleLine = true,
-            placeholder = { Text("Flight no., e.g. 6E 2098 (optional)", color = Av.dim, fontSize = 13.sp) },
-            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono),
+            placeholder = { Text("Flight no., e.g. 6E 2098 (optional)", color = Av.dim, fontSize = AvType.lg) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = AvType.xl2, fontFamily = Av.mono),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth()
         )
@@ -244,16 +243,16 @@ private fun NewFlight(onSave: (FlightPlan) -> Unit) {
                     val picked = from?.ident == leg.from.ident && to?.ident == leg.to.ident
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${leg.from.ident} → ${leg.to.ident}", color = if (picked) Av.green else Av.magenta,
-                            fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-                        Text(leg.to.name, color = Av.dim, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (!picked) AvChip("USE") { from = leg.from; to = leg.to } else Text("✓", color = Av.green, fontSize = 14.sp)
+                            fontSize = AvType.xl, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                        Text(leg.to.name, color = Av.dim, fontSize = AvType.base, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (!picked) AvChip("USE") { from = leg.from; to = leg.to } else Text("✓", color = Av.green, fontSize = AvType.xl)
                     }
                 }
-                Text("Route from crowd-sourced data, may be out of date. Check your ticket.", color = Av.dim, fontSize = 11.sp)
+                Text("Route from crowd-sourced data, may be out of date. Check your ticket.", color = Av.dim, fontSize = AvType.md)
             }
-            is FlightRoutes.Result.Unresolved -> Text("${r.callsign}: ${r.codes.joinToString(" → ")} (airport not in the database, pick below)", color = Av.amber, fontSize = 12.sp)
-            FlightRoutes.Result.NotFound -> Text("No route known for this flight. Pick the airports below.", color = Av.dim, fontSize = 12.sp)
-            FlightRoutes.Result.NoData -> Text("Flight lookup data isn't in this build.", color = Av.dim, fontSize = 12.sp)
+            is FlightRoutes.Result.Unresolved -> Text("${r.callsign}: ${r.codes.joinToString(" → ")} (airport not in the database, pick below)", color = Av.amber, fontSize = AvType.base)
+            FlightRoutes.Result.NotFound -> Text("No route known for this flight. Pick the airports below.", color = Av.dim, fontSize = AvType.base)
+            FlightRoutes.Result.NoData -> Text("Flight lookup data isn't in this build.", color = Av.dim, fontSize = AvType.base)
             else -> {}
         }
         AirportSearchField("FROM", from) { from = it }
@@ -283,9 +282,9 @@ fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> 
             value = text,
             onValueChange = { text = it.take(40); editing = true },
             singleLine = true,
-            label = { Text(label, fontSize = 12.sp) },
-            placeholder = { Text("Code, airport or city", color = Av.dim, fontSize = 13.sp) },
-            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 15.sp, fontFamily = Av.mono),
+            label = { Text(label, fontSize = AvType.base) },
+            placeholder = { Text("Code, airport or city", color = Av.dim, fontSize = AvType.lg) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = AvType.xl2, fontFamily = Av.mono),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { hits.firstOrNull()?.let { a ->
                 val w = Waypoint(a.icao!!, a.name, a.lat, a.lon); text = "${w.ident}  ${w.name}"; editing = false; onPick(w) } }),
@@ -296,7 +295,7 @@ fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> 
         LaunchedEffect(hits, editing) { if (editing) { kotlinx.coroutines.delay(120); runCatching { bring.bringIntoView() } } }
         if (editing && text.trim().length >= 2) {
             Column(Modifier.fillMaxWidth().bringIntoViewRequester(bring).background(Av.raised, RoundedCornerShape(6.dp)).border(1.dp, Av.line, RoundedCornerShape(6.dp))) {
-                if (hits.isEmpty()) Text("No match", color = Av.dim, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
+                if (hits.isEmpty()) Text("No match", color = Av.dim, fontSize = AvType.lg, modifier = Modifier.padding(10.dp))
                 hits.forEach { a ->
                     Row(
                         Modifier.fillMaxWidth().clickable {
@@ -305,11 +304,11 @@ fun AirportSearchField(label: String, current: Waypoint?, onPick: (Waypoint) -> 
                         }.padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(a.icao ?: "", color = Av.cyan, fontSize = 14.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 48.dp))
-                        Text(a.iata ?: "", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 30.dp))
+                        Text(a.icao ?: "", color = Av.cyan, fontSize = AvType.xl, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 48.dp))
+                        Text(a.iata ?: "", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, modifier = Modifier.widthIn(min = 30.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(a.name, color = Av.text, fontSize = 13.sp, maxLines = 1)
-                            Text(listOfNotNull(a.municipality, a.country).joinToString(", "), color = Av.dim, fontSize = 11.sp, maxLines = 1)
+                            Text(a.name, color = Av.text, fontSize = AvType.lg, maxLines = 1)
+                            Text(listOfNotNull(a.municipality, a.country).joinToString(", "), color = Av.dim, fontSize = AvType.md, maxLines = 1)
                         }
                     }
                 }
@@ -329,7 +328,7 @@ private fun SelectedFlight(
         Label("SELECTED  ·  ${p.title}")
         val dist = distanceNm(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
         val crs = trueToMagnetic(initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon), nav.declinationDeg ?: 0.0)
-        Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = 13.sp, maxLines = 2)
+        Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = AvType.lg, maxLines = 2)
         if (p.via.isNotEmpty() || p.asFlown.isNotEmpty()) {
             val mode = p.mode
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -341,23 +340,23 @@ private fun SelectedFlight(
                     (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
                 }
                 Text(when (mode) { "AWY" -> "${len.roundToInt()} NM by airways"; "FLOWN" -> "${len.roundToInt()} NM as flown"; else -> "straight line" },
-                    color = Av.dim, fontSize = 11.sp)
+                    color = Av.dim, fontSize = AvType.md)
             }
             if (mode == "AWY") Accordion("ROUTE  ·  ${p.via.size} fixes") {
                 Column {
-                    Text(p.routeText ?: "", color = Av.magenta, fontSize = 12.sp, fontFamily = Av.mono)
+                    Text(p.routeText ?: "", color = Av.magenta, fontSize = AvType.base, fontFamily = Av.mono)
                     Text("Airways from AAI ENR 4.4 (route order rebuilt from the point list); a typical routing, not the filed plan. Not for navigation.",
-                        color = Av.dim, fontSize = 10.sp)
+                        color = Av.dim, fontSize = AvType.sm)
                 }
             }
             if (mode == "FLOWN") Accordion("ROUTE  ·  as flown ${p.asFlownInfo ?: ""}") {
                 Text("The path ${p.asFlownInfo ?: "this flight"} actually flew, from adsb.lol (ODbL 1.0), simplified to ${p.asFlown.size} points. " +
-                    "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = 10.sp)
+                    "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = AvType.sm)
             }
         }
         Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +
             (p.seat?.let { s -> "  ·  seat $s" + (seatSideHint(s)?.let { " ($it)" } ?: "") } ?: ""),
-            color = Av.magenta, fontSize = 13.sp, fontFamily = Av.mono)
+            color = Av.magenta, fontSize = AvType.lg, fontFamily = Av.mono)
         val loaded = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
         val navOn = dt.isActive && nav.navSource == NavSource.GPS
         val active = navOn && loaded
@@ -370,7 +369,7 @@ private fun SelectedFlight(
             navOn -> "Viewing only: GPS NAV keeps flying ${dt.from?.ident ?: ""} → ${dt.to?.ident ?: ""}. ACTIVATE switches to this flight."
             nav.lat == null -> "ACTIVATE needs a GPS fix (sit by a window)."
             else -> "ACTIVATE to show DTK, XTK and distance on the PFD."
-        }, color = if (navOn) Av.amber else Av.dim, fontSize = 12.sp)
+        }, color = if (navOn) Av.amber else Av.dim, fontSize = AvType.base)
 
         Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
         pack.steps.forEach { s ->
@@ -382,10 +381,10 @@ private fun SelectedFlight(
                 FlightPackDownloader.St.WAITING -> "○" to Av.dim
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(mark, color = col, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
+                Text(mark, color = col, fontSize = AvType.xl, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(s.title, color = if (s.st == FlightPackDownloader.St.WAITING) Av.dim else Av.text, fontSize = 13.sp)
-                    s.detail?.let { Text(it, color = if (s.st == FlightPackDownloader.St.FAILED) Av.red else Av.dim, fontSize = 11.sp, maxLines = 2) }
+                    Text(s.title, color = if (s.st == FlightPackDownloader.St.WAITING) Av.dim else Av.text, fontSize = AvType.lg)
+                    s.detail?.let { Text(it, color = if (s.st == FlightPackDownloader.St.FAILED) Av.red else Av.dim, fontSize = AvType.md, maxLines = 2) }
                 }
             }
         }
@@ -397,12 +396,12 @@ private fun SelectedFlight(
             ) { FlightPackDownloader.start(ctx, p, force = allDone && pack.failed == 0) }
         }
         Text("Keep the app open on Wi-Fi until every line is ✓. Failed steps retry by themselves (3 times), then RETRY FAILED.",
-            color = Av.dim, fontSize = 11.sp)
+            color = Av.dim, fontSize = AvType.md)
         // Official charts the user saves by hand (USA: FAA plates). India has no public AAI plates.
         listOf(p.from, p.to).filter { ChartStore.sourceFor(it.ident) != null && !ChartStore.isIndian(it.ident) }.forEach { w ->
             val n = remember(w.ident, pack) { ChartStore.list(ctx, w.ident).size }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${w.ident} plates: ${if (n > 0) "$n saved" else "none saved"}", color = if (n > 0) Av.green else Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("${w.ident} plates: ${if (n > 0) "$n saved" else "none saved"}", color = if (n > 0) Av.green else Av.dim, fontSize = AvType.base, modifier = Modifier.weight(1f))
                 AvButton("BROWSE") { onBrowse(w.ident) }
             }
         }
@@ -417,7 +416,7 @@ private fun SelectedFlight(
                     }
                 }
             }
-            Text("Live audio on LiveATC.net (needs internet)", color = Av.dim, fontSize = 10.sp)
+            Text("Live audio on LiveATC.net (needs internet)", color = Av.dim, fontSize = AvType.sm)
         }
         WeatherSection(p, pack)
     }
@@ -438,20 +437,20 @@ fun WeatherSection(p: FlightPlan, pack: FlightPackDownloader.PackState?) {
     Accordion("WEATHER  ·  saved $age", color = if (ageMin > 180) Av.amber else Av.dim) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             airports.forEach { a ->
-                Text(a.metar ?: "${a.icao}: no METAR published", color = if (a.metar != null) Av.text else Av.dim, fontSize = 11.sp, fontFamily = Av.mono)
-                a.taf?.let { Text(it, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono) }
+                Text(a.metar ?: "${a.icao}: no METAR published", color = if (a.metar != null) Av.text else Av.dim, fontSize = AvType.md, fontFamily = Av.mono)
+                a.taf?.let { Text(it, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono) }
             }
             winds?.let { WeatherStore.summary(it, System.currentTimeMillis()) }?.let { (t, rows) ->
                 val hh = java.text.SimpleDateFormat("HH'Z' dd MMM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(t))
-                Text("WINDS ALOFT  ·  forecast for $hh, mid-route", color = Av.dim, fontSize = 11.sp)
+                Text("WINDS ALOFT  ·  forecast for $hh, mid-route", color = Av.dim, fontSize = AvType.md)
                 rows.forEach { r ->
                     val comp = if (r.tailKt >= 0) "tail ${r.tailKt}" else "head ${-r.tailKt}"
                     Text("FL%03d  %-7s  %-8s  %s".format(r.fl, r.wind, comp, r.tempC?.let { "$it°C" } ?: ""),
-                        color = Av.cyan, fontSize = 12.sp, fontFamily = Av.mono)
+                        color = Av.cyan, fontSize = AvType.base, fontFamily = Av.mono)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("NOAA aviationweather.gov · Open-Meteo (CC BY 4.0) · not for nav", color = Av.dim, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text("NOAA aviationweather.gov · Open-Meteo (CC BY 4.0) · not for nav", color = Av.dim, fontSize = AvType.sm, modifier = Modifier.weight(1f))
                 AvChip("REFRESH", enabled = pack?.running != true) { FlightPackDownloader.refreshWeather(ctx, p) }
             }
         }
@@ -477,11 +476,11 @@ private fun PreflightCard(nav: NavData, plan: FlightPlan?) {
         Label("PRE-FLIGHT CHECKLIST")
         items.forEach { (ok, t) ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(t, color = if (ok) Av.text else Av.amber, fontSize = 13.sp)
+                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = AvType.xl, fontWeight = FontWeight.Bold)
+                Text(t, color = if (ok) Av.text else Av.amber, fontSize = AvType.lg)
             }
         }
-        Text("Then: airplane mode on, location left on.", color = Av.dim, fontSize = 12.sp)
+        Text("Then: airplane mode on, location left on.", color = Av.dim, fontSize = AvType.base)
     }
 }
 
@@ -506,11 +505,11 @@ private fun ScreenColumn(modifier: Modifier, content: @Composable () -> Unit) {
 
 @Composable
 private fun Title(t: String) =
-    Text(t, color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+    Text(t, color = Av.text, fontSize = AvType.titleSize, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun Label(t: String) =
-    Text(t, color = Av.green, fontSize = 12.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+    Text(t, color = Av.green, fontSize = AvType.base, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {

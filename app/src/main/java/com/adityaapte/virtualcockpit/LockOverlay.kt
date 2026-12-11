@@ -25,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,7 +93,7 @@ fun LockOverlay(onUnlock: () -> Unit) {
             )
             Text(
                 "LOCKED · HOLD TO UNLOCK",
-                color = Av.amber, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
+                color = Av.amber, fontSize = AvType.lg, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center)
             )
         }

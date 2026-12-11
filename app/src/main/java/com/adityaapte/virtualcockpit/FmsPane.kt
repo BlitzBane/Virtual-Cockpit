@@ -76,7 +76,7 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
     var page by rememberSaveable { mutableStateOf(FmsPage.PROG) }
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
-    Column(modifier.fillMaxSize().background(Av.bg).padding(6.dp)) {
+    Column(modifier.fillMaxSize().background(AvInstr.bg).padding(6.dp)) {
         val tabScroll = rememberScrollState()
         Row(Modifier.fillMaxWidth().fadingEdgesX(tabScroll).horizontalScroll(tabScroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val off by Features.off.collectAsState()
@@ -99,16 +99,16 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
                 FmsPage.SUN -> SunPage(nav, tick)
             }
         }
-        Text("Estimates from GPS and saved forecasts · not for navigation", color = Av.dim, fontSize = 9.sp)
+        Text("Estimates from GPS and saved forecasts · not for navigation", color = AvInstr.dim, fontSize = AvType.xs)
     }
 }
 
-@Composable private fun H(t: String, c: Color = Av.dim) = Text(t, color = c, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-@Composable private fun R(t: String, c: Color = Av.text, size: Int = 13) = Text(t, color = c, fontSize = size.sp, fontFamily = Av.mono, maxLines = 1)
+@Composable private fun H(t: String, c: Color = AvInstr.dim) = Text(t, color = c, fontSize = AvType.md, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold)
+@Composable private fun R(t: String, c: Color = AvInstr.text, size: Int = 13) = Text(t, color = c, fontSize = size.sp, fontFamily = AvInstr.mono, maxLines = 1)
 
 @Composable
-private fun Cols(vararg cells: Pair<String, Int>, color: Color = Av.text) = Row {
-    cells.forEach { (t, w) -> Text(t, color = color, fontSize = 12.sp, fontFamily = Av.mono, maxLines = 1, modifier = Modifier.width(w.dp)) }
+private fun Cols(vararg cells: Pair<String, Int>, color: Color = AvInstr.text) = Row {
+    cells.forEach { (t, w) -> Text(t, color = color, fontSize = AvType.base, fontFamily = AvInstr.mono, maxLines = 1, modifier = Modifier.width(w.dp)) }
 }
 
 /** The plan in use (to read its saved weather), if any. */
@@ -122,7 +122,7 @@ private fun ProgPage(nav: NavData, tick: Int) {
     val ctx = LocalContext.current
     val dt = nav.directTo
     val to = dt.to
-    if (to == null) { R("No route. Pick a flight on PLAN.", Av.dim); return }
+    if (to == null) { R("No route. Pick a flight on PLAN.", AvInstr.dim); return }
     var crz by remember { mutableStateOf(cruiseFl(ctx)) }
     val destElev = remember(to.ident) { AipStore.load(ctx, to.ident)?.data?.elevationFt ?: 0.0 }
     val lat = nav.lat; val lon = nav.lon
@@ -134,28 +134,28 @@ private fun ProgPage(nav: NavData, tick: Int) {
     val pts = dt.points
     val startIdx = if (active && dt.hasAirways) pts.indexOf(dt.legTo).coerceAtLeast(1) else 1
     val dtg = if (lat != null && lon != null) dt.remainingNm(lat, lon) else null
-    R("${dt.from?.ident ?: "—"} → ${to.ident}   DTG ${dtg?.roundToInt() ?: "---"} NM", Av.magenta, 14)
+    R("${dt.from?.ident ?: "—"} → ${to.ident}   DTG ${dtg?.roundToInt() ?: "---"} NM", AvInstr.magenta, 14)
     R("ETE ${dtg?.let { d -> gs?.let { fmtEte(d / it * 60) } } ?: "--:--"}   ETA ${dtg?.let { d -> gs?.let { fmtUtc(now + (d / it * 3_600_000).toLong()) } } ?: "---"}   GS ${gs?.roundToInt() ?: "---"}")
 
     // Cruise level, TOC, TOD, vertical deviation.
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         H("CRZ FL")
         AvChip("−") { crz -= 10; setCruiseFl(ctx, crz); crz = cruiseFl(ctx) }
-        R("%03d".format(crz), Av.cyan, 15)
+        R("%03d".format(crz), AvInstr.cyan, 15)
         AvChip("+") { crz += 10; setCruiseFl(ctx, crz); crz = cruiseFl(ctx) }
     }
     val crzFt = crz * 100.0
     val tod = Fms.todDistNm(crzFt, destElev)
     val toc = alt?.let { Fms.tocDistNm(it, crzFt, nav.vsiFpm, gs) }
-    toc?.let { R("TOC in ${it.roundToInt()} NM" + (gs?.let { g -> "  ${fmtUtc(now + (it / g * 3_600_000).toLong())}" } ?: ""), Av.cyan) }
+    toc?.let { R("TOC in ${it.roundToInt()} NM" + (gs?.let { g -> "  ${fmtUtc(now + (it / g * 3_600_000).toLong())}" } ?: ""), AvInstr.cyan) }
     if (dtg != null) {
         if (dtg > tod) R("TOD in ${(dtg - tod).roundToInt()} NM" + (gs?.let { g -> "  ${fmtUtc(now + ((dtg - tod) / g * 3_600_000).toLong())}" } ?: "") +
-            "  (${tod.roundToInt()} NM out)", Av.cyan)
+            "  (${tod.roundToInt()} NM out)", AvInstr.cyan)
         else alt?.let { a ->
             val v = Fms.vdevFt(a, dtg, destElev)
-            val c = if (kotlin.math.abs(v) < 500) Av.green else Av.amber
+            val c = if (kotlin.math.abs(v) < 500) AvInstr.green else AvInstr.amber
             R("PAST TOD · VDEV ${if (v >= 0) "+" else ""}${(v / 10).roundToInt() * 10} ft ${if (v > 0) "high" else "low"}", c)
-            R("Path wants ${(destElev + (dtg - 10).coerceAtLeast(0.0) * Fms.FT_PER_NM_3DEG).roundToInt()} ft here (3°)", Av.dim, 11)
+            R("Path wants ${(destElev + (dtg - 10).coerceAtLeast(0.0) * Fms.FT_PER_NM_3DEG).roundToInt()} ft here (3°)", AvInstr.dim, 11)
         }
     }
 
@@ -172,7 +172,7 @@ private fun ProgPage(nav: NavData, tick: Int) {
         Cols(
             w.ident to 62, via to 46, "%03d".format(((dtk % 360) + 360).roundToInt() % 360) to 36, leg.roundToInt().toString() to 40,
             cum.roundToInt().toString() to 46, (gs?.let { fmtUtc(now + (cum / it * 3_600_000).toLong()) } ?: "---") to 60,
-            color = if (isNext) Av.magenta else Av.text
+            color = if (isNext) AvInstr.magenta else AvInstr.text
         )
     }
     @Suppress("UNUSED_EXPRESSION") tick
@@ -188,10 +188,10 @@ private fun AirPage(nav: NavData, tick: Int) {
     val gs = nav.groundSpeedKt; val trk = nav.trackDeg
     val plan = remember(nav.directTo.to?.ident, tick / 15) { currentPlan(ctx, nav) }
     val winds = remember(plan?.id, tick / 15) { plan?.let { WeatherStore.route(ctx, it.id) } }
-    R("ALT ${alt?.roundToInt() ?: "---"} ft   FL${alt?.let { "%03d".format((it / 100).roundToInt().coerceAtLeast(0)) } ?: "---"}", Av.cyan, 14)
+    R("ALT ${alt?.roundToInt() ?: "---"} ft   FL${alt?.let { "%03d".format((it / 100).roundToInt().coerceAtLeast(0)) } ?: "---"}", AvInstr.cyan, 14)
     R("GS ${gs?.roundToInt() ?: "---"} kt   TRK ${trk?.let { "%03d°T".format(it.roundToInt() % 360) } ?: "---"}")
     if (winds == null || lat == null || lon == null || alt == null) {
-        R("No saved winds for this flight. Download the Flight Pack on PLAN (Weather).", Av.dim, 11); return
+        R("No saved winds for this flight. Download the Flight Pack on PLAN (Weather).", AvInstr.dim, 11); return
     }
     val pt = winds.points.minByOrNull { distanceNm(lat, lon, it.lat, it.lon) }!!
     val i = com.adityaapte.virtualcockpit.navmath.Weather.nearestHour(winds.times, System.currentTimeMillis())
@@ -201,24 +201,24 @@ private fun AirPage(nav: NavData, tick: Int) {
         else Triple(com.adityaapte.virtualcockpit.navmath.Weather.flightLevel(s.hPa), d to k, t)
     }
     val fl = (alt / 100).roundToInt().coerceAtLeast(0)
-    val w = Fms.interpolate(lv, fl) ?: run { R("Forecast has no levels here.", Av.dim); return }
+    val w = Fms.interpolate(lv, fl) ?: run { R("Forecast has no levels here.", AvInstr.dim); return }
     val (wd, wk, oat) = w
     val isa = Fms.isaTempC(alt.coerceAtLeast(0.0))
     H("FORECAST AT FL%03d · %s, %d NM away".format(fl, fmtUtc(winds.times[i]), distanceNm(lat, lon, pt.lat, pt.lon).roundToInt()))
-    R("WIND ${com.adityaapte.virtualcockpit.navmath.Weather.formatWind(wd, wk)} kt", Av.cyan, 15)
+    R("WIND ${com.adityaapte.virtualcockpit.navmath.Weather.formatWind(wd, wk)} kt", AvInstr.cyan, 15)
     R("OAT ${oat.roundToInt()}°C   ISA ${if (oat - isa >= 0) "+" else ""}${(oat - isa).roundToInt()}°C")
     if (gs != null && trk != null && gs > 80) {
         val (tas, hdg) = Fms.airVector(gs, trk, wd, wk)
         val m = Fms.mach(tas, oat)
         val comp = com.adityaapte.virtualcockpit.navmath.Weather.tailwindKt(wd, wk, trk)
         val drift = ((trk - hdg + 540) % 360) - 180
-        R("TAS ${tas.roundToInt()} kt   M%.2f".format(m), Av.green, 15)
+        R("TAS ${tas.roundToInt()} kt   M%.2f".format(m), AvInstr.green, 15)
         R("${if (comp >= 0) "TAIL" else "HEAD"}WIND ${kotlin.math.abs(comp).roundToInt()} kt   DRIFT ${if (drift >= 0) "R" else "L"}${kotlin.math.abs(drift).roundToInt()}°")
-        R("HDG (est) %03d°T".format(hdg.roundToInt() % 360), Av.dim)
+        R("HDG (est) %03d°T".format(hdg.roundToInt() % 360), AvInstr.dim)
         // Total air temperature at this Mach (recovery factor ~1).
         val tat = (oat + 273.15) * (1 + 0.2 * m * m) - 273.15
-        R("TAT ${tat.roundToInt()}°C (est)", Av.dim)
-    } else R("TAS and Mach appear in flight (GS above 80 kt).", Av.dim, 11)
+        R("TAT ${tat.roundToInt()}°C (est)", AvInstr.dim)
+    } else R("TAS and Mach appear in flight (GS above 80 kt).", AvInstr.dim, 11)
 }
 
 @Composable
@@ -230,7 +230,7 @@ private fun DivertPage(nav: NavData, tick: Int) {
     LaunchedEffect(lat?.let { (it * 10).roundToInt() }, lon?.let { (it * 10).roundToInt() }) {
         if (lat != null && lon != null) near = repo.nearestAirports(lat, lon, count = 8, radiusDeg = 5.0, types = setOf("large_airport", "medium_airport"))
     }
-    if (lat == null || lon == null) { R("Waiting for a GPS fix…", Av.dim); return }
+    if (lat == null || lon == null) { R("Waiting for a GPS fix…", AvInstr.dim); return }
     val gs = nav.groundSpeedKt?.takeIf { it > 40 }
     H("NEAREST         BRG  DIST  ETE")
     near.forEach { (a, d) ->
@@ -252,7 +252,7 @@ private fun DivertPage(nav: NavData, tick: Int) {
         val passed = distanceNm(a.lat, a.lon, lat, lon)
         H("EQUAL-TIME POINT ${a.ident}/${b.ident}")
         R("${etp.roundToInt()} NM from ${a.ident} (wind ${if (tail >= 0) "+" else ""}${tail.roundToInt()} kt, TAS 450)")
-        R(if (passed < etp) "ETP in ${(etp - passed).roundToInt()} NM: before it, ${a.ident} is quicker" else "Past the ETP: ${b.ident} is quicker", Av.cyan)
+        R(if (passed < etp) "ETP in ${(etp - passed).roundToInt()} NM: before it, ${a.ident} is quicker" else "Past the ETP: ${b.ident} is quicker", AvInstr.cyan)
     }
     @Suppress("UNUSED_EXPRESSION") tick
 }
@@ -260,22 +260,22 @@ private fun DivertPage(nav: NavData, tick: Int) {
 @Composable
 private fun SunPage(nav: NavData, tick: Int) {
     val lat = nav.lat; val lon = nav.lon
-    if (lat == null || lon == null) { R("Waiting for a GPS fix…", Av.dim); return }
+    if (lat == null || lon == null) { R("Waiting for a GPS fix…", AvInstr.dim); return }
     val alt = fmsAltFt(nav) ?: 0.0
     val now = System.currentTimeMillis()
     val el = Fms.sunElevationDeg(now, lat, lon)
     val dip = Fms.horizonDipDeg(alt)
-    R("SUN %+.1f° above the horizon".format(el + dip), if (el + dip > 0) Av.amber else Av.cyan, 15)
-    R("Horizon dip at ${alt.roundToInt()} ft: %.1f°".format(dip), Av.dim)
+    R("SUN %+.1f° above the horizon".format(el + dip), if (el + dip > 0) AvInstr.amber else AvInstr.cyan, 15)
+    R("Horizon dip at ${alt.roundToInt()} ft: %.1f°".format(dip), AvInstr.dim)
     val high = Fms.nextSunEvent(now, lat, lon, alt)
     val ground = Fms.nextSunEvent(now, lat, lon, 0.0)
     high?.let { (t, rise) ->
-        R("${if (rise) "SUNRISE" else "SUNSET"} up here ${fmtUtc(t)} (in ${fmtEte((t - now) / 60000.0)})", Av.amber)
+        R("${if (rise) "SUNRISE" else "SUNSET"} up here ${fmtUtc(t)} (in ${fmtEte((t - now) / 60000.0)})", AvInstr.amber)
     }
-    ground?.let { (t, rise) -> R("On the ground below: ${if (rise) "sunrise" else "sunset"} ${fmtUtc(t)}", Av.dim) }
+    ground?.let { (t, rise) -> R("On the ground below: ${if (rise) "sunrise" else "sunset"} ${fmtUtc(t)}", AvInstr.dim) }
     if (high != null && ground != null && high.second == ground.second)
-        R("Altitude shifts it by ${kotlin.math.abs((ground.first - high.first) / 60000)} min", Av.dim, 11)
-    R("Window side: sun is %s".format(sunSide(nav, now)), Av.text)
+        R("Altitude shifts it by ${kotlin.math.abs((ground.first - high.first) / 60000)} min", AvInstr.dim, 11)
+    R("Window side: sun is %s".format(sunSide(nav, now)), AvInstr.text)
     @Suppress("UNUSED_EXPRESSION") tick
 }
 
@@ -299,23 +299,23 @@ private fun AtcPage(nav: NavData, tick: Int) {
             val valid = status == "VALID NOW"
             H("NORTH ATLANTIC TRACKS" + (nat.tmi?.let { " · TMI $it" } ?: ""))
             R((nat.validFromUtcMs?.let { fmtUtcDay(it) } ?: "?") + " – " + (nat.validToUtcMs?.let { fmtUtcDay(it) } ?: "?") +
-                "  " + (status ?: "VALIDITY UNKNOWN"), if (valid) Av.text else Av.amber, 11)
-            if (!valid) R("Not the tracks in force now: refresh the pack near departure.", Av.dim, 10)
+                "  " + (status ?: "VALIDITY UNKNOWN"), if (valid) AvInstr.text else AvInstr.amber, 11)
+            if (!valid) R("Not the tracks in force now: refresh the pack near departure.", AvInstr.dim, 10)
             if (valid) nat.tracks.forEach { t ->
                 Text("${t.letter}  ${t.route}  ${if (t.westLevels.isNotEmpty()) "W " + t.westLevels.joinToString(" ") { (it / 10).toString() } else ""}${if (t.eastLevels.isNotEmpty()) "E " + t.eastLevels.joinToString(" ") { (it / 10).toString() } else ""}",
-                    color = Av.cyan, fontSize = 11.sp, fontFamily = Av.mono)
+                    color = AvInstr.cyan, fontSize = AvType.md, fontFamily = AvInstr.mono)
             }
         }
     }
     var firs by remember { mutableStateOf<List<com.adityaapte.virtualcockpit.navmath.Region>?>(null) }
     LaunchedEffect(Unit) { firs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { FirStore.all(ctx) } }
     val f = firs
-    if (f == null) { R("Loading FIR boundaries…", Av.dim); return }
-    if (f.isEmpty()) { R("FIR boundaries are not in this build.", Av.dim); return }
-    if (lat == null || lon == null) { R("Waiting for a GPS fix…", Av.dim); return }
+    if (f == null) { R("Loading FIR boundaries…", AvInstr.dim); return }
+    if (f.isEmpty()) { R("FIR boundaries are not in this build.", AvInstr.dim); return }
+    if (lat == null || lon == null) { R("Waiting for a GPS fix…", AvInstr.dim); return }
     val here = remember(lat.times(20).roundToInt(), lon.times(20).roundToInt()) { com.adityaapte.virtualcockpit.navmath.Regions.at(f, lat, lon) }
     H("FIR NOW")
-    R(here?.let { "${it.id}  ${it.name.uppercase()}" } ?: "Outside known FIRs", Av.cyan, 15)
+    R(here?.let { "${it.id}  ${it.name.uppercase()}" } ?: "Outside known FIRs", AvInstr.cyan, 15)
     // FIR crossings ahead along the remaining route.
     val dt = nav.directTo
     val gs = nav.groundSpeedKt?.takeIf { it > 40 }
@@ -331,9 +331,9 @@ private fun AtcPage(nav: NavData, tick: Int) {
             val label = c.to?.let { r -> r.id + (r.name.substringBefore(" (").trim().takeIf { it.isNotBlank() && !it.equals(r.id, true) }?.let { " " + it.take(16) } ?: "") }
                 ?: "leaving FIR data"
             Cols(("→ " + label) to 190, "${c.alongNm.roundToInt()}" to 50,
-                (gs?.let { fmtUtc(now + (c.alongNm / it * 3_600_000).toLong()) } ?: "---") to 60, color = Av.text)
+                (gs?.let { fmtUtc(now + (c.alongNm / it * 3_600_000).toLong()) } ?: "---") to 60, color = AvInstr.text)
         }
-    } else if (dt.to != null) R("No FIR boundary before ${dt.to?.ident}.", Av.dim)
+    } else if (dt.to != null) R("No FIR boundary before ${dt.to?.ident}.", AvInstr.dim)
     // Tower/approach frequencies of airports close by (OurAirports).
     val repo = remember { AirportRepository.get(ctx) }
     var freqs by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -351,7 +351,7 @@ private fun AtcPage(nav: NavData, tick: Int) {
         freqs.take(12).forEach { (k, v) -> Cols(k to 150, v to 80) }
     }
     Text("FIRs: VAT-Spy data project (CC BY-SA 4.0), simulation data close to the real boundaries. Area control frequencies are not in open data. Frequencies: OurAirports.",
-        color = Av.dim, fontSize = 9.sp)
+        color = AvInstr.dim, fontSize = AvType.xs)
     @Suppress("UNUSED_EXPRESSION") tick
 }
 
@@ -363,9 +363,9 @@ private fun TerrainPage(nav: NavData, tick: Int) {
     val data = remember(plan?.id, tick / 15) { plan?.let { TerrainStore.load(ctx, it.id) } }
     val packs by FlightPackDownloader.state.collectAsState()
     val loading = plan?.let { p -> packs[p.id]?.steps?.firstOrNull { it.key == "terrain" && it.st == FlightPackDownloader.St.RUNNING }?.let { it.detail ?: "Loading…" } }
-    if (loading != null) R("Terrain loading in the background: $loading", Av.amber, 11)
+    if (loading != null) R("Terrain loading in the background: $loading", AvInstr.amber, 11)
     if (plan == null || data == null || data.profile.isEmpty()) {
-        if (loading == null) R("No terrain saved for this flight. Download the Flight Pack on PLAN.", Av.dim, 11)
+        if (loading == null) R("No terrain saved for this flight. Download the Flight Pack on PLAN.", AvInstr.dim, 11)
         return
     }
     val lat = nav.lat; val lon = nav.lon
@@ -378,9 +378,9 @@ private fun TerrainPage(nav: NavData, tick: Int) {
     val top = maxOf(crz, data.profile.maxOf { it.second }, alt ?: 0.0) + 4000
     val here = pos?.let { p -> data.profile.minByOrNull { kotlin.math.abs(it.first - p) } }
     val cellMora = if (lat != null && lon != null) data.gridMora[kotlin.math.floor(lat).toInt() to kotlin.math.floor(lon).toInt()] else null
-    R("TERRAIN  ${plan.title}   highest ${data.profile.maxOf { it.second }.roundToInt()} ft", Av.cyan, 13)
-    R("Below now ${here?.second?.roundToInt() ?: "---"} ft · grid MORA ${cellMora ?: "---"} ft · ALT ${alt?.roundToInt() ?: "---"} ft", Av.text, 12)
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(200.dp).background(Color(0xFF071019))) {
+    R("TERRAIN  ${plan.title}   highest ${data.profile.maxOf { it.second }.roundToInt()} ft", AvInstr.cyan, 13)
+    R("Below now ${here?.second?.roundToInt() ?: "---"} ft · grid MORA ${cellMora ?: "---"} ft · ALT ${alt?.roundToInt() ?: "---"} ft", AvInstr.text, 12)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(200.dp).background(AvViz.profileWell)) {
         val w = size.width; val h = size.height
         fun x(a: Double) = (a / total * w).toFloat()
         fun y(ft: Double) = (h - ft / top * h).toFloat()
@@ -388,16 +388,16 @@ private fun TerrainPage(nav: NavData, tick: Int) {
         val colW = (w / data.profile.size).coerceAtLeast(1f) + 1f
         data.profile.forEach { (a, e) ->
             val c = alt?.let { when (com.adityaapte.virtualcockpit.navmath.Terrain.taws(e, it)) {
-                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.WARNING -> Color(0xFFE53935)
-                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.CAUTION -> Color(0xFFFFB300)
-                else -> Color(0xFF6D5A3A) } } ?: Color(0xFF6D5A3A)
+                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.WARNING -> AvViz.alertRed
+                com.adityaapte.virtualcockpit.navmath.Terrain.Taws.CAUTION -> AvViz.alertAmber
+                else -> AvViz.terrainBrown } } ?: AvViz.terrainBrown
             drawRect(c, androidx.compose.ui.geometry.Offset(x(a), y(e)), androidx.compose.ui.geometry.Size(colW, h - y(e)))
         }
         // Cruise level and the 3° descent path into the destination.
         val todNm = Fms.todDistNm(crz, destElev)
-        drawLine(Color(0xFF3FD6FF), androidx.compose.ui.geometry.Offset(0f, y(crz)), androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), 2f,
+        drawLine(AvInstr.cyan, androidx.compose.ui.geometry.Offset(0f, y(crz)), androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), 2f,
             pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-        drawLine(Color(0xFF3FD6FF), androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), androidx.compose.ui.geometry.Offset(x(total - 10), y(destElev + 1500)), 2f,
+        drawLine(AvInstr.cyan, androidx.compose.ui.geometry.Offset(x(total - todNm), y(crz)), androidx.compose.ui.geometry.Offset(x(total - 10), y(destElev + 1500)), 2f,
             pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
         // Aircraft.
         if (pos != null && alt != null) {
@@ -406,16 +406,16 @@ private fun TerrainPage(nav: NavData, tick: Int) {
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("■ within 500 ft", color = Color(0xFFE53935), fontSize = 10.sp)
-        Text("■ within 2000 ft", color = Color(0xFFFFB300), fontSize = 10.sp)
-        Text("- - cruise / 3° path", color = Color(0xFF3FD6FF), fontSize = 10.sp)
+        Text("■ within 500 ft", color = AvViz.alertRed, fontSize = AvType.sm)
+        Text("■ within 2000 ft", color = AvViz.alertAmber, fontSize = AvType.sm)
+        Text("- - cruise / 3° path", color = AvInstr.cyan, fontSize = AvType.sm)
     }
     // MORA per 1° cell along the route.
     H("GRID MORA ALONG ROUTE (1° cells)")
     Text(data.gridMora.entries.sortedBy { it.key.first * 1000 + it.key.second }.joinToString("  ") { (k, v) -> "${k.first}/${k.second}:${v / 100}" },
-        color = Av.text, fontSize = 11.sp, fontFamily = Av.mono)
+        color = AvInstr.text, fontSize = AvType.md, fontFamily = AvInstr.mono)
     Text("Elevations sampled 2 NM along and up to 8 NM either side (" + (data.source.ifBlank { "source not recorded: refetch the pack" }) + "; highest point of each ~1.85 km cell). Grid MORA uses the whole 1° cell. MORA = highest + 1,000 ft (2,000 ft above 5,000 ft). Estimates, not charted values.",
-        color = Av.dim, fontSize = 9.sp)
+        color = AvInstr.dim, fontSize = AvType.xs)
 }
 
 /** Joins a procedure's pieces in flown order for the chosen transition. */
@@ -443,13 +443,13 @@ private fun ProcPage(nav: NavData) {
     val dt = nav.directTo
     val dep = dt.from?.ident?.takeIf { it != "POS" } ?: currentPlan(ctx, nav)?.from?.ident
     val arr = dt.to?.ident
-    if (dep == null && arr == null) { R("No route. Pick a flight on PLAN.", Av.dim); return }
+    if (dep == null && arr == null) { R("No route. Pick a flight on PLAN.", AvInstr.dim); return }
     val depSel by ProcSelection.dep.collectAsState()
     val arrSel by ProcSelection.arr.collectAsState()
     dep?.let { ProcSide("DEP", it, depSel) }
     arr?.let { ProcSide("ARR", it, arrSel) }
     Text("Typical tracks: ${AdsbStore.ATTRIBUTION}, paths actually flown in the last 7 days (ATC vectors vary). " +
-        "Published procedures: FAA CIFP (public domain), US airports only. Not for navigation.", color = Av.dim, fontSize = 9.sp)
+        "Published procedures: FAA CIFP (public domain), US airports only. Not for navigation.", color = AvInstr.dim, fontSize = AvType.xs)
 }
 
 @Composable
@@ -461,24 +461,24 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
         // CLEAR first, then the (wrapping) name, so CLEAR is always on screen.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AvChip("CLEAR") { ProcSelection.set(ctx, side, ap, null) }
-            Text("IN ROUTE: ${sel.label}", color = if (sel.source == "CIFP") Av.cyan else Av.magenta, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("IN ROUTE: ${sel.label}", color = if (sel.source == "CIFP") AvInstr.cyan else AvInstr.magenta, fontSize = AvType.base, modifier = Modifier.weight(1f))
         }
-        if (sel.source == "CIFP") sel.pts.zip(sel.marks).forEach { (w, m) -> Cols(w.ident to 80, m to 100, color = Av.text) }
-        else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", Av.dim, 10)
-    } else R(if (isDep) "None picked: the route starts straight from $ap." else "None picked: the route ends straight at $ap.", Av.dim, 10)
+        if (sel.source == "CIFP") sel.pts.zip(sel.marks).forEach { (w, m) -> Cols(w.ident to 80, m to 100, color = AvInstr.text) }
+        else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", AvInstr.dim, 10)
+    } else R(if (isDep) "None picked: the route starts straight from $ap." else "None picked: the route ends straight at $ap.", AvInstr.dim, 10)
 
     // Published procedures (FAA CIFP).
     if (featureOn(AppFeature.PROCEDURES) && CifpStore.isUs(ap)) {
         val data = remember(ap) { CifpStore.load(ctx, ap) }
-        if (data == null) R("$ap procedures not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
+        if (data == null) R("$ap procedures not downloaded. Get the Flight Pack on PLAN.", AvInstr.dim, 11)
         else (if (isDep) listOf('D') else listOf('E', 'F')).forEach { k ->
             val byIdent = data.procedures.filter { it.kind == k }.groupBy { it.ident }
             if (byIdent.isEmpty()) return@forEach
-            Text(when (k) { 'D' -> "SIDs"; 'E' -> "STARs"; else -> "APPROACHES" }, color = Av.dim, fontSize = 10.sp, fontFamily = Av.mono)
+            Text(when (k) { 'D' -> "SIDs"; 'E' -> "STARs"; else -> "APPROACHES" }, color = AvInstr.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono)
             byIdent.forEach { (ident, parts) ->
                 val transitions = parts.map { it.transition }.filter { it.isNotBlank() && it != "ALL" }.distinct().ifEmpty { listOf("") }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(ident, color = Av.text, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.width(64.dp))
+                    Text(ident, color = AvInstr.text, fontSize = AvType.base, fontFamily = AvInstr.mono, modifier = Modifier.width(64.dp))
                     transitions.forEach { t ->
                         val on = sel?.let { it.source == "CIFP" && it.airport == ap && it.ident == ident && it.kind == k && it.transition == t } == true
                         AvChip(t.ifBlank { "SELECT" }, selected = on) {
@@ -494,15 +494,15 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
     if (featureOn(AppFeature.TYPICAL_TRACKS)) {
         val list = remember(ap) { AdsbStore.typical(ctx, ap) }.filter { it.kind == side }
         if (list.isNotEmpty()) {
-            Text("TYPICAL TRACKS (as flown, not published)", color = Av.dim, fontSize = 10.sp, fontFamily = Av.mono)
+            Text("TYPICAL TRACKS (as flown, not published)", color = AvInstr.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono)
             list.forEach { t ->
                 val on = sel?.let { it.source == "TYP" && it.airport == ap && it.ident == ProcSelection.typicalId(t) } == true
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AvChip(if (on) "SELECTED" else "SELECT", selected = on) { ProcSelection.set(ctx, side, ap, if (on) null else ProcSelection.fromTypical(t)) }
-                    R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)
+                    R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", AvInstr.text, 11)
                 }
             }
-        } else if (!AdsbStore.hasTypical(ctx, ap)) R("$ap typical tracks not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
-        else R("$ap: no typical ${if (isDep) "departures" else "arrivals"} yet (needs 3+ flights seen by adsb.lol feeders).", Av.dim, 11)
+        } else if (!AdsbStore.hasTypical(ctx, ap)) R("$ap typical tracks not downloaded. Get the Flight Pack on PLAN.", AvInstr.dim, 11)
+        else R("$ap: no typical ${if (isDep) "departures" else "arrivals"} yet (needs 3+ flights seen by adsb.lol feeders).", AvInstr.dim, 11)
     }
 }

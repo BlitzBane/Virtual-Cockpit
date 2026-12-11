@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -687,7 +686,7 @@ private fun SafetyNotice(onAccept: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xE6000000))
+            .background(AvViz.scrim90)
             .clickable(enabled = true, onClick = {}) // block touches to the screen underneath
             .padding(20.dp),
         contentAlignment = Alignment.Center
@@ -701,22 +700,22 @@ private fun SafetyNotice(onAccept: () -> Unit) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("NOT FOR NAVIGATION", color = Av.amber, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text("NOT FOR NAVIGATION", color = Av.amber, fontSize = AvType.titleSize, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
             Text(
                 "Virtual Cockpit is a recreational and educational app. It is not certified avionics and is " +
                     "not a substitute for the aircraft's instruments, charts or the crew.",
-                color = Av.text, fontSize = 14.sp, lineHeight = 20.sp
+                color = Av.text, fontSize = AvType.xl, lineHeight = AvType.titleSize
             )
             Text(
                 "• Speed is GPS ground speed, not airspeed.\n" +
                     "• Altitude is barometric (set QNH) or GPS; the display shows which.\n" +
                     "• Attitude comes from the phone's sensors and depends on how it is held.\n" +
                     "• GPS, sensors and map data can be wrong, late or missing.",
-                color = Av.dim, fontSize = 13.sp, lineHeight = 19.sp
+                color = Av.dim, fontSize = AvType.lg, lineHeight = AvType.heading1
             )
             Text(
                 "Follow the airline's rules on device use. Never use this app for navigation or any safety decision.",
-                color = Av.text, fontSize = 13.sp, lineHeight = 19.sp
+                color = Av.text, fontSize = AvType.lg, lineHeight = AvType.heading1
             )
             AvButton("I UNDERSTAND", selected = true, color = Av.amber, modifier = Modifier.fillMaxWidth(), onClick = onAccept)
         }
@@ -734,7 +733,7 @@ private fun PermissionGate(onRequestPermission: () -> Unit) {
         Text(
             "Grant it once, then the app works offline in flight mode.",
             color = Av.dim,
-            fontSize = 12.sp
+            fontSize = AvType.base
         )
         AvButton("GRANT LOCATION PERMISSION", onClick = onRequestPermission)
     }

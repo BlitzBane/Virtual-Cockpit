@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.LiveFix
 import com.adityaapte.virtualcockpit.navmath.distanceNm
@@ -78,7 +77,7 @@ fun TrackerSheet(nav: NavData, onDismiss: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        Modifier.fillMaxSize().background(AvViz.scrim70).pointerInput(Unit) { detectTapGestures { onDismiss() } },
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
@@ -90,36 +89,36 @@ fun TrackerSheet(nav: NavData, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("FLIGHT TRACKER", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
-                Text("✕", color = Av.text, fontSize = 18.sp, modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
+                Text("FLIGHT TRACKER", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, modifier = Modifier.weight(1f))
+                Text("✕", color = Av.text, fontSize = AvType.heading2, modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
             }
             if (st.tracking) {
                 val f = st.lastFix
                 val age = nav.live?.ageS
-                Text(listOfNotNull(st.label, f?.type, f?.reg).joinToString(" · "), color = Av.green, fontSize = 22.sp,
+                Text(listOfNotNull(st.label, f?.type, f?.reg).joinToString(" · "), color = Av.green, fontSize = AvType.telemetryXl,
                     fontFamily = Av.mono, fontWeight = FontWeight.Bold)
                 Text(st.route?.let { "$it (route from crowd-sourced data, may be out of date)" } ?: "Route unknown: shown without a flight plan.",
-                    color = if (st.route != null) Av.magenta else Av.dim, fontSize = 12.sp)
+                    color = if (st.route != null) Av.magenta else Av.dim, fontSize = AvType.base)
                 Text(
                     "Data " + (age?.let { "%.0f s old".format(it) } ?: "--") +
                         (if (nav.live?.stale == true) " · STALE, dead-reckoning" else "") +
                         " · next in ${((st.nextPollMs - now) / 1000).coerceAtLeast(0)} s",
-                    color = if (nav.live?.stale == true) Av.amber else Av.text, fontSize = 13.sp, fontFamily = Av.mono
+                    color = if (nav.live?.stale == true) Av.amber else Av.text, fontSize = AvType.lg, fontFamily = Av.mono
                 )
-                st.error?.let { Text(it, color = Av.amber, fontSize = 12.sp) }
+                st.error?.let { Text(it, color = Av.amber, fontSize = AvType.base) }
                 Text(
                     "Roll, IAS, Mach and selected altitude show only where radar asks the aircraft for them " +
                         "(Europe, India, Asia; not the US). Otherwise bank and pitch are worked out from the flight path.",
-                    color = Av.dim, fontSize = 11.sp
+                    color = Av.dim, fontSize = AvType.md
                 )
                 AvButton("STOP TRACKING", color = Av.amber) { LiveTrackStore.stop(ctx); onDismiss() }
             } else {
                 if (!online) Text("No internet. The tracker needs a connection (Wi-Fi or mobile data); everything else works offline.",
-                    color = Av.amber, fontSize = 12.sp)
+                    color = Av.amber, fontSize = AvType.base)
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.uppercase().take(10) }, singleLine = true,
-                    placeholder = { Text("Flight, callsign, VT-ABC or hex", color = Av.dim, fontSize = 13.sp) },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = 16.sp, fontFamily = Av.mono),
+                    placeholder = { Text("Flight, callsign, VT-ABC or hex", color = Av.dim, fontSize = AvType.lg) },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Av.cyan, fontSize = AvType.xxl, fontFamily = Av.mono),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank() && online) ask { LiveTrackStore.search(ctx, query) } }),
                     modifier = Modifier.fillMaxWidth()
@@ -133,9 +132,9 @@ fun TrackerSheet(nav: NavData, onDismiss: () -> Unit) {
                         ask { LiveTrackStore.nearby(ctx, la, lo) }
                     }
                 }
-                if (busy) Text("Asking adsb.lol…", color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+                if (busy) Text("Asking adsb.lol…", color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
                 when (val r = result) {
-                    is LiveTrackStore.Search.Failed -> Text(r.message, color = Av.amber, fontSize = 12.sp)
+                    is LiveTrackStore.Search.Failed -> Text(r.message, color = Av.amber, fontSize = AvType.base)
                     is LiveTrackStore.Search.Found -> LazyColumn(Modifier.weight(1f, fill = false)) {
                         items(r.aircraft, key = { it.hex }) { a ->
                             AircraftRow(a, here) { LiveTrackStore.start(ctx, a); onDismiss() }
@@ -148,17 +147,17 @@ fun TrackerSheet(nav: NavData, onDismiss: () -> Unit) {
             Text(
                 "Requests today: $used" + (if (LiveTrackStore.apiKey(ctx) == null) " of about ${LiveTrackStore.FREE_PER_DAY} free per network address" else " (personal key)") +
                     " · ${LiveTrackStore.ATTRIBUTION}. For following flights, not for navigation.",
-                color = Av.dim, fontSize = 10.sp
+                color = Av.dim, fontSize = AvType.sm
             )
-            Text(if (showKey) "HIDE PERSONAL KEY" else "PERSONAL ADSB.LOL KEY (OPTIONAL) ›", color = Av.cyan, fontSize = 11.sp, fontFamily = Av.mono,
+            Text(if (showKey) "HIDE PERSONAL KEY" else "PERSONAL ADSB.LOL KEY (OPTIONAL) ›", color = Av.cyan, fontSize = AvType.md, fontFamily = Av.mono,
                 modifier = Modifier.clickable { showKey = !showKey }.padding(vertical = 4.dp))
             if (showKey) {
                 Text("A free key from adsb.lol raises the daily limit (useful on mobile data, where many users share one address).",
-                    color = Av.dim, fontSize = 11.sp)
+                    color = Av.dim, fontSize = AvType.md)
                 OutlinedTextField(
                     value = key, onValueChange = { key = it.trim().take(80) }, singleLine = true,
-                    placeholder = { Text("x-api-key", color = Av.dim, fontSize = 13.sp) },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Av.text, fontSize = 13.sp, fontFamily = Av.mono),
+                    placeholder = { Text("x-api-key", color = Av.dim, fontSize = AvType.lg) },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono),
                     modifier = Modifier.fillMaxWidth()
                 )
                 AvButton("SAVE KEY") { LiveTrackStore.setApiKey(ctx, key.ifBlank { null }); showKey = false }
@@ -174,21 +173,21 @@ private fun AircraftRow(a: LiveFix, here: Pair<Double, Double>?, onPick: () -> U
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            Text(a.callsign ?: a.reg ?: a.hex.uppercase(), color = if (a.onGround) Av.dim else Av.green, fontSize = 15.sp,
+            Text(a.callsign ?: a.reg ?: a.hex.uppercase(), color = if (a.onGround) Av.dim else Av.green, fontSize = AvType.xl2,
                 fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-            Text(listOfNotNull(a.type, a.reg, a.desc).joinToString(" · ").ifEmpty { a.hex.uppercase() }, color = Av.dim, fontSize = 11.sp, maxLines = 1)
+            Text(listOfNotNull(a.type, a.reg, a.desc).joinToString(" · ").ifEmpty { a.hex.uppercase() }, color = Av.dim, fontSize = AvType.md, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 if (a.onGround) "GROUND" else a.altBaroFt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--",
-                color = Av.text, fontSize = 13.sp, fontFamily = Av.mono
+                color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono
             )
             Text(
                 listOfNotNull(a.gsKt?.let { "${it.roundToInt()} kt" },
                     here?.let { (la, lo) -> "${distanceNm(la, lo, a.lat, a.lon).roundToInt()} NM" }).joinToString(" · "),
-                color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono
+                color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono
             )
         }
-        Text("›", color = Av.cyan, fontSize = 18.sp)
+        Text("›", color = Av.cyan, fontSize = AvType.heading2)
     }
 }

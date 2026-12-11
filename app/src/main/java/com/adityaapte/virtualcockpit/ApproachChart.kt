@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.Ad2Data
 import com.adityaapte.virtualcockpit.navmath.ApproachBuilder
@@ -73,7 +72,7 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
     var night by remember { mutableStateOf(startNight) }
     val pal = if (night) DiagramPalette.NIGHT else DiagramPalette.DAY
     if (appr == null) {
-        Text("RWY $runway: not enough AD 2 data for an ILS picture (threshold or localizer missing).", color = AvInstr.amber, fontSize = 13.sp, modifier = modifier.padding(14.dp))
+        Text("RWY $runway: not enough AD 2 data for an ILS picture (threshold or localizer missing).", color = AvInstr.amber, fontSize = AvType.lg, modifier = modifier.padding(14.dp))
         return
     }
     val ink = pal.text
@@ -82,13 +81,13 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
     Column(modifier.fillMaxSize().background(pal.bg).verticalScroll(rememberScrollState())) {
         // Title block.
         Row(Modifier.fillMaxWidth().background(AvInstr.panel).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("ILS RWY ${appr.runway}", color = AvInstr.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = AvInstr.mono)
-            Text("  ${ad.icao}${appr.category?.let { " · $it" } ?: ""}", color = AvInstr.dim, fontSize = 11.sp, fontFamily = AvInstr.mono, modifier = Modifier.weight(1f))
+            Text("ILS RWY ${appr.runway}", color = AvInstr.text, fontSize = AvType.xxl, fontWeight = FontWeight.Bold, fontFamily = AvInstr.mono)
+            Text("  ${ad.icao}${appr.category?.let { " · $it" } ?: ""}", color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono, modifier = Modifier.weight(1f))
             AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Text(
             "GENERATED · NOT OFFICIAL · NOT FOR NAVIGATION",
-            color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            color = Color.Black, fontSize = AvType.sm, fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth().background(AvInstr.amber).padding(horizontal = 8.dp, vertical = 1.dp),
         )
         // Briefing strip.
@@ -112,7 +111,7 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
                     if (!appr.glideAngleStated) "3.00° glide angle" else null,
                     if (!appr.rdhFromGpPosition) "50 ft TCH" else null,
                 ).joinToString(", "),
-            color = AvInstr.amber, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp),
+            color = AvInstr.amber, fontSize = AvType.md, modifier = Modifier.padding(horizontal = 8.dp),
         )
         // Operational restrictions published in AD 2.19 for this ILS.
         val (locAid, gpAid, dmeAid) = ad.ils(runway)!!
@@ -120,9 +119,9 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             .flatMap { (k, rs) -> rs.map { "$k: $it" } }
         if (restrictions.isNotEmpty()) Accordion(
             "⚠ AIP RESTRICTIONS (${restrictions.size})", color = AvInstr.amber,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, AvInstr.amber.copy(alpha = 0.7f)).background(Color(0x22FFB52E))
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, AvInstr.amber.copy(alpha = 0.7f)).background(AvViz.cautionWash)
         ) {
-            Column { restrictions.forEach { Text("• $it", color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) } }
+            Column { restrictions.forEach { Text("• $it", color = ink, fontSize = AvType.lg, fontWeight = FontWeight.Bold) } }
         }
 
         // Plan view.
@@ -153,26 +152,26 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
             }
             Text(
                 "Glide path crosses " + appr.crossings.joinToString(" · ") { (h, d) -> "${(appr.thrElevFt + h).roundToInt()} ft at ${"%.1f".format(d)} NM" },
-                color = pal.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
+                color = pal.dim, fontSize = AvType.md, modifier = Modifier.padding(top = 4.dp),
             )
                     }
         }
         Accordion("NOT SHOWN · CHECKS · SOURCE", modifier = Modifier.fillMaxWidth()) {
             Column {
-                Text("Minima, missed approach, MSA and fixes: official chart only.", color = AvInstr.amber, fontSize = 12.sp)
+                Text("Minima, missed approach, MSA and fixes: official chart only.", color = AvInstr.amber, fontSize = AvType.base)
                 if (appr.checks.isNotEmpty()) {
-                    Text("CHECKS", color = AvInstr.green, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                    appr.checks.forEach { Text("✓ $it", color = ink, fontSize = 12.sp) }
+                    Text("CHECKS", color = AvInstr.green, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    appr.checks.forEach { Text("✓ $it", color = ink, fontSize = AvType.base) }
                 }
                 if (appr.notes.isNotEmpty()) {
-                    Text("ASSUMPTIONS (*)", color = AvInstr.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-                    appr.notes.forEach { Text("• $it", color = ink, fontSize = 12.sp) }
+                    Text("ASSUMPTIONS (*)", color = AvInstr.amber, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    appr.notes.forEach { Text("• $it", color = ink, fontSize = AvType.base) }
                 }
                 Text(
                     "Source: AAI eAIP ${ad.icao} AD 2.2, 2.12, 2.18, 2.19${amendment?.let { " ($it)" } ?: ""}. Magnetic course uses the AIP variation " +
                         (appr.magVarDeg?.let { "%.1f°%s".format(abs(it), if (it >= 0) "E" else "W") } ?: "(unknown)") +
                         " with its annual change. Altitudes include earth curvature; DME is slant range.",
-                    color = pal.dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
+                    color = pal.dim, fontSize = AvType.md, modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
@@ -185,16 +184,16 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
 @Composable
 private fun BriefBox(title: String, value: String, pal: DiagramPalette, col: Color, sub: String? = null) {
     Column(Modifier.border(1.dp, pal.dim.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 3.dp)) {
-        Text(title, color = pal.dim, fontSize = 10.sp, fontFamily = AvInstr.mono)
-        Text(value, color = if (pal === DiagramPalette.DAY) pal.text else col, fontSize = 15.sp, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold, lineHeight = 16.sp)
-        sub?.let { Text(it, color = pal.dim, fontSize = 10.sp, fontFamily = AvInstr.mono) }
+        Text(title, color = pal.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono)
+        Text(value, color = if (pal === DiagramPalette.DAY) pal.text else col, fontSize = AvType.xl2, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold, lineHeight = AvType.xxl)
+        sub?.let { Text(it, color = pal.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono) }
     }
 }
 
 @Composable
 private fun TableCell(t: String, pal: DiagramPalette, head: Boolean = false, strong: Boolean = false) {
     Text(
-        t, color = if (head) pal.dim else pal.text, fontSize = 12.sp, fontFamily = AvInstr.mono,
+        t, color = if (head) pal.dim else pal.text, fontSize = AvType.base, fontFamily = AvInstr.mono,
         fontWeight = if (strong || head) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
         modifier = Modifier.width(if (head) 72.dp else 46.dp).border(0.5.dp, pal.dim.copy(alpha = 0.35f)).padding(horizontal = 4.dp, vertical = 3.dp),
     )

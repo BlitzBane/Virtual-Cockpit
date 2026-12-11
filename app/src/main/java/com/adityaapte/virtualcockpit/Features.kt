@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.DataSources
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -118,31 +117,31 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
     val off by Features.off.collectAsState()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Switch off anything that looks wrong or isn't useful. It disappears from the screens and the fallback takes over.",
-            color = Av.dim, fontSize = 10.sp)
+            color = Av.dim, fontSize = AvType.sm)
         AppFeature.entries.groupBy { it.channel }.forEach { (channel, list) ->
             val avail = when (channel) {
                 "Display", "Flight Pack", "Internet", "Wi-Fi" -> true
                 else -> channels[channel]
             }
             val status = when (avail) { true -> "available"; false -> "not on this phone"; null -> "checking" }
-            Text("$channel · $status", color = if (avail == false) Av.dim else Av.cyan, fontSize = 12.sp, fontFamily = Av.mono,
+            Text("$channel · $status", color = if (avail == false) Av.dim else Av.cyan, fontSize = AvType.base, fontFamily = Av.mono,
                 modifier = Modifier.padding(top = 6.dp))
             if (channel == "Display") Text("Foldables: the app stays up over the lock screen when you fold. On Samsung, also set Settings › Display › " +
-                "Continue apps on cover screen › Virtual Cockpit, so it carries on without a swipe.", color = Av.dim, fontSize = 9.sp, modifier = Modifier.padding(start = 6.dp))
+                "Continue apps on cover screen › Virtual Cockpit, so it carries on without a swipe.", color = Av.dim, fontSize = AvType.xs, modifier = Modifier.padding(start = 6.dp))
             list.forEach { f ->
                 val on = f.name !in off
                 Row(Modifier.fillMaxWidth().clickable(enabled = avail != false) { Features.set(ctx, f, !on) }.padding(start = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(f.label, color = if (avail == false) Av.dim else Av.text, fontSize = 12.sp)
-                        if (!on || avail == false) Text("Fallback: ${f.fallback}", color = Av.dim, fontSize = 9.sp)
+                        Text(f.label, color = if (avail == false) Av.dim else Av.text, fontSize = AvType.base)
+                        if (!on || avail == false) Text("Fallback: ${f.fallback}", color = Av.dim, fontSize = AvType.xs)
                     }
                     Switch(checked = on && avail != false, enabled = avail != false, onCheckedChange = { Features.set(ctx, f, it) },
                         colors = SwitchDefaults.colors(checkedTrackColor = Av.green))
                 }
             }
         }
-        Text("RESET ALL TO ON", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono,
+        Text("RESET ALL TO ON", color = Av.amber, fontSize = AvType.md, fontFamily = Av.mono,
             modifier = Modifier.clickable { Features.resetAll(ctx) }.padding(vertical = 8.dp))
     }
 }

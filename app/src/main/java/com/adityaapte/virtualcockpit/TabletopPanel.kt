@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -124,13 +123,13 @@ private fun Readout(title: String, value: String?, unit: String, modifier: Modif
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        Text(title, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(title, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, maxLines = 1)
         Text(
             value ?: "---",
             color = if (value == null) Av.red else color,
-            fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
+            fontSize = AvType.displayS, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
         )
-        Text(unit, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(unit, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, maxLines = 1)
     }
 }
 
@@ -146,7 +145,7 @@ private fun BigKey(label: String, modifier: Modifier, color: Color, onClick: () 
     ) {
         Text(
             label,
-            color = color, fontSize = 18.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
+            color = color, fontSize = AvType.heading2, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }

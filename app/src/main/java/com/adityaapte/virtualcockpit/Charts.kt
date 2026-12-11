@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -226,15 +225,15 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text("$icao charts · ${src?.first ?: "no free source known"}", color = AvInstr.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("$icao charts · ${src?.first ?: "no free source known"}", color = AvInstr.text, fontSize = AvType.xl, fontWeight = FontWeight.Bold)
                 Text(status ?: "Open the airport (AD 2 › $icao) and tap each chart PDF you want. ${saved.size} saved.",
-                    color = if (status != null) AvInstr.amber else AvInstr.dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    color = if (status != null) AvInstr.amber else AvInstr.dim, fontSize = AvType.base, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (src == null) {
             Text(
                 "No free official chart source is set up for $icao yet. India (AAI) and the USA (FAA) are supported.",
-                color = AvInstr.dim, fontSize = 13.sp, modifier = Modifier.padding(16.dp)
+                color = AvInstr.dim, fontSize = AvType.lg, modifier = Modifier.padding(16.dp)
             )
             return@Column
         }
@@ -349,7 +348,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
                     loading -> "Reading saved data for ${apt ?: ""}…"
                     else -> "Nothing saved for ${apt ?: "this airport"}. Download the flight pack in Plan while you have internet."
                 },
-                color = AvInstr.dim, fontSize = 13.sp, modifier = Modifier.padding(14.dp)
+                color = AvInstr.dim, fontSize = AvType.lg, modifier = Modifier.padding(14.dp)
             )
             return@Column
         }
@@ -377,7 +376,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
                     AvButton("✕ CLOSE") { full = false }
-                    Text("$id · ${sel?.label ?: ""}", color = AvInstr.text, fontSize = 14.sp, fontFamily = AvInstr.mono, maxLines = 1)
+                    Text("$id · ${sel?.label ?: ""}", color = AvInstr.text, fontSize = AvType.xl, fontFamily = AvInstr.mono, maxLines = 1)
                     Box(Modifier.weight(1f))
                     if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
                 }
@@ -386,7 +385,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
         }
         if (sel is ChartItem.Pdf) Text(
             "Reference only · not for nav · check AIRAC",
-            color = AvInstr.amber, fontSize = 10.sp, maxLines = 1, modifier = Modifier.background(Color(0xFF120E05)).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
+            color = AvInstr.amber, fontSize = AvType.sm, maxLines = 1, modifier = Modifier.background(AvViz.chartBannerBg).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -420,7 +419,7 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
         r.onSuccess { bmp = it; err = null }.onFailure { err = it.message }
     }
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) Color(0xFF0B0D10) else Color.White)
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(if (night) AvViz.chartNightPaper else Color.White)
             .pointerInput(file, page) {
                 // Pinch zooms around the fingers (Aditya, 10 Dec), like the map; drag pans.
                 detectTransformGestures { centroid, pan, zoom, _ ->
@@ -454,7 +453,7 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
         }
         if (pages > 1) Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             AvButton("‹", enabled = page > 0) { page--; scale = 1f; offset = Offset.Zero }
-            Text("${page + 1}/$pages", color = AvInstr.text, fontSize = 13.sp, fontFamily = AvInstr.mono)
+            Text("${page + 1}/$pages", color = AvInstr.text, fontSize = AvType.lg, fontFamily = AvInstr.mono)
             AvButton("›", enabled = page < pages - 1) { page++; scale = 1f; offset = Offset.Zero }
             // Long AD 2 PDFs keep their charts near the end: the slider jumps there quickly.
             androidx.compose.material3.Slider(
