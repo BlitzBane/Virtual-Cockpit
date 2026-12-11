@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LinearProgressIndicator
@@ -146,9 +149,15 @@ fun PlanScreen(
 
     ScreenColumn(modifier) {
         Title("PLAN")
-        Card {
-            Label("MY FLIGHTS")
-            if (plans.isNullOrEmpty()) Text("No flights saved yet. Scan a boarding pass or add one.", color = Av.dim, fontSize = AvType.lg)
+        AvCard(
+            title = "MY FLIGHTS",
+            subtitle = if (plans.isNullOrEmpty()) null else "Tap a flight to view it. ACTIVATE below loads it into GPS NAV.",
+            trailing = plans?.size?.takeIf { it > 0 }?.let { n -> { AvPill("$n SAVED", Av.cyan) } }
+        ) {
+            if (plans.isNullOrEmpty()) AvEmptyState(
+                glyph = "✈", title = "No flights saved yet",
+                body = "Scan your boarding pass, pick one from a file, or add the route by hand. Then download its Flight Pack on Wi-Fi."
+            )
             plans.orEmpty().forEach { p -> androidx.compose.runtime.key(p.id) {
                 val onPhone = remember(p, refresh, packs) { FlightPackDownloader.status(ctx, p) }
                 val st = packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone
@@ -159,7 +168,7 @@ fun PlanScreen(
                         if (p.id == flying?.id) onClear()
                     })
             } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AvButton("SCAN PASS", enabled = !scanning) { scanPass() }
                 AvButton("PASS FROM FILE", enabled = !scanning) { pickFile.launch(arrayOf("image/*", "application/pdf")) }
                 AvButton(if (adding) "CANCEL" else "+ ADD", color = Av.green) { adding = !adding }
@@ -167,7 +176,7 @@ fun PlanScreen(
             if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = AvType.base)
             scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = AvType.base) }
             if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(adopt); adding = false })
-            Text("Boarding passes are read on the phone. The image and your name are not kept.", color = Av.dim, fontSize = AvType.md)
+            Text("Boarding passes are read on the phone. The image and your name are not kept. ETE badges are estimates at $PLAN_TAS_KT kt with no wind.", color = Av.dim, fontSize = AvType.md)
         }
         val p = current
         // Keep GPS NAV's fixes in step with the flight's airway route (found by the pack, or toggled).
@@ -175,39 +184,88 @@ fun PlanScreen(
             if (p != null && matches(p) && dt.from?.ident != "POS" && dt.via != p.activeVia) onSetVia(p.activeVia)
         }
         val onPhone = remember(p, refresh, packs) { p?.let { FlightPackDownloader.status(ctx, it) } }
+        if (p == null && !plans.isNullOrEmpty()) AvCard(title = "SELECTED FLIGHT") {
+            AvEmptyState(glyph = "◎", title = "No flight selected", body = "Tap one of your flights above to see its route, Flight Pack, charts and weather.")
+        }
         if (p != null && onPhone != null) SelectedFlight(nav, p, packs[p.id]?.takeIf { it.running || it.failed > 0 } ?: onPhone,
             onOpenMap = onOpenMap, onActivate = { load(p); onActivate() }, onClear = onClear, onBrowse = { fetching = it })
         PreflightCard(nav, current)
     }
 }
 
+/** Planning cruise speed for the ETE badges (a typical jet block speed). Shown on screen as an estimate. */
+private const val PLAN_TAS_KT = 450
+
+/** Route length along the active routing (airways / as flown / direct), NM. */
+private fun routeNm(p: FlightPlan): Double {
+    val pts = listOf(p.from) + p.activeVia + p.to
+    return (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
+}
+
+private fun eteText(nm: Double): String {
+    val min = (nm / PLAN_TAS_KT * 60).roundToInt()
+    return "~%d:%02d".format(min / 60, min % 60)
+}
+
+@Composable
+private fun packPill(pack: FlightPackDownloader.PackState) = when {
+    pack.running -> AvPill("PACK ${pack.done}/${pack.steps.size}", Av.cyan)
+    pack.failed > 0 -> AvPill("PACK · ${pack.failed} FAILED", Av.amber)
+    pack.done == pack.steps.size -> AvPill("PACK READY", Av.green)
+    else -> AvPill("PACK ${pack.done}/${pack.steps.size}", Av.dim)
+}
+
+/** Saved flight card: ICAO pair, airport names, tabular distance/ETE badges, pack pill, 48 dp delete. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: FlightPackDownloader.PackState, onClick: () -> Unit, onDelete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    Row(
+    val shape = RoundedCornerShape(AvRadius.md)
+    val accent = if (selected) Av.magenta else Av.cyan
+    val nm = remember(p.from, p.to, p.activeVia) { routeNm(p) }
+    Column(
         Modifier.fillMaxWidth()
-            .background(if (selected) Av.raised else Av.panel, RoundedCornerShape(6.dp))
-            .border(1.dp, if (selected) Av.magenta else Av.line, RoundedCornerShape(6.dp))
+            .clip(shape)
+            .background(if (selected) Av.raised else Av.surface)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) Av.magenta else Av.lineSubtle, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(p.title + (p.flight?.let { "  ·  $it" } ?: ""), color = if (selected) Av.magenta else Av.cyan,
-                fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1)
-            val packTxt = when {
-                pack.running -> "Pack downloading ${pack.done}/${pack.steps.size}"
-                pack.failed > 0 -> "Pack: ${pack.failed} failed"
-                pack.done == pack.steps.size -> "Pack ready ✓"
-                else -> "Pack ${pack.done}/${pack.steps.size}"
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(p.from.ident, color = accent, style = AvType.telemetryLarge, maxLines = 1)
+                Text("→", color = Av.muted, style = AvType.telemetryMedium)
+                Text(p.to.ident, color = accent, style = AvType.telemetryLarge, maxLines = 1)
+                p.flight?.let { Text(it, color = Av.dim, style = AvType.labelSmall, maxLines = 1,
+                    modifier = Modifier.border(1.dp, Av.line, RoundedCornerShape(AvRadius.xs)).padding(horizontal = 6.dp, vertical = 2.dp)) }
             }
-            Text(listOfNotNull(p.date, p.seat?.let { "seat $it" }, packTxt, if (active) "GPS NAV ACTIVE" else null).joinToString("  ·  "),
-                color = when { pack.failed > 0 -> Av.amber; pack.done == pack.steps.size -> Av.green; else -> Av.dim }, fontSize = AvType.base, maxLines = 1)
+            if (!confirm) Box(
+                Modifier.size(AvTouch).clip(androidx.compose.foundation.shape.CircleShape).clickable { confirm = true },
+                contentAlignment = Alignment.Center
+            ) { Text("✕", color = Av.dim, style = AvType.telemetryMedium) }
         }
-        if (confirm) {
+        Text("${p.from.name}  →  ${p.to.name}", color = Av.dim, style = AvType.caption, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(end = 10.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${"%,d".format(nm.roundToInt())} NM", color = Av.text, style = AvType.label,
+                modifier = Modifier.background(Av.panel, RoundedCornerShape(AvRadius.xs)).padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(eteText(nm), color = Av.text, style = AvType.label,
+                modifier = Modifier.background(Av.panel, RoundedCornerShape(AvRadius.xs)).padding(horizontal = 8.dp, vertical = 4.dp))
+            packPill(pack)
+            if (active) AvPill("GPS NAV ACTIVE", Av.magenta, filled = true)
+            listOfNotNull(p.date, p.seat?.let { "seat $it" }).takeIf { it.isNotEmpty() }?.let {
+                Text(it.joinToString("  ·  "), color = Av.dim, style = AvType.telemetrySmall, maxLines = 1)
+            }
+        }
+        if (confirm) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Delete ${p.title}?", color = Av.amber, style = AvType.body, modifier = Modifier.weight(1f))
             AvButton("DELETE", color = Av.red) { confirm = false; onDelete() }
             AvButton("NO") { confirm = false }
-        } else Text("✕", color = Av.dim, fontSize = AvType.xxl, modifier = Modifier.clickable { confirm = true }.padding(8.dp))
+        }
     }
 }
 
@@ -324,11 +382,21 @@ private fun SelectedFlight(
 ) {
     val ctx = LocalContext.current
     val dt = nav.directTo
-    Card {
-        Label("SELECTED  ·  ${p.title}")
+    AvCard(title = "SELECTED FLIGHT", accent = Av.magenta, highlighted = true,
+        trailing = p.flight?.let { f -> { AvPill(f, Av.magenta) } }) {
         val dist = distanceNm(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
         val crs = trueToMagnetic(initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon), nav.declinationDeg ?: 0.0)
-        Text("${p.from.name} → ${p.to.name}", color = Av.text, fontSize = AvType.lg, maxLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(p.from.ident, color = Av.text, style = AvType.telemetryLarge.copy(fontSize = AvType.displayS))
+                Text(p.from.name, color = Av.dim, style = AvType.caption, maxLines = 2)
+            }
+            Text("✈", color = Av.magenta, style = AvType.telemetryLarge)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(p.to.ident, color = Av.text, style = AvType.telemetryLarge.copy(fontSize = AvType.displayS))
+                Text(p.to.name, color = Av.dim, style = AvType.caption, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
         if (p.via.isNotEmpty() || p.asFlown.isNotEmpty()) {
             val mode = p.mode
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -354,9 +422,12 @@ private fun SelectedFlight(
                     "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = AvType.sm)
             }
         }
-        Text("${dist.roundToInt()} NM  ·  course ${crs.roundToInt().toString().padStart(3, '0')}°M" +
-            (p.seat?.let { s -> "  ·  seat $s" + (seatSideHint(s)?.let { " ($it)" } ?: "") } ?: ""),
-            color = Av.magenta, fontSize = AvType.lg, fontFamily = Av.mono)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AvBadge("DIST", "${"%,d".format(dist.roundToInt())} NM", color = Av.magenta)
+            AvBadge("COURSE", "${crs.roundToInt().toString().padStart(3, '0')}°M", color = Av.magenta)
+            AvBadge("EST ETE", eteText(routeNm(p)))
+            p.seat?.let { s -> AvBadge("SEAT", s + (seatSideHint(s)?.let { " · $it" } ?: "")) }
+        }
         val loaded = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
         val navOn = dt.isActive && nav.navSource == NavSource.GPS
         val active = navOn && loaded
@@ -472,15 +543,22 @@ private fun PreflightCard(nav: NavData, plan: FlightPlan?) {
         unrestricted to "Battery use: Unrestricted (Settings › Flight recorder)",
         (nav.recording || prefsAutoRecord(ctx)) to "Recorder: AUTO on, or tap REC at the gate"
     )
-    Card {
-        Label("PRE-FLIGHT CHECKLIST")
-        items.forEach { (ok, t) ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (ok) "✓" else "!", color = if (ok) Av.green else Av.amber, fontSize = AvType.xl, fontWeight = FontWeight.Bold)
-                Text(t, color = if (ok) Av.text else Av.amber, fontSize = AvType.lg)
+    val ready = items.count { it.first }
+    AvCard(title = "PRE-FLIGHT CHECKLIST", subtitle = "Then: airplane mode on, location left on.",
+        trailing = { AvPill("$ready/${items.size} READY", if (ready == items.size) Av.green else Av.amber, filled = ready == items.size) }) {
+        items.forEachIndexed { i, (ok, t) ->
+            if (i > 0) AvDivider()
+            Row(Modifier.fillMaxWidth().heightIn(min = AvTouch), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val c = if (ok) Av.green else Av.amber
+                Box(
+                    Modifier.size(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (ok) c else c.copy(alpha = 0.12f))
+                        .border(1.5.dp, c, androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Text(if (ok) "✓" else "!", color = if (ok) Av.onAccent else c, style = AvType.label) }
+                Text(t, color = if (ok) Av.text else Av.amber, style = AvType.bodyLarge, modifier = Modifier.weight(1f))
             }
         }
-        Text("Then: airplane mode on, location left on.", color = Av.dim, fontSize = AvType.base)
     }
 }
 
@@ -509,17 +587,7 @@ private fun Title(t: String) =
 
 @Composable
 private fun Label(t: String) =
-    Text(t, color = Av.green, fontSize = AvType.base, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+    Text(t, color = Av.green, style = AvType.section, modifier = Modifier.padding(top = 4.dp))
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(Av.panel, RoundedCornerShape(8.dp))
-            .border(1.dp, Av.line, RoundedCornerShape(8.dp))
-            .padding(14.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-    }
-}
+private fun Card(content: @Composable () -> Unit) = AvCard { content() }
