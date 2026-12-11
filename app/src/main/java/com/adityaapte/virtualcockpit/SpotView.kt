@@ -23,6 +23,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -295,6 +296,22 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
 
     // ---------- aircraft (procedural) ----------
     private var aVbo = 0; private var aCount = 0; private var aShape: SpotView.Shape? = null
+    private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
+    private var lightsAt: PlaneMesh.Lights? = null
+    /** Where the drawn model came from ("procedural" or "asset:models/<class>.obj"), for DIAG. */
+    @Volatile var modelSource = "procedural"
+        private set
+    private var progPts = 0; private var progShadow = 0
+    private var ptsVbo = 0; private var shadowVbo = 0
+    // Contrail puffs: lat, lon, alt (m), birth time (s). World-anchored so a terrain recentre does not move them.
+    private val trail = ArrayDeque<DoubleArray>()
+    private var trailLastS = 0.0
+    // Camera spring (critically damped exponential): offsets from the aircraft, up vector and FOV.
+    private var camInit = false
+    private val sEye = DoubleArray(3); private val sAt = DoubleArray(3); private val sUp = doubleArrayOf(0.0, 1.0, 0.0)
+    private var sFov = 55.0
+    private var lastCam: SpotView.Cam? = null
+    private var camSwitchNs = 0L; private var lastFrameNs = 0L
     private var shapeLen = 38.0
 
     // ---------- GL programs ----------
@@ -307,6 +324,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progTerrain = program(TERRAIN_VS, TERRAIN_FS)
         progPlane = program(PLANE_VS, PLANE_FS)
         progSky = program(SKY_VS, SKY_FS)
+        progPts = program(PTS_VS, PTS_FS)
+        progShadow = program(SHADOW_VS, SHADOW_FS)
+        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
@@ -316,7 +336,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val f = FloatArray(1); GLES30.glGetFloatv(MAX_TEXTURE_MAX_ANISOTROPY_EXT, f, 0); f[0]
         } else 1f
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        // No back-face culling: the procedural model's windings are not all outward; lighting flips per side.
+        // Culling is enabled only while the aircraft is drawn: its parts are closed with outward winding.
         GLES30.glDisable(GLES30.GL_CULL_FACE)
     }
 
@@ -340,7 +360,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
         // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
-        val gear = 2.6 * shapeLen / 38.0
+        val gear = PlaneMesh.gearDepth(p0.shape)
         val g = mesh?.groundM(p0.lat, p0.lon)
         val p = p0.copy(altM = com.adityaapte.virtualcockpit.navmath.SpotGround.aircraftAltM(p0.altM, g, gear, p0.onGround))
         groundDrawn = g != null && p.altM <= g + gear + 0.01
@@ -402,6 +422,31 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val dist = sqrt((eye[0] - ax) * (eye[0] - ax) + (eye[1] - ay) * (eye[1] - ay) + (eye[2] - az) * (eye[2] - az))
                 fov = Math.toDegrees(2 * atan(45.0 * scale * zoom / max(1.0, dist))).coerceIn(1.5, 60.0)
             }
+        }
+
+        // Spring-damped camera: offsets from the aircraft, up and FOV ease towards the target, quickly
+        // while orbiting and gently for ~1.5 s after a CHASE/WING/TOWER/TOP switch.
+        run {
+            val nowNs = System.nanoTime()
+            val dt = if (lastFrameNs == 0L) 0.0 else ((nowNs - lastFrameNs) / 1e9).coerceIn(0.0, 0.1)
+            lastFrameNs = nowNs
+            if (cam != lastCam) { lastCam = cam; camSwitchNs = nowNs }
+            val since = (nowNs - camSwitchNs) / 1e9
+            val rate = if (since < 1.5) 4.5 else if (cam == SpotView.Cam.WING) 40.0 else 14.0
+            val k = 1.0 - exp(-rate * dt)
+            val a = doubleArrayOf(ax, ay, az)
+            val jump = abs(eye[0] - a[0] - sEye[0]) + abs(eye[1] - a[1] - sEye[1]) + abs(eye[2] - a[2] - sEye[2]) > 30_000
+            for (i in 0..2) {
+                val te = eye[i] - a[i]; val ta = at[i] - a[i]
+                if (!camInit || jump) { sEye[i] = te; sAt[i] = ta; sUp[i] = up[i] }
+                else { sEye[i] += (te - sEye[i]) * k; sAt[i] += (ta - sAt[i]) * k; sUp[i] += (up[i] - sUp[i]) * k }
+                eye[i] = a[i] + sEye[i]; at[i] = a[i] + sAt[i]
+            }
+            if (!camInit || jump) sFov = fov else sFov += (fov - sFov) * k
+            camInit = true
+            val ul = sqrt(sUp[0] * sUp[0] + sUp[1] * sUp[1] + sUp[2] * sUp[2])
+            if (ul > 1e-3) up = doubleArrayOf(sUp[0] / ul, sUp[1] / ul, sUp[2] / ul)
+            fov = sFov
         }
 
         // The camera never goes under the ground either (low chase, tower spot).
@@ -474,19 +519,40 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         Matrix.rotateM(model, 0, p.pitchDeg.toFloat(), 1f, 0f, 0f)
         Matrix.rotateM(model, 0, (-p.rollDeg).toFloat(), 0f, 0f, 1f)
         Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
+        val agl = p.altM - (g ?: 0.0) - gear
+        val tS = android.os.SystemClock.elapsedRealtime() / 1000.0
+        val dayL = dayLight(night)
+
+        // Soft contact shadow on the ground under the aircraft, fading out by 150 m above it.
+        if (g != null && agl < 150.0) drawShadow(ax, g, az, hdg, (1.0 - agl / 150.0).coerceIn(0.0, 1.0) * 0.55 * dayL)
+
         GLES30.glUseProgram(progPlane)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
         val sEl = Math.toRadians(max(p.sunElDeg, 8.0)); val sAz = Math.toRadians(p.sunAzDeg)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), dayLight(night))
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), dayL)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+        val sc = sunColour(night)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSky"), sky[0], sky[1], sky[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uHor"), horizon[0], horizon[1], horizon[2])
+        // Gear down below 600 m above the ground (approach / on the runway), up in the climb and cruise.
+        val gearDown = (p.onGround || agl < 600.0) && gVbo != 0
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, if (gearDown) gVbo else aVbo)
         GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
         GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
         GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, aCount)
+        GLES30.glEnable(GLES30.GL_CULL_FACE); GLES30.glCullFace(GLES30.GL_BACK); GLES30.glFrontFace(GLES30.GL_CCW)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, if (gearDown) gCount else aCount)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisableVertexAttribArray(2)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+
+        // Contrails at cruise (jets above 7,500 m), then the aircraft's lights.
+        updateTrail(p, ax, ay, az, lat0, lon0, tS)
+        drawTrail(lat0, lon0, fov, tS, dayL)
+        drawLights(p, agl, fov, tS, night)
 
         val dump = dumpTo
         if (diagOn || dump != null) {
@@ -634,7 +700,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        if (maxAniso > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, TEXTURE_MAX_ANISOTROPY_EXT, maxAniso.coerceAtMost(8f))
+        if (maxAniso > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, TEXTURE_MAX_ANISOTROPY_EXT, maxAniso.coerceAtMost(16f))
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -642,14 +708,142 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     }
 
     private fun buildPlane(s: SpotView.Shape) {
-        val b = PlaneMesh.build(s)
+        // Bundled studio model if present (assets/models/<class>.obj), else the procedural mesh.
+        val (up, src) = AircraftModels.load(ctx, s, gearDown = false)
+        val (down, _) = AircraftModels.load(ctx, s, gearDown = true)
+        modelSource = src
         shapeLen = PlaneMesh.length(s)
-        if (aVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); aVbo = x[0] }
+        lightsAt = PlaneMesh.lights(s)
+        if (aVbo == 0) { val x = IntArray(2); GLES30.glGenBuffers(2, x, 0); aVbo = x[0]; gVbo = x[1] }
+        if (gVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); gVbo = x[0] }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, b.size * 4, fb(b), GLES30.GL_STATIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, up.size * 4, fb(up), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, down.size * 4, fb(down), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        aCount = b.size / 9
+        aCount = up.size / 9; gCount = down.size / 9
         aShape = s
+        trail.clear()
+    }
+
+    /** Sun/moon light colour: white by day, warm at dusk, dim blue moonlight at night. */
+    private fun sunColour(sunEl: Double): FloatArray {
+        val day = floatArrayOf(1.0f, 0.97f, 0.92f); val dusk = floatArrayOf(1.0f, 0.62f, 0.38f); val moon = floatArrayOf(0.30f, 0.36f, 0.52f)
+        fun mix(a: FloatArray, b: FloatArray, f: Double) = FloatArray(3) { (a[it] + (b[it] - a[it]) * f.coerceIn(0.0, 1.0)).toFloat() }
+        return when { sunEl >= 10 -> day; sunEl >= -2 -> mix(dusk, day, (sunEl + 2) / 12); else -> mix(moon, dusk, (sunEl + 10) / 8) }
+    }
+
+    private fun pxPerMetreAtUnitW(fov: Double) = (height / (2.0 * kotlin.math.tan(Math.toRadians(fov) / 2))).toFloat()
+
+    /** Draws point sprites: x y z r g b a size(m) per point, [additive] for lights. */
+    private fun drawPoints(data: FloatArray, matrix: FloatArray, fov: Double, additive: Boolean) {
+        if (data.isEmpty()) return
+        if (ptsVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); ptsVbo = x[0] }
+        GLES30.glUseProgram(progPts)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPts, "uMVP"), 1, false, matrix, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPts, "uPx"), pxPerMetreAtUnitW(fov))
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ptsVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, fb(data), GLES30.GL_STREAM_DRAW)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 32, 0)
+        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, 32, 12)
+        GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 32, 28)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        if (additive) GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE) else GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, data.size / 8)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    /**
+     * Nav lights (port red, starboard green, tail white), red anti-collision beacons (top/bottom,
+     * alternating 1 Hz), white double-flash wingtip strobes and landing lights below 2,500 m AGL.
+     * Glow sizes are in metres, bigger at night when they matter.
+     */
+    private fun drawLights(p: SpotView.Pose, agl: Double, fov: Double, tS: Double, sunEl: Double) {
+        val L = lightsAt ?: return
+        val nightK = (1.0 - ((sunEl + 4) / 12).coerceIn(0.0, 1.0)).toFloat()   // 0 day .. 1 night
+        val base = L.len / 38f
+        val out = ArrayList<Float>(96)
+        fun put(b: FloatArray, r: Float, g: Float, bl: Float, a: Float, size: Float) {
+            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a; out += size
+        }
+        val nav = (1.4f + 2.6f * nightK) * base
+        put(L.navLeft, 1f, 0.12f, 0.10f, 1f, nav)
+        put(L.navRight, 0.15f, 1f, 0.35f, 1f, nav)
+        put(L.navTail, 1f, 1f, 1f, 0.9f, nav * 0.8f)
+        val beat = tS % 1.0
+        if (beat < 0.12) put(L.beaconTop, 1f, 0.10f, 0.05f, 1f, (2.2f + 3.5f * nightK) * base)
+        if (beat in 0.5..0.62) put(L.beaconBottom, 1f, 0.10f, 0.05f, 1f, (2.2f + 3.5f * nightK) * base)
+        val sb = tS % 1.2
+        if (sb < 0.05 || sb in 0.15..0.20) {
+            put(L.navLeft, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            put(L.navRight, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+        }
+        if (p.onGround || agl < 2500.0) L.landing.forEach { put(it, 1f, 0.97f, 0.88f, 1f, (2.5f + 7f * nightK) * base) }
+        drawPoints(out.toFloatArray(), mvp, fov, additive = true)
+    }
+
+    private fun updateTrail(p: SpotView.Pose, ax: Double, ay: Double, az: Double, lat0: Double, lon0: Double, tS: Double) {
+        while (trail.isNotEmpty() && tS - trail.first()[3] > 18.0) trail.removeFirst()
+        val L = lightsAt ?: return
+        val jet = p.shape != SpotView.Shape.TURBOPROP
+        if (!jet || p.onGround || p.altM < 7500.0 || tS - trailLastS < 0.08) return
+        trailLastS = tS
+        val mx = mPerDegLon(lat0)
+        for (e in L.exhausts) {
+            val w = bodyDir(p, doubleArrayOf(e[0].toDouble(), e[1].toDouble(), e[2].toDouble()))
+            val x = ax + w[0]; val y = ay + w[1]; val z = az + w[2]
+            trail.addLast(doubleArrayOf(lat0 - z / mPerDegLat, lon0 + x / mx, y, tS))
+        }
+        while (trail.size > 1200) trail.removeFirst()
+    }
+
+    /** Contrail puffs: thin and bright at the engines, spreading and fading over ~18 s. */
+    private fun drawTrail(lat0: Double, lon0: Double, fov: Double, tS: Double, dayL: Float) {
+        if (trail.isEmpty()) return
+        val mx = mPerDegLon(lat0)
+        val span = lightsAt?.span ?: 35f
+        val out = FloatArray(trail.size * 8); var i = 0
+        for (q in trail) {
+            val age = ((tS - q[3]) / 18.0).toFloat().coerceIn(0f, 1f)
+            val fadeIn = ((tS - q[3]) / 0.6).toFloat().coerceIn(0f, 1f)
+            out[i++] = ((q[1] - lon0) * mx).toFloat(); out[i++] = q[2].toFloat(); out[i++] = (-(q[0] - lat0) * mPerDegLat).toFloat()
+            out[i++] = 0.95f * dayL; out[i++] = 0.96f * dayL; out[i++] = 0.98f * dayL
+            out[i++] = 0.45f * (1f - age) * (1f - age) * fadeIn
+            out[i++] = span * (0.04f + 0.22f * age)
+        }
+        drawPoints(out, vp, fov, additive = false)
+    }
+
+    /** Elliptical soft shadow on the ground under the aircraft (span x length), heading-aligned. */
+    private fun drawShadow(ax: Double, groundM: Double, az: Double, hdg: Double, alpha: Double) {
+        if (alpha <= 0.01) return
+        if (shadowVbo == 0) {
+            val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); shadowVbo = x[0]
+            val q = floatArrayOf(-1f, 0f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, -1f, 0f, -1f, 1f, 0f, 1f, -1f, 0f, 1f)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, shadowVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, q.size * 4, fb(q), GLES30.GL_STATIC_DRAW)
+        }
+        val L = lightsAt
+        Matrix.setIdentityM(tmp, 0)
+        Matrix.translateM(tmp, 0, ax.toFloat(), (groundM + 0.25).toFloat(), az.toFloat())
+        Matrix.rotateM(tmp, 0, (-hdg).toFloat(), 0f, 1f, 0f)
+        Matrix.scaleM(tmp, 0, (L?.span ?: 35f) * 0.5f, 1f, (L?.len ?: 38f) * 0.5f)
+        val m = FloatArray(16); Matrix.multiplyMM(m, 0, vp, 0, tmp, 0)
+        GLES30.glUseProgram(progShadow)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progShadow, "uMVP"), 1, false, m, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progShadow, "uA"), alpha.toFloat())
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, shadowVbo)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
     }
 
     /** Body (x right, y up, z aft) to world offset, same rotation order as the model matrix. */
@@ -681,6 +875,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glAttachShader(p, shader(GLES30.GL_VERTEX_SHADER, vs)); GLES30.glAttachShader(p, shader(GLES30.GL_FRAGMENT_SHADER, fs))
         GLES30.glBindAttribLocation(p, 0, "aPos"); GLES30.glBindAttribLocation(p, 1, "aCol"); GLES30.glBindAttribLocation(p, 2, "aNrm")
         GLES30.glBindAttribLocation(p, 2, "aUv"); GLES30.glBindAttribLocation(p, 3, "aShade")
+        GLES30.glBindAttribLocation(p, 3, "aSize")
         GLES30.glLinkProgram(p)
         return p
     }
@@ -732,19 +927,53 @@ void main() {
         private const val PLANE_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec3 aNrm;
 uniform mat4 uMVP; uniform mat4 uModel;
-out vec3 vCol; out vec3 vN;
-void main() { vCol = aCol; vN = mat3(uModel) * aNrm; gl_Position = uMVP * vec4(aPos, 1.0); }"""
+out vec3 vCol; out vec3 vN; out vec3 vW;
+void main() { vCol = aCol; vN = mat3(uModel) * aNrm; vW = (uModel * vec4(aPos, 1.0)).xyz; gl_Position = uMVP * vec4(aPos, 1.0); }"""
+        // Blinn-Phong with a hemisphere sky/ground ambient, Fresnel-ish rim and a metallic highlight.
         private const val PLANE_FS = """#version 300 es
 precision mediump float;
-in vec3 vCol; in vec3 vN;
-uniform vec3 uSun; uniform float uLight;
+in vec3 vCol; in vec3 vN; in vec3 vW;
+uniform vec3 uSun; uniform float uLight; uniform vec3 uEye; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uHor;
 out vec4 o;
 void main() {
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
-  float l = 0.38 + 0.62 * max(dot(n, normalize(uSun)), 0.0) + 0.12 * max(n.y, 0.0);
-  o = vec4(vCol * l * uLight, 1.0);
+  vec3 l = normalize(uSun);
+  vec3 v = normalize(uEye - vW);
+  vec3 h = normalize(l + v);
+  float diff = max(dot(n, l), 0.0);
+  vec3 ground = vec3(0.32, 0.29, 0.25) * uLight;
+  vec3 hemi = mix(ground, mix(uHor, uSky, 0.5), n.y * 0.5 + 0.5);
+  float lum = dot(vCol, vec3(0.299, 0.587, 0.114));
+  float shininess = mix(140.0, 48.0, lum);          // glass/metal tighter, paint broader
+  float specK = mix(0.9, 0.45, lum);
+  float spec = pow(max(dot(n, h), 0.0), shininess) * specK * step(0.0, diff);
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.22;
+  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80) + uSunCol * spec + uHor * rim;
+  o = vec4(c * mix(0.75, 1.0, uLight), 1.0);
 }"""
+        private const val PTS_VS = """#version 300 es
+in vec3 aPos; in vec4 aCol; in float aSize;
+uniform mat4 uMVP; uniform float uPx;
+out vec4 vCol;
+void main() { vCol = aCol; gl_Position = uMVP * vec4(aPos, 1.0); gl_PointSize = clamp(aSize * uPx / max(gl_Position.w, 0.1), 1.5, 220.0); }"""
+        // Soft round sprite: bright core with a gaussian halo.
+        private const val PTS_FS = """#version 300 es
+precision mediump float;
+in vec4 vCol; out vec4 o;
+void main() {
+  vec2 d = gl_PointCoord * 2.0 - 1.0; float r2 = dot(d, d);
+  if (r2 > 1.0) discard;
+  float a = exp(-r2 * 4.0) + 0.6 * exp(-r2 * 40.0);
+  o = vec4(vCol.rgb, vCol.a * clamp(a, 0.0, 1.0));
+}"""
+        private const val SHADOW_VS = """#version 300 es
+in vec3 aPos; uniform mat4 uMVP; out vec2 vUv;
+void main() { vUv = aPos.xz; gl_Position = uMVP * vec4(aPos, 1.0); }"""
+        private const val SHADOW_FS = """#version 300 es
+precision mediump float;
+in vec2 vUv; uniform float uA; out vec4 o;
+void main() { float r = length(vUv); o = vec4(0.0, 0.0, 0.0, uA * (1.0 - smoothstep(0.25, 1.0, r))); }"""
         private const val SKY_VS = """#version 300 es
 out vec2 vNdc;
 void main() {
@@ -761,114 +990,12 @@ void main() {
   vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
   float e = clamp(d.y, -0.2, 1.0);
   vec3 c = e > 0.0 ? mix(uHor, uZen, pow(e, 0.55)) : uHor * (1.0 + e);
+  // Aerial haze: a bright, slightly sun-tinted band hugging the horizon.
+  float sunSide = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0);
+  c = mix(c, uHor * 1.06 + vec3(0.06, 0.04, 0.0) * sunSide * step(-0.1, uSun.y), exp(-abs(e) * 18.0) * 0.55);
   float s = max(dot(d, normalize(uSun)), 0.0);
   c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 1.5 + pow(s, 12.0) * 0.18) * step(-0.05, uSun.y);
   o = vec4(c, 1.0);
 }"""
-    }
-}
-
-/**
- * Procedural low-poly aircraft, metres, body frame x right / y up / z aft (nose at -z). Interleaved
- * position, colour, normal (9 floats per vertex, flat-shaded triangles). Generic white with grey wings:
- * no airline liveries or logos.
- */
-object PlaneMesh {
-    private data class Dims(val len: Double, val span: Double, val r: Double, val sweep: Double, val engines: Int,
-                            val rearEngines: Boolean = false, val highWing: Boolean = false, val props: Boolean = false, val tTail: Boolean = false)
-
-    private fun dims(s: SpotView.Shape) = when (s) {
-        SpotView.Shape.NARROW -> Dims(38.0, 35.0, 2.0, 25.0, 2)
-        SpotView.Shape.WIDE -> Dims(64.0, 62.0, 3.0, 31.0, 2)
-        SpotView.Shape.QUAD -> Dims(70.0, 68.0, 3.2, 37.0, 4)
-        SpotView.Shape.REGIONAL -> Dims(32.0, 27.0, 1.5, 24.0, 2, rearEngines = false)
-        SpotView.Shape.TURBOPROP -> Dims(27.0, 27.0, 1.4, 3.0, 2, highWing = true, props = true, tTail = true)
-        SpotView.Shape.BIZJET -> Dims(21.0, 20.0, 1.1, 28.0, 2, rearEngines = true, tTail = true)
-    }
-    fun length(s: SpotView.Shape) = dims(s).len
-
-    private val white = floatArrayOf(0.94f, 0.95f, 0.97f)
-    private val grey = floatArrayOf(0.72f, 0.74f, 0.77f)
-    private val dark = floatArrayOf(0.30f, 0.32f, 0.36f)
-    private val tail = floatArrayOf(0.16f, 0.32f, 0.62f)
-    private val glass = floatArrayOf(0.08f, 0.10f, 0.14f)
-
-    fun build(s: SpotView.Shape): FloatArray {
-        val d = dims(s)
-        val out = ArrayList<Float>(30_000)
-        fun tri(a: DoubleArray, b: DoubleArray, c: DoubleArray, col: FloatArray, twoSided: Boolean = false) {
-            val ux = b[0] - a[0]; val uy = b[1] - a[1]; val uz = b[2] - a[2]
-            val vx = c[0] - a[0]; val vy = c[1] - a[1]; val vz = c[2] - a[2]
-            var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
-            val l = sqrt(nx * nx + ny * ny + nz * nz).takeIf { it > 1e-9 } ?: return
-            nx /= l; ny /= l; nz /= l
-            for (p in arrayOf(a, b, c)) { out += p[0].toFloat(); out += p[1].toFloat(); out += p[2].toFloat(); out += col[0]; out += col[1]; out += col[2]; out += nx.toFloat(); out += ny.toFloat(); out += nz.toFloat() }
-            if (twoSided) tri(a, c, b, col)
-        }
-        fun quad(a: DoubleArray, b: DoubleArray, c: DoubleArray, e: DoubleArray, col: FloatArray, twoSided: Boolean = false) { tri(a, b, c, col, twoSided); tri(a, c, e, col, twoSided) }
-        fun p(x: Double, y: Double, z: Double) = doubleArrayOf(x, y, z)
-
-        // Fuselage: rings along z (nose -L/2 .. tail +L/2), radius profile with a pointed nose and an upswept tail.
-        val L = d.len; val R = d.r; val seg = 14
-        val stations = listOf(-0.50 to 0.0, -0.47 to 0.45, -0.43 to 0.78, -0.38 to 0.95, -0.32 to 1.0, 0.22 to 1.0, 0.36 to 0.72, 0.47 to 0.32, 0.50 to 0.12)
-        fun ring(t: Double, k: Double): List<DoubleArray> {
-            val z = t * L; val lift = if (t > 0.2) (t - 0.2) / 0.3 * R * 0.55 else 0.0
-            return (0 until seg).map { i -> val a = 2 * PI * i / seg; p(R * k * cos(a), R * k * sin(a) * 1.05 + lift, z) }
-        }
-        for (j in 0 until stations.size - 1) {
-            val r1 = ring(stations[j].first, stations[j].second); val r2 = ring(stations[j + 1].first, stations[j + 1].second)
-            for (i in 0 until seg) {
-                val i2 = (i + 1) % seg
-                val col = if (j == 1 && i in 2..4) glass else white
-                quad(r1[i], r1[i2], r2[i2], r2[i], col)
-            }
-        }
-        // Wings: swept trapezoids with thickness, root at the fuselage, slight dihedral.
-        val rootChord = L * 0.17; val tipChord = rootChord * 0.3; val half = d.span / 2
-        val wy = if (d.highWing) R * 0.95 else -R * 0.45
-        val wz = -L * 0.02 + (if (d.highWing) -L * 0.05 else 0.0)
-        val sw = Math.toRadians(d.sweep); val dih = if (d.highWing) 0.0 else Math.toRadians(5.0)
-        for (side in intArrayOf(-1, 1)) {
-            val tipZ = wz + half * kotlin.math.tan(sw); val tipY = wy + half * sin(dih)
-            val th = R * 0.18
-            val a = p(0.0, wy, wz - rootChord / 2); val b = p(side * half, tipY, tipZ - tipChord / 2)
-            val c = p(side * half, tipY, tipZ + tipChord / 2); val e = p(0.0, wy, wz + rootChord / 2)
-            val at = p(0.0, wy + th, wz - rootChord / 2); val bt = p(side * half, tipY + th * 0.4, tipZ - tipChord / 2)
-            val ct = p(side * half, tipY + th * 0.4, tipZ + tipChord / 2); val et = p(0.0, wy + th, wz + rootChord / 2)
-            if (side > 0) { quad(at, et, ct, bt, grey); quad(a, b, c, e, grey); quad(a, at, bt, b, grey); quad(e, c, ct, et, grey) }
-            else { quad(at, bt, ct, et, grey); quad(a, e, c, b, grey); quad(a, b, bt, at, grey); quad(e, et, ct, c, grey) }
-            // Winglet / tip
-            quad(c, b, p(side * half, tipY + R * 0.9, tipZ + tipChord * 0.3), p(side * half, tipY + R * 0.9, tipZ + tipChord * 0.6), grey, twoSided = true)
-        }
-        // Tailplane
-        val hsHalf = d.span * 0.18; val hsChord = rootChord * 0.55; val tz = L * 0.42
-        val hy = if (d.tTail) R * 3.2 else R * 0.35
-        for (side in intArrayOf(-1, 1)) {
-            quad(p(0.0, hy, tz - hsChord / 2), p(side * hsHalf, hy + 0.2, tz + hsChord * 0.1), p(side * hsHalf, hy + 0.2, tz + hsChord * 0.45), p(0.0, hy, tz + hsChord / 2), grey, twoSided = true)
-        }
-        // Fin (tail colour)
-        val finH = R * 3.3; val finChord = rootChord * 0.75
-        quad(p(0.0, R * 0.8, tz - finChord * 0.55), p(0.0, R * 0.8 + finH, tz + finChord * 0.1), p(0.0, R * 0.8 + finH, tz + finChord * 0.45), p(0.0, R * 0.8, tz + finChord * 0.45), tail, twoSided = true)
-        // Engines: short cylinders (nacelles) under the wing, on the rear fuselage, or props on a high wing.
-        fun nacelle(cx: Double, cy: Double, cz: Double, er: Double, len: Double) {
-            val n = 10
-            val front = (0 until n).map { i -> val a = 2 * PI * i / n; p(cx + er * cos(a), cy + er * sin(a), cz - len / 2) }
-            val back = (0 until n).map { i -> val a = 2 * PI * i / n; p(cx + er * 0.8 * cos(a), cy + er * 0.8 * sin(a), cz + len / 2) }
-            for (i in 0 until n) { val j = (i + 1) % n; quad(front[i], front[j], back[j], back[i], grey) }
-            for (i in 1 until n - 1) tri(front[0], front[i + 1], front[i], dark)
-        }
-        val er = R * (if (d.props) 0.38 else 0.55); val el = L * (if (d.props) 0.12 else 0.11)
-        val spots = when {
-            d.rearEngines -> listOf(-(R + er * 1.1), R + er * 1.1).map { Triple(it, R * 0.5, L * 0.28) }
-            d.engines == 4 -> listOf(-0.62, -0.34, 0.34, 0.62).map { f -> Triple(f * half, wy - er * 0.9 + abs(f) * half * sin(dih), wz + abs(f) * half * kotlin.math.tan(sw) - el * 0.6) }
-            else -> listOf(-0.33, 0.33).map { f -> Triple(f * half, wy + (if (d.highWing) -er * 0.2 else -er * 0.9) + abs(f) * half * sin(dih), wz + abs(f) * half * kotlin.math.tan(sw) - el * 0.6) }
-        }
-        spots.forEach { (x, y, z) -> nacelle(x, y, z, er, el) }
-        if (d.props) spots.forEach { (x, y, z) ->
-            val pz = z - el / 2 - 0.15; val pr = R * 1.3
-            quad(p(x - pr, y - 0.08, pz), p(x + pr, y - 0.08, pz), p(x + pr, y + 0.08, pz), p(x - pr, y + 0.08, pz), dark, twoSided = true)
-            quad(p(x - 0.08, y - pr, pz), p(x + 0.08, y - pr, pz), p(x + 0.08, y + pr, pz), p(x - 0.08, y + pr, pz), dark, twoSided = true)
-        }
-        return out.toFloatArray()
     }
 }

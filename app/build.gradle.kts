@@ -89,6 +89,8 @@ ksp {
 }
 
 dependencies {
+    // FORGE: JVM tests for the procedural aircraft mesh and OBJ loader.
+    testImplementation(libs.junit)
     implementation(project(":core:flightdata"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
