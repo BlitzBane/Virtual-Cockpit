@@ -67,7 +67,11 @@ object PfdPalettes {
         roseBg = Color(0xFF0C1118), roseRing = Color(0x60FFFFFF), terrainRed = Color(0xAAE0201B), terrainAmber = Color(0x99E6B800),
     )
 
-    fun of(mode: AvThemeMode): PfdPalette = when (mode) {
+    fun of(mode: AvThemeMode): PfdPalette =
+        if (AvThemeState.glassDeck) com.adityaapte.virtualcockpit.ui.reimagined.theme.GlassBridge.pfd(mode) else legacy(mode)
+
+    /** The classic (pre-GLASS DECK) PFD palette. */
+    fun legacy(mode: AvThemeMode): PfdPalette = when (mode) {
         AvThemeMode.GLASS_DARK -> GlassDark
         AvThemeMode.NIGHT_NVG -> NightNvg
         AvThemeMode.DAYLIGHT -> Daylight

@@ -102,7 +102,11 @@ object AvPalettes {
         onAccent = Color(0xFFFFFFFF), isLight = true,
     )
 
-    fun of(mode: AvThemeMode): AvColors = when (mode) {
+    fun of(mode: AvThemeMode): AvColors =
+        if (AvThemeState.glassDeck) com.adityaapte.virtualcockpit.ui.reimagined.theme.GlassBridge.av(mode) else legacy(mode)
+
+    /** The classic (pre-GLASS DECK) palette for a mode. */
+    fun legacy(mode: AvThemeMode): AvColors = when (mode) {
         AvThemeMode.GLASS_DARK -> GlassDark
         AvThemeMode.NIGHT_NVG -> NightNvg
         AvThemeMode.DAYLIGHT -> Daylight
@@ -115,6 +119,9 @@ object AvThemeState {
     private const val KEY = "theme_mode"
     var mode by mutableStateOf(AvThemeMode.GLASS_DARK)
         private set
+
+    /** True while the GLASS DECK root is composed: Av.* / AvType / PfdTheme derive from the glass theme. */
+    var glassDeck by mutableStateOf(false)
 
     fun load(ctx: Context) {
         val name = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getString(KEY, null)
@@ -147,21 +154,22 @@ val AvTouch = 48.dp
  * tabular numerals ("tnum") so digits never jitter as values change.
  */
 object AvType {
-    private val sans = FontFamily.SansSerif
-    private val mono = FontFamily.Monospace
+    private val glass get() = AvThemeState.glassDeck
+    private val sans: FontFamily get() = if (glass) com.adityaapte.virtualcockpit.ui.reimagined.theme.GlassFonts.sans else FontFamily.SansSerif
+    private val mono: FontFamily get() = if (glass) com.adityaapte.virtualcockpit.ui.reimagined.theme.GlassFonts.mono else FontFamily.Monospace
     private const val TNUM = "tnum"
 
-    val display = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = 0.5.sp)
-    val title = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 1.sp)
-    val section = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 1.sp)
-    val body = TextStyle(fontFamily = sans, fontSize = 13.sp, lineHeight = 18.sp)
-    val bodyLarge = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
-    val label = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp, fontFeatureSettings = TNUM)
-    val labelSmall = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = TNUM)
-    val caption = TextStyle(fontFamily = sans, fontSize = 12.sp, lineHeight = 16.sp)
-    val telemetryLarge = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp, fontFeatureSettings = TNUM)
-    val telemetryMedium = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp, fontFeatureSettings = TNUM)
-    val telemetrySmall = TextStyle(fontFamily = mono, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = TNUM)
+    val display: TextStyle get() = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = 0.5.sp)
+    val title: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = 1.sp)
+    val section: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 1.sp)
+    val body: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 13.sp, lineHeight = 18.sp)
+    val bodyLarge: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 14.sp, lineHeight = 20.sp)
+    val label: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 16.sp, fontFeatureSettings = TNUM)
+    val labelSmall: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = TNUM)
+    val caption: TextStyle get() = TextStyle(fontFamily = sans, fontSize = 12.sp, lineHeight = 16.sp)
+    val telemetryLarge: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp, fontFeatureSettings = TNUM)
+    val telemetryMedium: TextStyle get() = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp, fontFeatureSettings = TNUM)
+    val telemetrySmall: TextStyle get() = TextStyle(fontFamily = mono, fontSize = 11.sp, lineHeight = 14.sp, fontFeatureSettings = TNUM)
 
     /** Raw sizes for the dense instrument readouts that pick size by screen class. */
     val xs = 9.sp; val sm = 10.sp; val md = 11.sp; val base = 12.sp; val lg = 13.sp; val xl = 14.sp
@@ -179,7 +187,7 @@ private fun colorScheme(c: AvColors): ColorScheme {
     )
 }
 
-private val materialTypography = Typography(
+private fun materialTypography() = Typography(
     displaySmall = AvType.display, titleLarge = AvType.title, titleMedium = AvType.section,
     bodyLarge = AvType.bodyLarge, bodyMedium = AvType.body, bodySmall = AvType.caption,
     labelLarge = AvType.label, labelMedium = AvType.labelSmall, labelSmall = AvType.telemetrySmall,
@@ -190,7 +198,7 @@ private val materialTypography = Typography(
 fun AvTheme(mode: AvThemeMode = AvThemeState.mode, content: @Composable () -> Unit) {
     val colors = AvPalettes.of(mode)
     CompositionLocalProvider(LocalAvColors provides colors) {
-        MaterialTheme(colorScheme = colorScheme(colors), typography = materialTypography, content = content)
+        MaterialTheme(colorScheme = colorScheme(colors), typography = materialTypography(), content = content)
     }
 }
 
@@ -218,7 +226,8 @@ object Av {
     val amber: Color get() = c.amber
     val red: Color get() = c.red
 
-    val mono = FontFamily.Monospace
+    val mono: FontFamily get() =
+        if (AvThemeState.glassDeck) com.adityaapte.virtualcockpit.ui.reimagined.theme.GlassFonts.mono else FontFamily.Monospace
 }
 
 
