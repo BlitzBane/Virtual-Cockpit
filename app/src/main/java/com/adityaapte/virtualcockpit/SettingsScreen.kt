@@ -80,7 +80,15 @@ fun SettingsScreen(
             Text("SETTINGS", color = Av.text, style = AvType.title)
             Text(versionText, color = Av.muted, style = AvType.telemetrySmall)
 
-            AvCard(title = "DISPLAY", subtitle = "Every page follows the theme; only map tiles and 3D scenery keep natural colours.") {
+            AvCard(
+                title = "DISPLAY", subtitle = "Every page follows the theme; only map tiles and 3D scenery keep natural colours.",
+                trailing = {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(R.drawable.ic_avionics_night_nvg), contentDescription = null,
+                        tint = Av.cyan, modifier = Modifier.padding(4.dp)
+                    )
+                }
+            ) {
                 AvSegmented(
                     listOf(AvThemeMode.GLASS_DARK to "GLASS DARK", AvThemeMode.NIGHT_NVG to "NIGHT NVG", AvThemeMode.DAYLIGHT to "DAYLIGHT"),
                     AvThemeState.mode

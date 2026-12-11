@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Virtual Cockpit symbology: ic_waypoint_flyby. Ships white; tint at runtime (Day/Dark/NVG). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="miter"
+        android:pathData="M12,2.5 L13.838,10.162 L21.5,12 L13.838,13.838 L12,21.5 L10.162,13.838 L2.5,12 L10.162,10.162 Z"/>
+</vector>

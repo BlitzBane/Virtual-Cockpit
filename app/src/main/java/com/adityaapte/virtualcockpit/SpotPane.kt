@@ -116,7 +116,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             factory = { c ->
                 GLSurfaceView(c).apply {
                     setEGLContextClientVersion(3)
-                    setEGLConfigChooser(8, 8, 8, 8, 24, 0)
+                    setEGLConfigChooser(MsaaConfigChooser())
                     preserveEGLContextOnPause = true
                     setRenderer(renderer)
                     renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -282,3 +282,27 @@ fun spotDiagnosticsOn(ctx: android.content.Context): Boolean =
     ctx.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_SPOT_DIAG, false)
 fun setSpotDiagnostics(ctx: android.content.Context, on: Boolean) =
     ctx.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_SPOT_DIAG, on).apply()
+
+/**
+ * RGBA8888 + 24-bit depth with 4x MSAA when the GPU offers it (smooth wing and terrain edges);
+ * falls back to the previous non-multisampled config, so no device loses the 3D view.
+ */
+private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: javax.microedition.khronos.egl.EGL10, display: javax.microedition.khronos.egl.EGLDisplay): javax.microedition.khronos.egl.EGLConfig {
+        val es3 = 0x40 // EGL_OPENGL_ES3_BIT_KHR
+        val es2 = 0x04 // EGL_OPENGL_ES2_BIT
+        fun pick(samples: Int, renderable: Int): javax.microedition.khronos.egl.EGLConfig? {
+            val E = javax.microedition.khronos.egl.EGL10.EGL_NONE
+            val a = mutableListOf(
+                javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8, javax.microedition.khronos.egl.EGL10.EGL_GREEN_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_BLUE_SIZE, 8, javax.microedition.khronos.egl.EGL10.EGL_ALPHA_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_DEPTH_SIZE, 24, javax.microedition.khronos.egl.EGL10.EGL_RENDERABLE_TYPE, renderable,
+            )
+            if (samples > 0) a += listOf(javax.microedition.khronos.egl.EGL10.EGL_SAMPLE_BUFFERS, 1, javax.microedition.khronos.egl.EGL10.EGL_SAMPLES, samples)
+            a += E
+            val out = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(1); val n = IntArray(1)
+            return if (egl.eglChooseConfig(display, a.toIntArray(), out, 1, n) && n[0] > 0) out[0] else null
+        }
+        return pick(4, es3) ?: pick(0, es3) ?: pick(0, es2) ?: throw IllegalArgumentException("No RGBA8888/D24 EGL config")
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Virtual Cockpit symbology: ic_avionics_night_nvg. Ships white; tint at runtime (Day/Dark/NVG). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.2,3.2 A9,9 0 1,0 20.8,15.6 A7.2,7.2 0 1,1 15.2,3.2 Z"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.3,3.4 L18.936,6.164 L21.7,6.8 L18.936,7.436 L18.3,10.2 L17.664,7.436 L14.9,6.8 L17.664,6.164 Z"/>
+</vector>

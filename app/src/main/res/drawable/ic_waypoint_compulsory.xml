@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Virtual Cockpit symbology: ic_waypoint_compulsory. Ships white; tint at runtime (Day/Dark/NVG). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3.5 L20.5,19 L3.5,19 Z"/>
+</vector>

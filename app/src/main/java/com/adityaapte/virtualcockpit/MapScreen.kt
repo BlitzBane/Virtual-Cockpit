@@ -620,7 +620,10 @@ fun MapScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("◈", color = if (menuOpen) Av.cyan else Av.text, fontSize = AvType.xxl)
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(R.drawable.ic_avionics_layers), contentDescription = null,
+                            tint = if (menuOpen) Av.cyan else Av.text, modifier = Modifier.size(20.dp)
+                        )
                         Text("LAYERS", color = if (menuOpen) Av.cyan else Av.text, style = AvType.labelSmall)
                     }
                     androidx.compose.animation.AnimatedVisibility(
