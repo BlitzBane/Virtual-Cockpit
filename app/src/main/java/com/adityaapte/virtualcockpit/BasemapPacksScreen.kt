@@ -76,21 +76,22 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
         modifier.fillMaxSize().background(Av.bg).verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AvButton("‹ SETTINGS", onClick = onClose)
-                Text("OFFLINE MAPS", color = Av.text, fontSize = AvType.heading2, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+                Text("OFFLINE MAPS", color = Av.text, style = AvType.title)
             }
             Text(
                 "Download a region once on Wi-Fi. The map then works with no network at all, including airplane mode. " +
                     "Each pack is a single file on this phone. Install World overview too, so the map is never blank outside a region.",
                 color = Av.dim, fontSize = AvType.lg, lineHeight = AvType.heading2
             )
-            Column(
-                Modifier.fillMaxWidth().background(Av.panel, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("INSTALL FROM A FILE (NO DOWNLOAD)", color = Av.cyan, fontSize = AvType.lg, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+            AvCard {
+                AvSettingRow("Use offline basemap", subtitle = "Draw the map from installed packs (no network needed).", onClick = {
+                    enabled = !enabled; BasemapPacks.setEnabled(ctx, enabled)
+                }) { AvSwitch(enabled, { enabled = it; BasemapPacks.setEnabled(ctx, it) }) }
+            }
+            AvCard(title = "INSTALL FROM A FILE (NO DOWNLOAD)", accent = Av.cyan) {
                 Text(
                     "Already have a pack file (india.pmtiles, world-low.pmtiles, us-northeast.pmtiles), e.g. copied from a PC to Download? " +
                         "Pick it here: it is checked, copied in and verified in about a minute.",
@@ -107,19 +108,18 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     color = Av.dim, fontSize = AvType.md, lineHeight = AvType.xl2
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Use offline basemap", color = Av.text, fontSize = AvType.xl, modifier = Modifier.weight(1f))
-                AvButton(if (enabled) "ON" else "OFF", selected = enabled) {
-                    enabled = !enabled; BasemapPacks.setEnabled(ctx, enabled)
-                }
-            }
             BasemapPacks.PACKS.forEach { p ->
                 val st = states[p.id]
-                Column(
-                    Modifier.fillMaxWidth().background(Av.panel, RoundedCornerShape(8.dp)).border(1.dp, Av.line, RoundedCornerShape(8.dp)).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(p.name, color = Av.cyan, fontSize = AvType.xl2, fontWeight = FontWeight.Bold)
+                AvCard(highlighted = st is BasemapPacks.State.Installed, accent = Av.green) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(p.name, color = Av.text, style = AvType.label.copy(fontSize = AvType.xl2), modifier = Modifier.weight(1f))
+                        when (st) {
+                            is BasemapPacks.State.Installed -> AvPill("INSTALLED", Av.green)
+                            is BasemapPacks.State.Downloading -> AvPill("DOWNLOADING", Av.cyan)
+                            is BasemapPacks.State.Failed -> AvPill("FAILED", Av.amber)
+                            else -> AvPill("~${"%,d".format(p.approxMb)} MB", Av.dim)
+                        }
+                    }
                     when (st) {
                         is BasemapPacks.State.Installed -> Text("Installed · verified complete · ${"%,d".format(st.bytes / 1_000_000)} MB", color = Av.green, fontSize = AvType.lg)
                         is BasemapPacks.State.Downloading -> {
