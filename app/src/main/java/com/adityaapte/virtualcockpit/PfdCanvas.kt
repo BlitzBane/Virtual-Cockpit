@@ -62,6 +62,8 @@ fun PfdCanvas(
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            // Tabular numerals: every digit has the same advance, so ticking readouts never jitter.
+            fontFeatureSettings = "tnum"
         }
     }
     // 1 Hz GNSS values are interpolated at display rate while a fix is current (Aditya: not choppy).
@@ -80,6 +82,7 @@ fun PfdCanvas(
         hits.onHsiTap = inset?.onRangeTap
         tick.value // re-draw every frame while active; composition is untouched
         val n = smoother.sample(nav)
+        PfdTrend.update(n.groundSpeedKt, System.nanoTime())
         drawPfd(n, routeInfo(n), paint, hits, inset)
     }
 }
@@ -138,23 +141,27 @@ private fun routeInfo(nav: NavData): RouteInfo? {
 }
 
 // ---- palette (mockup) ----
-private val SkyTop = Color(0xFF1B4F8F)
-private val SkyHorizon = Color(0xFF4A8BD0)
-private val GndHorizon = Color(0xFF6F4B2A)
-private val GndBottom = Color(0xFF3F2A17)
-private val White = Color(0xFFF4F7FB)
-private val Yellow = Color(0xFFFFC21A)
-private val RollYellow = Color(0xFFFFD23F)
-private val TapeBg = Color(0xA8000000)
-private val TapeLine = Color(0x30FFFFFF)
-private val Muted = Color(0xFF9FB0C4)
-private val Green = Color(0xFF45E07C)
-private val GreenText = Color(0xFF8FF0B1)
-private val Magenta = Color(0xFFFF5AD9)
-private val Amber = Color(0xFFFFB52E)
-private val Red = Color(0xFFFF4A4A)
-private val Cyan = Color(0xFF3FD6FF)
-private val Dark = Color(0xFF05070A)
+// Colours come from the active theme's PFD palette (PfdPalettes in PfdTheme.kt); read per frame.
+private val P get() = PfdPalettes.of(AvThemeState.mode)
+private val SkyTop get() = P.skyTop
+private val SkyHorizon get() = P.skyHorizon
+private val GndHorizon get() = P.gndHorizon
+private val GndBottom get() = P.gndBottom
+private val White get() = P.ink
+private val Ink get() = P.ink
+private val Void get() = P.void
+private val Yellow get() = P.symbol
+private val RollYellow get() = P.rollPointer
+private val TapeBg get() = P.tapeBg
+private val TapeLine get() = P.tapeLine
+private val Muted get() = P.muted
+private val Green get() = P.green
+private val GreenText get() = P.greenText
+private val Magenta get() = P.magenta
+private val Amber get() = P.amber
+private val Red get() = P.red
+private val Cyan get() = P.cyan
+private val Dark get() = P.frame
 
 private enum class Anchor { START, MIDDLE, END }
 
@@ -180,12 +187,12 @@ private val BOLD: Typeface = Typeface.create("sans-serif-condensed", Typeface.BO
 private val MEDIUM: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
 
 private fun DrawScope.xflag(paint: Paint, x: Float, y: Float, w: Float, h: Float, label: String, u: Float) {
-    drawRect(Color(0xB0000000), Offset(x, y), Size(w, h))
+    drawRect(P.flagBg, Offset(x, y), Size(w, h))
     drawLine(Red, Offset(x, y), Offset(x + w, y + h), 3 * u)
     drawLine(Red, Offset(x + w, y), Offset(x, y + h), 3 * u)
     val bw = 48 * u
     val bh = 22 * u
-    drawRect(Color.Black, Offset(x + w / 2 - bw / 2, y + h / 2 - bh / 2), Size(bw, bh))
+    drawRect(Void, Offset(x + w / 2 - bw / 2, y + h / 2 - bh / 2), Size(bw, bh))
     drawRect(Red, Offset(x + w / 2 - bw / 2, y + h / 2 - bh / 2), Size(bw, bh), style = Stroke(1.5f * u))
     text(paint, label, x + w / 2, y + h / 2 + 6 * u, 15 * u, Red)
 }
@@ -204,7 +211,16 @@ private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hit
     val oy = 0f // top-aligned: the top strip sits right under the annunciators
     hits.origin = Offset(ox, oy)
     clipRect(ox, oy, ox + W, oy + H) {
-        translate(ox, oy) { drawPfdBox(nav, route, paint, hits, W, H, inset) }
+        translate(ox, oy) {
+            drawPfdBox(nav, route, paint, hits, W, H, inset)
+            // Glass-instrument bezel: light top edge, dark bottom edge, hairline inner rim.
+            val bw = max(1.5f, min(W, H) / 260f)
+            drawRoundRect(
+                Brush.verticalGradient(listOf(P.bezelHi, P.bezelLo)),
+                Offset(bw / 2, bw / 2), Size(W - bw, H - bw),
+                androidx.compose.ui.geometry.CornerRadius(4 * bw), style = Stroke(bw)
+            )
+        }
     }
 }
 
@@ -228,15 +244,24 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         rotate(-r, Offset(cx, cy)) {
             translate(0f, p * ppd) {
                 val big = max(W, H) * 3f
+                // Multi-stop sky: deep zenith -> mid -> horizon haze. Ground: warm horizon -> dark earth.
                 drawRect(
-                    Brush.verticalGradient(listOf(SkyTop, SkyHorizon), startY = cy - H * 1.2f, endY = cy),
+                    Brush.verticalGradient(
+                        0f to SkyTop, 0.62f to P.skyMid, 0.94f to SkyHorizon, 1f to P.skyHaze,
+                        startY = cy - H * 1.2f, endY = cy
+                    ),
                     Offset(-big, cy - big), Size(3 * big, big)
                 )
                 drawRect(
-                    Brush.verticalGradient(listOf(GndHorizon, GndBottom), startY = cy, endY = cy + H),
+                    Brush.verticalGradient(
+                        0f to GndHorizon, 0.35f to P.gndMid, 1f to GndBottom,
+                        startY = cy, endY = cy + H
+                    ),
                     Offset(-big, cy), Size(3 * big, big)
                 )
-                drawLine(Color.White, Offset(-big, cy), Offset(big * 2, cy), 2 * u)
+                // Soft glow under a crisp horizon line.
+                drawLine(P.horizonGlow, Offset(-big, cy), Offset(big * 2, cy), 7 * u)
+                drawLine(Ink, Offset(-big, cy), Offset(big * 2, cy), 2 * u)
             }
         }
         // Ladder, clipped to the centre box so it never runs into the tapes.
@@ -252,11 +277,11 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
                                 k % 5.0 == 0.0 -> W * 0.085f
                                 else -> W * 0.04f
                             }
-                            drawLine(Color.White, Offset(cx - len / 2, y), Offset(cx + len / 2, y), 1.6f * u)
+                            drawLine(Ink, Offset(cx - len / 2, y), Offset(cx + len / 2, y), 1.6f * u)
                             if (k % 10.0 == 0.0) {
                                 val s = abs(k).roundToInt().toString()
-                                text(paint, s, cx - len / 2 - 6 * u, y + 4.5f * u, fs, Color.White, Anchor.END)
-                                text(paint, s, cx + len / 2 + 6 * u, y + 4.5f * u, fs, Color.White, Anchor.START)
+                                text(paint, s, cx - len / 2 - 6 * u, y + 4.5f * u, fs, Ink, Anchor.END)
+                                text(paint, s, cx + len / 2 + 6 * u, y + 4.5f * u, fs, Ink, Anchor.START)
                             }
                         }
                         k += 2.5
@@ -271,21 +296,21 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             val ra = Math.toRadians((a - 90).toDouble())
             val c = cos(ra).toFloat()
             val s = sin(ra).toFloat()
-            drawLine(Color.White, Offset(cx + br * c, cy + br * s), Offset(cx + (br + l1) * c, cy + (br + l1) * s), 2 * u)
+            drawLine(Ink, Offset(cx + br * c, cy + br * s), Offset(cx + (br + l1) * c, cy + (br + l1) * s), 2 * u)
         }
         drawArc(
-            Color.White, startAngle = -150f, sweepAngle = 120f, useCenter = false,
+            Ink, startAngle = -150f, sweepAngle = 120f, useCenter = false,
             topLeft = Offset(cx - br, cy - br), size = Size(2 * br, 2 * br), style = Stroke(1.6f * u)
         )
         drawPath(Path().apply {
             moveTo(cx, cy - br); lineTo(cx - 7 * u, cy - br - 11 * u); lineTo(cx + 7 * u, cy - br - 11 * u); close()
-        }, Color.White)
+        }, Ink)
         rotate(-r, Offset(cx, cy)) {
             val ptr = Path().apply {
                 moveTo(cx, cy - br + 2 * u); lineTo(cx - 8 * u, cy - br + 14 * u); lineTo(cx + 8 * u, cy - br + 14 * u); close()
             }
             drawPath(ptr, RollYellow)
-            drawPath(ptr, Color.Black, style = Stroke(u))
+            drawPath(ptr, Void, style = Stroke(u))
         }
         // Aircraft symbol: black outline under yellow wings.
         // Wings start outside the ladder numbers (bar half-length 0.075 W + gap + digits), so a
@@ -294,14 +319,14 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         val a = min(W * 0.235f, b + W * 0.1f)
         val wingL = Path().apply { moveTo(cx - a, cy); lineTo(cx - b, cy); lineTo(cx - b, cy + 12 * u) }
         val wingR = Path().apply { moveTo(cx + a, cy); lineTo(cx + b, cy); lineTo(cx + b, cy + 12 * u) }
-        drawPath(wingL, Color.Black, style = Stroke(5 * u, join = StrokeJoin.Round))
-        drawPath(wingR, Color.Black, style = Stroke(5 * u, join = StrokeJoin.Round))
+        drawPath(wingL, Void, style = Stroke(5 * u, join = StrokeJoin.Round))
+        drawPath(wingR, Void, style = Stroke(5 * u, join = StrokeJoin.Round))
         drawPath(wingL, Yellow, style = Stroke(3.2f * u, join = StrokeJoin.Round))
         drawPath(wingR, Yellow, style = Stroke(3.2f * u, join = StrokeJoin.Round))
         drawRect(Yellow, Offset(cx - 4.5f * u, cy - 4.5f * u), Size(9 * u, 9 * u))
-        drawRect(Color.Black, Offset(cx - 4.5f * u, cy - 4.5f * u), Size(9 * u, 9 * u), style = Stroke(1.5f * u))
+        drawRect(Void, Offset(cx - 4.5f * u, cy - 4.5f * u), Size(9 * u, 9 * u), style = Stroke(1.5f * u))
     } else {
-        drawRect(Color(0xFF0A0D12), Offset.Zero, Size(W, H))
+        drawRect(P.attFailBg, Offset.Zero, Size(W, H))
         xflag(paint, cx - W * 0.22f, cy - H * 0.2f, W * 0.44f, H * 0.36f, "ATT", u)
     }
 
@@ -322,7 +347,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             "VNAV".takeIf { "vnav" in m }, "LNAV".takeIf { "lnav" in m }).joinToString(" ")
     }?.takeIf { it.isNotEmpty() }
     text(paint, fma ?: phase, 10 * u, top - 9 * u, fs * 1.05f,
-        if (fma != null) Green else when (phase) { "NO FIX" -> Red; "GROUND" -> Color.White; else -> Green }, Anchor.START)
+        if (fma != null) Green else when (phase) { "NO FIX" -> Red; "GROUND" -> Ink; else -> Green }, Anchor.START)
     val hz = nav.gpsRateHz
     // GPS status lives here (dot + rate); sources are on the instruments themselves.
     val mid = buildString {
@@ -354,11 +379,12 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val tx = 6 * u
     drawRoundRect(TapeBg, Offset(tx, ty), Size(tw, th), androidx.compose.ui.geometry.CornerRadius(4 * u))
     drawRoundRect(TapeLine, Offset(tx, ty), Size(tw, th), androidx.compose.ui.geometry.CornerRadius(4 * u), style = Stroke(u))
+    drawRoundRect(Brush.verticalGradient(listOf(P.glassSheen, Color.Transparent), startY = ty, endY = ty + th * 0.25f), Offset(tx + u, ty + u), Size(tw - 2 * u, th * 0.25f), androidx.compose.ui.geometry.CornerRadius(3 * u))
     val liveAir = live != null && !live.stale && !live.onGround
     val ias = if (liveAir) live!!.last.iasKt else null
     val mach = if (liveAir) live!!.last.mach else null
     val spd = ias ?: gs
-    text(paint, if (ias != null) "IAS" else "GS", tx + tw / 2, ty - 8 * u, fs * 1.05f, Color.White)
+    text(paint, if (ias != null) "IAS" else "GS", tx + tw / 2, ty - 8 * u, fs * 1.05f, Ink)
     if (mach != null && mach >= 0.4) text(paint, "M .%03d".format((mach * 1000).roundToInt().coerceAtMost(999)), tx + tw / 2, ty + th + 16 * u, fs * 0.95f, Green)
     else text(paint, if (ias != null && gs != null) "GS ${gs.roundToInt()}" else "KT", tx + tw / 2, ty + th + 16 * u, fs * 0.85f, Muted, bold = false)
     if (spd != null) {
@@ -369,8 +395,8 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             while (k <= gs + 60) {
                 if (k >= 0) {
                     val y = cy - ((k - gs) * ppk).toFloat()
-                    drawLine(Color.White, Offset(tx + tw - 10 * u, y), Offset(tx + tw, y), 1.5f * u)
-                    if (k % 20 == 0) text(paint, k.toString(), tx + tw - 14 * u, y + 5 * u, fs * 1.05f, Color.White, Anchor.END)
+                    drawLine(Ink, Offset(tx + tw - 10 * u, y), Offset(tx + tw, y), 1.5f * u)
+                    if (k % 20 == 0) text(paint, k.toString(), tx + tw - 14 * u, y + 5 * u, fs * 1.05f, Ink, Anchor.END)
                 }
                 k += 10
             }
@@ -380,9 +406,16 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             moveTo(tx - 2 * u, cy - bh / 2); relativeLineTo(tw - 6 * u, 0f); relativeLineTo(8 * u, bh / 2)
             relativeLineTo(-8 * u, bh / 2); relativeLineTo(-(tw - 6 * u), 0f); close()
         }
-        drawPath(box, Color.Black)
-        drawPath(box, Color.White, style = Stroke(1.4f * u))
-        text(paint, gs.roundToInt().toString(), tx + tw - 12 * u, cy + 8 * u, fs * 1.7f, Color.White, Anchor.END)
+        // Speed trend: where the speed will be in 10 s at the current (smoothed) acceleration.
+        val trendKt = PfdTrend.speedTrendKt
+        if (trendKt != null && abs(trendKt) >= 2.0) {
+            val ty2 = (cy - (trendKt.coerceIn(-50.0, 50.0) * ppk).toFloat()).coerceIn(ty, ty + th)
+            drawLine(Magenta, Offset(tx + tw - 4 * u, cy), Offset(tx + tw - 4 * u, ty2), 2.4f * u)
+            drawLine(Magenta, Offset(tx + tw - 9 * u, ty2), Offset(tx + tw + 1 * u, ty2), 2f * u)
+        }
+        drawPath(box, P.pointerBg)
+        drawPath(box, Ink, style = Stroke(1.4f * u))
+        text(paint, gs.roundToInt().toString(), tx + tw - 12 * u, cy + 8 * u, fs * 1.7f, Ink, Anchor.END)
     } else {
         xflag(paint, tx, ty, tw, th, "GPS", u)
     }
@@ -396,6 +429,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val alt = nav.indicatedAltitudeFt
     drawRoundRect(TapeBg, Offset(ax, ty), Size(aw, th), androidx.compose.ui.geometry.CornerRadius(4 * u))
     drawRoundRect(TapeLine, Offset(ax, ty), Size(aw, th), androidx.compose.ui.geometry.CornerRadius(4 * u), style = Stroke(u))
+    drawRoundRect(Brush.verticalGradient(listOf(P.glassSheen, Color.Transparent), startY = ty, endY = ty + th * 0.25f), Offset(ax + u, ty + u), Size(aw - 2 * u, th * 0.25f), androidx.compose.ui.geometry.CornerRadius(3 * u))
     // Source box above the tape.
     val auto = if (nav.altitudeMode == AltitudeMode.AUTO) "AUTO · " else ""
     val srcLabel = auto + when (src) {
@@ -408,12 +442,12 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val fallback = (nav.altitudeMode == AltitudeMode.GPS && src == AltitudeSource.BARO) ||
         (nav.altitudeMode == AltitudeMode.BARO && src == AltitudeSource.GPS)
     val shownLabel = if (live != null) "ADS-B BARO" else if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
-    drawRoundRect(if (fallback) Color(0xFF2A1E05) else if (srcGps) Color(0xFF0B2A1A) else Color(0xFF11161E), Offset(ax, ty - 25 * u), Size(aw, 19 * u),
+    drawRoundRect(if (fallback) P.srcBgFallback else if (srcGps) P.srcBgGps else P.srcBgNeutral, Offset(ax, ty - 25 * u), Size(aw, 19 * u),
         androidx.compose.ui.geometry.CornerRadius(3 * u))
-    drawRoundRect(if (fallback) Amber else if (srcGps) Green else if (src == AltitudeSource.NONE) Red else Color(0xFFC9D4E2),
+    drawRoundRect(if (fallback) Amber else if (srcGps) Green else if (src == AltitudeSource.NONE) Red else P.scaleLabel,
         Offset(ax, ty - 25 * u), Size(aw, 19 * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
     text(paint, shownLabel, ax + aw / 2, ty - 11 * u, fs * 0.85f,
-        if (fallback) Amber else if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Color.White, maxWidth = aw - 6 * u)
+        if (fallback) Amber else if (srcGps) GreenText else if (src == AltitudeSource.NONE) Red else Ink, maxWidth = aw - 6 * u)
     if (alt != null && src != AltitudeSource.NONE) {
         val ppf = th / 800f
         clipRect(ax, ty, ax + aw, ty + th) {
@@ -421,9 +455,9 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             while (k <= alt + 500) {
                 val y = cy - ((k - alt) * ppf).toFloat()
                 val maj = k % 100 == 0
-                drawLine(Color.White, Offset(ax, y), Offset(ax + (if (maj) 12 else 6) * u, y), 1.4f * u)
+                drawLine(Ink, Offset(ax, y), Offset(ax + (if (maj) 12 else 6) * u, y), 1.4f * u)
                 if (maj) text(paint, fmtThousands(k), ax + 15 * u, y + 5 * u, fs * (if (k % 500 == 0) 1.02f else 0.9f),
-                    Color.White, Anchor.START)
+                    Ink, Anchor.START)
                 k += 20
             }
         }
@@ -440,12 +474,20 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
                 moveTo(ax, sy - 9 * u); lineTo(ax + 7 * u, sy - 9 * u); lineTo(ax + 7 * u, sy - 4 * u); lineTo(ax + 3 * u, sy)
                 lineTo(ax + 7 * u, sy + 4 * u); lineTo(ax + 7 * u, sy + 9 * u); lineTo(ax, sy + 9 * u); close()
             }, Cyan, style = Stroke(1.6f * u))
-            drawRect(Color(0xE6000000), Offset(ax + 1, ty + 1), Size(aw - 2, 18 * u))
+            drawRect(P.selBg, Offset(ax + 1, ty + 1), Size(aw - 2, 18 * u))
             text(paint, fmtThousands(((sel / 100).roundToInt()) * 100), ax + aw / 2, ty + 14 * u, fs * 0.95f, Cyan, maxWidth = aw - 4 * u)
         }
-        drawPath(box, Color.Black)
-        drawPath(box, Color.White, style = Stroke(1.4f * u))
-        text(paint, fmtThousands(((alt / 10).roundToInt()) * 10), ax + aw - 4 * u, cy + 8 * u, fs * 1.6f, Color.White, Anchor.END)
+        // Altitude trend: 6 s ahead at the current vertical speed (from the VSI value, not invented).
+        val vsTrend = nav.vsiFpm
+        if (vsTrend != null && abs(vsTrend) >= 100) {
+            val dFt = vsTrend / 10.0 // 6 s = fpm / 10
+            val ty2 = (cy - (dFt.coerceIn(-400.0, 400.0) * ppf).toFloat()).coerceIn(ty, ty + th)
+            drawLine(Magenta, Offset(ax + 4 * u, cy), Offset(ax + 4 * u, ty2), 2.4f * u)
+            drawLine(Magenta, Offset(ax - 1 * u, ty2), Offset(ax + 9 * u, ty2), 2f * u)
+        }
+        drawPath(box, P.pointerBg)
+        drawPath(box, Ink, style = Stroke(1.4f * u))
+        text(paint, fmtThousands(((alt / 10).roundToInt()) * 10), ax + aw - 4 * u, cy + 8 * u, fs * 1.6f, Ink, Anchor.END)
     } else {
         xflag(paint, ax, ty, aw, th, "ALT", u)
     }
@@ -457,7 +499,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             fs * 0.95f, Cyan, bold = false)
     } else if (src == AltitudeSource.BARO) {
         val r = Rect(ax, ty + th + 6 * u, ax + aw, ty + th + 27 * u)
-        drawRoundRect(Color(0xFF0A1A24), r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u))
+        drawRoundRect(P.qnhBg, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u))
         drawRoundRect(Cyan, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
         text(paint, "QNH %.0f".format(nav.qnhHpa), ax + aw / 2, ty + th + 21 * u, fs * 0.95f, Cyan, maxWidth = aw - 6 * u)
         // Generous touch target around the box.
@@ -484,9 +526,9 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     }
     for (m in intArrayOf(-2000, -1000, -500, 500, 1000, 2000)) {
         val y = cy - vy(m.toDouble())
-        drawLine(Color.White, Offset(vx, y), Offset(vx + 6 * u, y), 1.2f * u)
+        drawLine(Ink, Offset(vx, y), Offset(vx + 6 * u, y), 1.2f * u)
         if (abs(m) >= 1000) text(paint, (abs(m) / 1000).toString(), vx + vw - 3 * u, y + 4 * u, fs * 0.8f,
-            Color(0xFFC9D4E2), Anchor.END)
+            P.scaleLabel, Anchor.END)
     }
     if (vsOk) {
         drawLine(Green, Offset(vx + vw, cy), Offset(vx + 3 * u, cy - vy(vs!!)), 3 * u)
@@ -507,19 +549,20 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val isTrk = nav.headingSource == HeadingSource.TRACK
     val hdgLabel = if (isTrk) "TRK" else "HDG"
     clipRect(0f, H * 0.715f, W, H) {
-        drawCircle(Color(0xFF0B0F15), R, Offset(cx, hc))
+        drawCircle(P.roseBg, R, Offset(cx, hc))
         if (inset != null && hdg != null && nav.lat != null && nav.lon != null) {
             hits.hsi = Rect(cx - R, arcTop, cx + R, H)
             drawHsiMap(nav, inset, paint, cx, hc, R - 36 * u, arcTop, H, hdg + (nav.declinationDeg ?: 0.0), u, fs)
         } else hits.hsi = null
-        drawCircle(Color(0x40FFFFFF), R, Offset(cx, hc), style = Stroke(1.5f * u))
+        drawCircle(P.roseRing, R, Offset(cx, hc), style = Stroke(1.5f * u))
+        drawCircle(P.bezelHi, R + 3 * u, Offset(cx, hc), style = Stroke(1f * u))
         if (hdg != null) {
             for (d in 0 until 360 step 5) {
                 val len = (if (d % 30 == 0) 16 else if (d % 10 == 0) 11 else 6) * u
                 val ang = Math.toRadians(d - hdg - 90)
                 val c = cos(ang).toFloat()
                 val s = sin(ang).toFloat()
-                drawLine(Color.White, Offset(cx + R * c, hc + R * s), Offset(cx + (R - len) * c, hc + (R - len) * s), 1.5f * u)
+                drawLine(Ink, Offset(cx + R * c, hc + R * s), Offset(cx + (R - len) * c, hc + (R - len) * s), 1.5f * u)
             }
             // Labels stay upright at every heading: placed on the circle, never rotated.
             val rr = R - 28 * u
@@ -527,7 +570,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
                 val ang = Math.toRadians(d - hdg - 90)
                 val label = when (d) { 0 -> "N"; 90 -> "E"; 180 -> "S"; 270 -> "W"; else -> (d / 10).toString() }
                 text(paint, label, cx + rr * cos(ang).toFloat(), hc + rr * sin(ang).toFloat() + 5 * u, fs * 1.15f,
-                    if (d % 90 == 0) RollYellow else Color.White)
+                    if (d % 90 == 0) RollYellow else Ink)
             }
             // Course arrow, deviation bar and dots rotate together as one group.
             val dtk = route?.dtkMag
@@ -546,7 +589,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
                     }
                     drawPath(arrow, Magenta, style = Stroke(3.2f * u, join = StrokeJoin.Round))
                     for (k in intArrayOf(-2, -1, 1, 2)) {
-                        drawCircle(Color.White, 3 * u, Offset(cx + k * dot, y0), style = Stroke(1.3f * u))
+                        drawCircle(Ink, 3 * u, Offset(cx + k * dot, y0), style = Stroke(1.3f * u))
                     }
                     drawLine(Magenta, Offset(cx + bar, y0 - R * 0.17f), Offset(cx + bar, y0 + R * 0.17f), 3.2f * u)
                 }
@@ -556,9 +599,9 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     if (hdg != null) {
         drawPath(Path().apply {
             moveTo(cx, arcTop + 2 * u); lineTo(cx - 7 * u, arcTop - 8 * u); lineTo(cx + 7 * u, arcTop - 8 * u); close()
-        }, Color.White)
-        val boxCol = if (isTrk) Color.White else Amber
-        drawRoundRect(Color.Black, Offset(cx - 40 * u, arcTop - 36 * u), Size(80 * u, 24 * u), androidx.compose.ui.geometry.CornerRadius(3 * u))
+        }, Ink)
+        val boxCol = if (isTrk) Ink else Amber
+        drawRoundRect(P.pointerBg, Offset(cx - 40 * u, arcTop - 36 * u), Size(80 * u, 24 * u), androidx.compose.ui.geometry.CornerRadius(3 * u))
         drawRoundRect(boxCol, Offset(cx - 40 * u, arcTop - 36 * u), Size(80 * u, 24 * u), androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
         text(paint, "$hdgLabel ${three(hdg)}°", cx, arcTop - 18 * u, fs * 1.25f, boxCol)
         if (!isTrk) text(paint, "MAG COMPASS", cx, arcTop - 42 * u, fs * 0.75f, Amber, bold = false)
@@ -585,7 +628,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             else -> fmtThousands(route.distNm.roundToInt()) + " NM · " +
                 (route.eteMin?.let { "ETE %d:%02d".format((it / 60).toInt(), (it % 60).toInt()) } ?: "ETE —")
         }
-        text(paint, line2, 10 * u, cyb + 17 * u, fs * 0.95f, Color(0xFFDFE6EE), Anchor.START, bold = false)
+        text(paint, line2, 10 * u, cyb + 17 * u, fs * 0.95f, P.textSoft, Anchor.START, bold = false)
     } else {
         text(paint, "NO ROUTE", 10 * u, cyb, fs * 0.9f, Muted, Anchor.START, bold = false)
     }
@@ -625,8 +668,8 @@ private fun DrawScope.drawHsiMap(nav: NavData, inset: HsiInset, paint: Paint, cx
             for ((la, lo, ft) in inset.terrain) {
                 if (abs(la - lat0) * 60 > maxNm || abs(lo - lon0) * 60 * kx > maxNm) continue
                 val c = when (TerrainAwareness.level(ft, alt)) {
-                    TerrainAwareness.RED -> Color(0x99E0201B)
-                    TerrainAwareness.AMBER -> Color(0x88E6B800)
+                    TerrainAwareness.RED -> P.terrainRed
+                    TerrainAwareness.AMBER -> P.terrainAmber
                     else -> continue
                 }
                 drawCircle(c, dotR, toScreen(la, lo))
@@ -643,13 +686,13 @@ private fun DrawScope.drawHsiMap(nav: NavData, inset: HsiInset, paint: Paint, cx
         for ((id, la, lo) in inset.airports) {
             if (distanceNm(lat0, lon0, la, lo) > maxNm) continue
             val o = toScreen(la, lo)
-            drawCircle(Color(0xFF3FD6FF), 3.2f * u, o, style = Stroke(1.4f * u))
-            text(paint, id, o.x, o.y - 6 * u, fs * 0.72f, Color(0xFF3FD6FF), bold = false)
+            drawCircle(Cyan, 3.2f * u, o, style = Stroke(1.4f * u))
+            text(paint, id, o.x, o.y - 6 * u, fs * 0.72f, Cyan, bold = false)
         }
     }
     // Ownship and range.
     drawPath(Path().apply {
         moveTo(cx, oyS - 8 * u); lineTo(cx - 5 * u, oyS + 5 * u); lineTo(cx, oyS + 2 * u); lineTo(cx + 5 * u, oyS + 5 * u); close()
-    }, Color.White)
-    text(paint, "${inset.rangeNm} NM", cx - rMap * 0.55f, H - 6 * u, fs * 0.72f, Color(0xFF9AA4B2), Anchor.START, bold = false)
+    }, Ink)
+    text(paint, "${inset.rangeNm} NM", cx - rMap * 0.55f, H - 6 * u, fs * 0.72f, P.rangeLabel, Anchor.START, bold = false)
 }
