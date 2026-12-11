@@ -609,7 +609,7 @@ fun MapScreen(
                             .semantics { contentDescription = "Map options" }
                             .clickable { menuOpen = !menuOpen },
                         contentAlignment = Alignment.Center
-                    ) { Text("⋯", color = Av.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text("⋯", color = AvInstr.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                     if (menuOpen) Column(
                         Modifier.padding(top = 52.dp).width(200.dp)
                             .background(Color(0xF0121922), RoundedCornerShape(14.dp))
@@ -624,7 +624,7 @@ fun MapScreen(
                                 ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("taws_map", tawsOn).apply()
                             }
                             if (tawsOn && !TerrainAwareness.airborne(nav)) Text(
-                                "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = 11.sp,
+                                "Shown once airborne (above 50 kt)", color = AvInstr.dim, fontSize = 11.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
                     }
@@ -638,7 +638,7 @@ fun MapScreen(
                 if (!hasPack) {
                     Text(
                         "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
-                        color = Av.amber, fontSize = 12.sp,
+                        color = AvInstr.amber, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 56.dp)
                             .background(Color(0xE60B0F14)).padding(10.dp)
                     )
@@ -656,7 +656,7 @@ fun MapScreen(
                     zoomAlpha.animateTo(0f, androidx.compose.animation.core.tween(500))
                 }
                 if (zoomAlpha.value > 0.01f) Text(
-                    "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = Av.green, fontSize = 12.sp, fontFamily = Av.mono,
+                    "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = AvInstr.green, fontSize = 12.sp, fontFamily = AvInstr.mono,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
                         .graphicsLayer { alpha = zoomAlpha.value }
                         .background(Color(0xCC0B0F14), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
@@ -674,7 +674,7 @@ fun MapScreen(
                 // DTG / ETA (only when a plan destination exists + we have GPS position)
                 if (dtgNm != null && etaText != null) {
                     Text(
-                        "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = Av.magenta, fontSize = 12.sp, fontFamily = Av.mono,
+                        "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = AvInstr.magenta, fontSize = 12.sp, fontFamily = AvInstr.mono,
                         modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                             .background(Color(0xCC0B0F14), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
                     )
@@ -873,8 +873,8 @@ private fun MenuRow(label: String, value: String, on: Boolean, onClick: () -> Un
         Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Av.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(value, color = if (on) Av.green else Av.dim, fontSize = 12.sp, fontFamily = Av.mono)
+        Text(label, color = AvInstr.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(value, color = if (on) AvInstr.green else AvInstr.dim, fontSize = 12.sp, fontFamily = AvInstr.mono)
     }
 }
 

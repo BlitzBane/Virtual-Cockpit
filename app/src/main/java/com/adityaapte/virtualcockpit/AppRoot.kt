@@ -49,7 +49,7 @@ import com.adityaapte.virtualcockpit.flightdata.Waypoint
 // Offline map style constant (matches MapScreen)
 private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
-private const val UI_PREFS = "ui_prefs"
+internal const val UI_PREFS = "ui_prefs"
 
 /** Settings › Panels: whether Fly may switch panels by itself on flight-phase changes (default on). */
 fun autoSwitchPanes(ctx: Context): Boolean = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getBoolean("auto_switch", true)

@@ -24,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.MountMode
@@ -73,7 +76,14 @@ fun SettingsScreen(
             Modifier.widthIn(max = 640.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("SETTINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text("SETTINGS", color = Av.text, style = AvType.title)
+
+            Section("DISPLAY THEME")
+            ChoiceRow(
+                listOf(AvThemeMode.GLASS_DARK to "GLASS DARK", AvThemeMode.NIGHT_NVG to "NIGHT NVG", AvThemeMode.DAYLIGHT to "DAYLIGHT"),
+                AvThemeState.mode
+            ) { AvThemeState.set(ctx, it) }
+            Hint("GLASS DARK: the default glass cockpit. NIGHT NVG: red/amber on black to keep your night vision. DAYLIGHT: high-contrast light panels for a sunny window seat. The PFD, map overlays and 3D view stay dark-backed, as on real glass cockpits.")
 
             Section("FLIGHT RECORDER")
             LinkRow(if (nav.recording) "● Recording now · recordings, check and share" else "Recordings, check and share") { page = SettingsPage.RECORDINGS }
@@ -99,7 +109,7 @@ fun SettingsScreen(
 
             Section("ALTIMETER (QNH)")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${"%.0f".format(nav.qnhHpa)} hPa", color = Av.cyan, fontSize = 16.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
+                Text("${"%.0f".format(nav.qnhHpa)} hPa", color = Av.cyan, style = AvType.telemetryMedium, modifier = Modifier.weight(1f))
                 AvButton("SET QNH", onClick = onOpenQnh)
             }
 
@@ -117,7 +127,7 @@ fun SettingsScreen(
             ) { flight.setMountMode(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 AvButton("CALIBRATE ATTITUDE") { flight.calibrateAttitude() }
-                Text("Hold the phone in its flying position, wings level, then tap.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("Hold the phone in its flying position, wings level, then tap.", color = Av.dim, style = AvType.caption, modifier = Modifier.weight(1f))
             }
 
             Section("DEMO")
@@ -125,7 +135,7 @@ fun SettingsScreen(
                 AvButton(if (nav.isDemo) "DEMO ON" else "DEMO OFF", selected = nav.isDemo, color = Av.amber) {
                     if (nav.isDemo) flight.stopDemo() else flight.startDemo()
                 }
-                Text("Simulated flight data for trying the app on the ground.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("Simulated flight data for trying the app on the ground.", color = Av.dim, style = AvType.caption, modifier = Modifier.weight(1f))
             }
 
             Section("OFFLINE MAPS")
@@ -176,8 +186,9 @@ fun SettingsScreen(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(AvSpace.sm)) {
         options.forEach { (value, label) ->
             AvButton(label, selected = value == selected) { onSelect(value) }
         }
@@ -186,25 +197,29 @@ private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect:
 
 @Composable
 private fun Section(t: String) {
-    Text(t, color = Av.green, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+    Text(t, color = Av.green, style = AvType.section, modifier = Modifier.padding(top = 10.dp))
 }
 
 @Composable
-private fun Hint(t: String) = Text(t, color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp)
+private fun Hint(t: String) = Text(t, color = Av.dim, style = AvType.caption)
 
 @Composable
-private fun Body(t: String) = Text(t, color = Av.text, fontSize = 13.sp, lineHeight = 18.sp)
+private fun Body(t: String) = Text(t, color = Av.text, style = AvType.body)
 
 @Composable
 private fun LinkRow(t: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = AvTouch)
+            .clip(RoundedCornerShape(AvRadius.sm))
             .background(Av.raised)
+            .border(1.dp, Av.lineSubtle, RoundedCornerShape(AvRadius.sm))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .padding(horizontal = AvSpace.md, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(t, color = Av.cyan, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text("›", color = Av.cyan, fontSize = 16.sp)
+        Text(t, color = Av.cyan, style = AvType.bodyLarge, modifier = Modifier.weight(1f))
+        Text("›", color = Av.cyan, style = AvType.telemetryMedium)
     }
 }

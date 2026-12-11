@@ -47,8 +47,8 @@ import kotlin.math.roundToInt
 fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     if (!SpotView.supported(ctx)) {
-        Box(modifier.fillMaxSize().background(Av.bg), contentAlignment = Alignment.Center) {
-            Text("3D view needs OpenGL ES 3, which this phone doesn't offer.", color = Av.dim, fontSize = 13.sp)
+        Box(modifier.fillMaxSize().background(AvInstr.bg), contentAlignment = Alignment.Center) {
+            Text("3D view needs OpenGL ES 3, which this phone doesn't offer.", color = AvInstr.dim, fontSize = 13.sp)
         }
         return
     }
@@ -163,16 +163,16 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             val showGs = gs ?: lastGs?.takeIf { nav.live != null }
             Text("$src · " + (if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
                 " · " + (showGs?.let { "${it.roundToInt()} kt" } ?: "--"),
-                color = Color.White, fontSize = 12.sp, fontFamily = Av.mono,
+                color = Color.White, fontSize = 12.sp, fontFamily = AvInstr.mono,
                 modifier = Modifier.background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp))
             var showHelp by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) { delay(6000); showHelp = false }
             if (showHelp) Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
-                color = Color(0xB3FFFFFF), fontSize = 10.sp, fontFamily = Av.mono,
+                color = Color(0xB3FFFFFF), fontSize = 10.sp, fontFamily = AvInstr.mono,
                 modifier = Modifier.background(Color(0x55000000)).padding(horizontal = 6.dp, vertical = 2.dp))
-            if (diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Color(0xFF7CFC9A), fontSize = 9.sp, fontFamily = Av.mono, lineHeight = 11.sp,
+            if (diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Color(0xFF7CFC9A), fontSize = 9.sp, fontFamily = AvInstr.mono, lineHeight = 11.sp,
                 modifier = Modifier.background(Color(0xB3000000)).padding(4.dp))
-            if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = 12.sp,
+            if (status.isNotEmpty()) Text(status, color = AvInstr.amber, fontSize = 12.sp,
                 modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +

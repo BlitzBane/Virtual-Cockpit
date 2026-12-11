@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
         // Keep-screen-on and dim-when-idle follow the switches on Stats for nerds › CONTROLS.
         Features.load(this)
+        AvThemeState.load(this)
         ScreenIdle.onChange = { restartDimTimer() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -57,8 +58,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
-                Surface(color = Color.Black) {
+            AvTheme(mode = AvThemeState.mode) {
+                Surface(color = LocalAvColors.current.bg) {
                     AppRoot(
                         flight = flight,
                         hasPermission = hasPermission,

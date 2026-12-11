@@ -182,7 +182,7 @@ fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>,
         Text(
             if (airports.isEmpty()) "Select a flight in Plan and download its flight pack."
             else "Nothing saved for ${airports.joinToString { it.first }}. Download the flight pack in Plan.",
-            color = Av.dim, fontSize = 13.sp, modifier = modifier.background(Av.bg).padding(14.dp)
+            color = AvInstr.dim, fontSize = 13.sp, modifier = modifier.background(AvInstr.bg).padding(14.dp)
         )
         return
     }

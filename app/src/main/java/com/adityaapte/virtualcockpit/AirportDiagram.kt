@@ -152,7 +152,7 @@ fun AirportDiagram(
 
     Column(modifier.fillMaxSize().background(pal.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(Av.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
+            Modifier.fillMaxWidth().background(AvInstr.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             AvChip("−") { zoom = (zoom / 2f).coerceAtLeast(0.25f) }
@@ -176,7 +176,7 @@ fun AirportDiagram(
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(
             (if (ground != null) "© OpenStreetMap · not for nav" else "Not for nav · no taxiways saved"),
-            color = if (ground == null) Av.amber else pal.dim,
+            color = if (ground == null) AvInstr.amber else pal.dim,
             modifier = Modifier.fillMaxWidth().background(pal.bg),
         ) {
             Text(
