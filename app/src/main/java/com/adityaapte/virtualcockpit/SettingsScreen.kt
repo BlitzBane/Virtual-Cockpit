@@ -190,8 +190,21 @@ fun SettingsScreen(
                         "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
                         "Map labels: Noto Sans (SIL Open Font License).\n" +
                         "Online map tiles (fallback): © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
-                        "Android Jetpack libraries: Apache License 2.0."
+                        "Android Jetpack libraries: Apache License 2.0.\n" +
+                        "Fonts: B612 Mono © The B612 Project Authors (Airbus / Intactile DESIGN); Inter © The Inter Project Authors; Sora © The Sora Project Authors. All under the SIL Open Font License 1.1."
                 )
+                // Full OFL texts ship in assets/licences (required by the licence when the fonts are bundled).
+                val ctxLic = androidx.compose.ui.platform.LocalContext.current
+                var oflOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                AvButton(if (oflOpen) "HIDE FONT LICENCES" else "FONT LICENCES (OFL 1.1)") { oflOpen = !oflOpen }
+                if (oflOpen) {
+                    val text = androidx.compose.runtime.remember {
+                        listOf("OFL-B612Mono.txt", "OFL-Inter.txt", "OFL-Sora.txt").joinToString("\n\n────────\n\n") { f ->
+                            runCatching { ctxLic.assets.open("licences/$f").bufferedReader().use { it.readText() } }.getOrDefault("$f missing")
+                        }
+                    }
+                    Body(text)
+                }
             }
 
             AvCard(title = "ABOUT") {
