@@ -40,6 +40,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.adityaapte.virtualcockpit.flightdata.DirectToPlan
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -332,7 +343,9 @@ fun AppRoot(
             if (!hasPermission) {
                 PermissionGate(onRequestPermission)
             } else {
-                when (section) {
+                // Short fade between sections; the outgoing section is disposed when it ends.
+                Crossfade(targetState = section, animationSpec = tween(180), label = "section") { shown ->
+                when (shown) {
                     Section.FLY -> FlyScreen(
                         nav = navUi,
                         coverPane = coverPane,
@@ -377,6 +390,7 @@ fun AppRoot(
                         onShowNotice = { noticeAccepted = false }
                     )
                 }
+                }
             }
 
             if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
@@ -401,28 +415,45 @@ fun AppRoot(
 /** Sections as a slim vertical rail (phone landscape). */
 @Composable
 private fun SideRail(selected: Section, onSelect: (Section) -> Unit) {
-    Column(
-        Modifier.width(64.dp).fillMaxHeight().background(Av.panel),
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Section.entries.forEach { s ->
-            val on = s == selected
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).clickable { onSelect(s) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (s == Section.SETTINGS) "SET" else s.label,
-                    color = if (on) Av.green else Av.dim,
-                    fontSize = 12.sp,
-                    fontFamily = Av.mono,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1
-                )
-                if (on) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(24.dp).background(Av.green))
+    Row(Modifier.fillMaxHeight()) {
+        Column(
+            Modifier.width(68.dp).fillMaxHeight().background(Av.panel),
+            verticalArrangement = Arrangement.spacedBy(AvSpace.sm, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Section.entries.forEach { s ->
+                NavItem(s, s == selected, if (s == Section.SETTINGS) "SET" else s.label, onSelect, Modifier.fillMaxWidth().height(60.dp))
             }
         }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Av.line))
+    }
+}
+
+private fun Section.icon(): ImageVector = when (this) {
+    Section.PLAN -> AvIcons.Plan
+    Section.FLY -> AvIcons.Fly
+    Section.RELIVE -> AvIcons.Relive
+    Section.SETTINGS -> AvIcons.Settings
+}
+
+/** One section key: icon + label, animated active pill. Shared by the bottom bar and the side rail. */
+@Composable
+private fun NavItem(s: Section, on: Boolean, label: String, onSelect: (Section) -> Unit, modifier: Modifier) {
+    val tint by animateColorAsState(if (on) Av.green else Av.dim, tween(180), label = "navTint")
+    val pill by animateColorAsState(if (on) Av.green.copy(alpha = 0.16f) else Color.Transparent, tween(180), label = "navPill")
+    Column(
+        modifier
+            .heightIn(min = AvTouch)
+            .semantics { selected = on }
+            .clickable { onSelect(s) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            Modifier.width(52.dp).height(28.dp).background(pill, RoundedCornerShape(AvRadius.pill)),
+            contentAlignment = Alignment.Center
+        ) { Icon(s.icon(), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) }
+        Text(label, color = tint, style = AvType.labelSmall, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
     }
 }
 
@@ -545,14 +576,26 @@ private fun FlyScreen(
         }
         // Thin divider that hides / shows the PFD so the right-hand pane gets the whole width.
         val hinge: @Composable () -> Unit = {
+            // Avionics bezel between the displays: hairline rails + a pill grip. 24 dp wide, the whole strip is the target.
             Box(
-                Modifier.width(18.dp).fillMaxHeight().background(Av.panel)
+                Modifier.width(24.dp).fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(Av.bg, Av.panel, Av.bg)))
+                    .semantics { contentDescription = if (pfdHidden) "Show PFD" else "Hide PFD" }
                     .clickable { setPfdHidden(!pfdHidden) },
                 contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.width(2.dp).fillMaxHeight().background(Av.line))
-                Text(if (pfdHidden) "›" else "‹", color = Av.cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(Av.panel, RoundedCornerShape(4.dp)).padding(vertical = 10.dp))
+                Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Av.lineSubtle))
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Av.lineSubtle))
+                }
+                Box(
+                    Modifier.width(20.dp).height(56.dp)
+                        .background(Av.raised, RoundedCornerShape(AvRadius.pill))
+                        .border(1.dp, Av.line, RoundedCornerShape(AvRadius.pill)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (pfdHidden) "›" else "‹", color = Av.cyan, style = AvType.telemetryMedium)
+                }
             }
         }
 
@@ -577,10 +620,13 @@ private fun FlyScreen(
                     // Upright half: PFD. Flat half: big readouts and controls (map and GNSS one tap away).
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
                         pfd(Modifier.weight(1f).fillMaxWidth())
-                        Box(Modifier.height(2.dp).fillMaxWidth().background(Av.line))
+                        // Hinge line between the upright PFD and the flat MFD.
+                        Box(Modifier.height(6.dp).fillMaxWidth().background(Av.bg), contentAlignment = Alignment.Center) {
+                            Box(Modifier.width(48.dp).height(3.dp).background(Av.line, RoundedCornerShape(AvRadius.pill)))
+                        }
                         Column(Modifier.weight(1f).fillMaxWidth()) {
                             PaneTabs(
-                                tabs = listOfNotNull(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", (TablePane.SPOT to "3D").takeIf { spotOn }, TablePane.FMS to "FMS", TablePane.AROUND to "AROUND", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "NERDS"),
+                                tabs = listOfNotNull(TablePane.CONTROLS to "CONTROLS", TablePane.MAP to "MAP", (TablePane.SPOT to "3D").takeIf { spotOn }, TablePane.FMS to "FMS", TablePane.AROUND to "NEAREST", TablePane.CHARTS to "CHARTS", TablePane.GROUND to "TAXI", TablePane.GNSS to "NERDS"),
                                 selected = tablePane,
                                 onSelect = { tablePane = it }
                             )
@@ -625,29 +671,11 @@ private fun FlyScreen(
 
 @Composable
 private fun BottomNav(selected: Section, onSelect: (Section) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .background(Av.panel),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Section.entries.forEach { s ->
-            val on = s == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable { onSelect(s) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    s.label,
-                    color = if (on) Av.green else Av.dim,
-                    fontSize = 13.sp,
-                    fontFamily = Av.mono,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
-                )
+    Column(Modifier.fillMaxWidth().background(Av.panel)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Av.line))
+        Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Section.entries.forEach { s ->
+                NavItem(s, s == selected, s.label, onSelect, Modifier.weight(1f).fillMaxHeight())
             }
         }
     }

@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.AttitudeSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -49,12 +49,12 @@ fun StatusLine(nav: NavData, modifier: Modifier = Modifier) {
         val cab by CabinSensors.state.collectAsState()
         val dr = cab.drSinceS
         if (!nav.gpsValid && dr != null)
-            Text("● ${cab.drSource ?: "DR"} %d:%02d ±%.0f NM".format(dr / 60, dr % 60, cab.drUncNm ?: 0.0), color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
-        else Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, fontSize = 11.sp, fontFamily = Av.mono)
-        if (cab.interference != null) Text("⚠ GNSS", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
-        if (nav.recording) Text("● REC", color = Av.red, fontSize = 11.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-        if (nav.isDemo) Text("DEMO", color = Av.amber, fontSize = 11.sp, fontFamily = Av.mono)
-        nav.live?.let { l -> Text("ADS-B ${l.callsign ?: l.hex.uppercase()}", color = if (l.stale) Av.amber else Av.green, fontSize = 11.sp, fontFamily = Av.mono) }
+            Text("● ${cab.drSource ?: "DR"} %d:%02d ±%.0f NM".format(dr / 60, dr % 60, cab.drUncNm ?: 0.0), color = Av.amber, style = AvType.telemetrySmall)
+        else Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, style = AvType.telemetrySmall)
+        if (cab.interference != null) Text("⚠ GNSS", color = Av.amber, style = AvType.telemetrySmall)
+        if (nav.recording) Text("● REC", color = Av.red, style = AvType.telemetrySmall, fontWeight = FontWeight.Bold)
+        if (nav.isDemo) Text("DEMO", color = Av.amber, style = AvType.telemetrySmall)
+        nav.live?.let { l -> Text("ADS-B ${l.callsign ?: l.hex.uppercase()}", color = if (l.stale) Av.amber else Av.green, style = AvType.telemetrySmall) }
         Box(Modifier.weight(1f)) { RouteStatusLine(nav) }
     }
 }
@@ -81,87 +81,10 @@ private fun RouteStatusLine(nav: NavData) {
     Text(
         text,
         color = color,
-        fontSize = 11.sp,
-        fontFamily = Av.mono,
+        style = AvType.telemetrySmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
-}
-
-/** Softkeys along the bottom of the Fly screen. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun FlySoftkeys(
-    nav: NavData,
-    onAltMode: (AltitudeMode) -> Unit,
-    onQnh: () -> Unit,
-    onHeadingMode: (HeadingMode) -> Unit,
-    onAttitudeMode: (AttitudeMode) -> Unit,
-    onRecord: () -> Unit,
-    onLock: () -> Unit,
-    onLevel: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // All seven keys always visible: one row when wide, two rows (4 + 3) on the cover screen.
-    BoxWithConstraints(modifier.fillMaxWidth().background(Av.panel)) {
-    val perRow = if (maxWidth < 600.dp) 4 else 7
-    FlowRow(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = if (maxWidth < 600.dp) 3.dp else 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (maxWidth < 600.dp) 4.dp else 6.dp),
-        verticalArrangement = Arrangement.spacedBy(if (maxWidth < 600.dp) 4.dp else 6.dp),
-        maxItemsInEachRow = perRow
-    ) {
-        val km = Modifier.weight(1f)
-        val nextAlt = when (nav.altitudeMode) {
-            AltitudeMode.AUTO -> AltitudeMode.BARO
-            AltitudeMode.BARO -> AltitudeMode.GPS
-            AltitudeMode.GPS -> AltitudeMode.AUTO
-        }
-        // A source switched off on Stats for nerds › CONTROLS greys out its key (the fallback is fixed).
-        val baroOn = featureOn(AppFeature.BARO_ALT)
-        val compassOn = featureOn(AppFeature.COMPASS)
-        val gpsAttOn = featureOn(AppFeature.GPS_ATTITUDE)
-        val sensAttOn = featureOn(AppFeature.SENSOR_ATTITUDE)
-        AvButton(if (baroOn) "ALT ${nav.altitudeMode.name}" else "ALT GPS", km, enabled = baroOn) { onAltMode(nextAlt) }
-
-        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", km, enabled = baroOn, onClick = onQnh)
-
-        val nextHdg = when (nav.headingMode) {
-            HeadingMode.AUTO -> HeadingMode.MAG
-            HeadingMode.MAG -> HeadingMode.TRACK
-            HeadingMode.TRACK -> HeadingMode.AUTO
-        }
-        val hdgLabel = when (nav.headingMode) {
-            HeadingMode.AUTO -> "HDG AUTO"
-            HeadingMode.MAG -> "HDG MAG"
-            HeadingMode.TRACK -> "HDG TRK"
-        }
-        AvButton(if (compassOn) hdgLabel else "HDG TRK", km, enabled = compassOn) { onHeadingMode(nextHdg) }
-
-        val nextAtt = when (nav.attitudeMode) {
-            AttitudeMode.AUTO -> AttitudeMode.GPS
-            AttitudeMode.GPS -> AttitudeMode.SENSORS
-            AttitudeMode.SENSORS -> AttitudeMode.AUTO
-        }
-        val attLabel = when (nav.attitudeMode) {
-            AttitudeMode.AUTO -> "ATT AUTO"
-            AttitudeMode.GPS -> "ATT GPS"
-            AttitudeMode.SENSORS -> "ATT SENS"
-        }
-        AvButton(when {
-            gpsAttOn && sensAttOn -> attLabel
-            gpsAttOn -> "ATT GPS"
-            sensAttOn -> "ATT SENS"
-            else -> "ATT OFF"
-        }, km, enabled = gpsAttOn && sensAttOn) { onAttitudeMode(nextAtt) }
-
-        AvButton("LEVEL", km, color = Av.green, onClick = onLevel)
-        AvButton(if (nav.recording) "● REC" else "REC", km, selected = nav.recording, color = Av.red, onClick = onRecord)
-        AvButton("LOCK", km, color = Av.amber, onClick = onLock)
-    }
-    }
 }
 
 /** Row of pane tabs (PFD / MAP / GNSS on the cover screen, MAP / GNSS on the MFD). */
@@ -176,7 +99,7 @@ fun <T> PaneTabs(
         modifier
             .fillMaxWidth()
             .background(Av.panel)
-            .height(if (isCompact()) 34.dp else 40.dp),
+            .height(AvTouch),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (key, label) ->
@@ -191,8 +114,7 @@ fun <T> PaneTabs(
                 Text(
                     label,
                     color = if (on) Av.cyan else Av.dim,
-                    fontSize = 13.sp,
-                    fontFamily = Av.mono,
+                    style = AvType.label,
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     softWrap = false
@@ -202,8 +124,8 @@ fun <T> PaneTabs(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .width(36.dp)
-                            .height(2.dp)
-                            .background(Av.cyan)
+                            .height(3.dp)
+                            .background(Av.cyan, RoundedCornerShape(topStart = AvRadius.xs, topEnd = AvRadius.xs))
                     )
                 }
             }
