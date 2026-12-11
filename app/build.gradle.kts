@@ -26,7 +26,8 @@ android {
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
         versionCode = 67
-        versionName = "2.18.4-tracker3d-diag"
+        // FORGE BRANCH ONLY (do not merge): elite-cockpit-ux design track.
+        versionName = "2.19.0-forge"
     }
 
     signingConfigs {
@@ -52,8 +53,9 @@ android {
     buildTypes {
         debug {
             // Installs next to the Play version
-            // TRACKER BRANCH ONLY (do not merge): own package so it installs beside the flight build.
-            applicationIdSuffix = ".tracker3d"
+            // FORGE BRANCH ONLY (do not merge): own package so it installs beside
+            // the .debug flight build and the .tracker3d build.
+            applicationIdSuffix = ".forge"
             versionNameSuffix = "-debug"
         }
         release {

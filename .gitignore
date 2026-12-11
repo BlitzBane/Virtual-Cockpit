@@ -17,3 +17,5 @@ app/src/main/assets/basemaps/
 app/src/main/assets/routes/
 app/src/main/assets/fir/
 __pycache__/
+.kotlin/
+**/build/
