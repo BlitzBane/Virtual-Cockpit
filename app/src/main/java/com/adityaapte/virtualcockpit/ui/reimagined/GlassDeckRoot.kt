@@ -1,0 +1,417 @@
+package com.adityaapte.virtualcockpit.ui.reimagined
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.adityaapte.virtualcockpit.*
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.ui.reimagined.command.CommandPill
+import com.adityaapte.virtualcockpit.ui.reimagined.hud.CameraSwitcher
+import com.adityaapte.virtualcockpit.ui.reimagined.hud.OpticalHudOverlay
+import com.adityaapte.virtualcockpit.ui.reimagined.hud.TelemetryChips
+import com.adityaapte.virtualcockpit.ui.reimagined.sheet.GlassSheet
+import com.adityaapte.virtualcockpit.ui.reimagined.state.*
+import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
+
+/** Pure hinge split rules (SPEC §5A.4): 30-70 %, detents 33/50/67, below 22 % collapses. */
+object HingeSplit {
+    val detents = listOf(0.33f, 0.5f, 0.67f)
+    const val COLLAPSE = 0.22f
+    /** null = collapse the left deck (pfd_hidden). */
+    fun settle(fraction: Float): Float? =
+        if (fraction < COLLAPSE) null else detents.minBy { kotlin.math.abs(it - fraction.coerceIn(0.3f, 0.7f)) }
+}
+
+/**
+ * GLASS DECK root (SPEC §3): no top bar, no tab bar. World layer + optical HUD + glass chips + the
+ * Floating Command Pill + one glass sheet at a time + modal overlays. Shares RouteController,
+ * FlightDataSource and every legacy pane with the classic AppRoot.
+ */
+@Composable
+fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPermission: () -> Unit) {
+    // Bridge on for every pane composed under this root (set before the first frame reads a token).
+    remember { AvThemeState.glassDeck = true; true }
+    DisposableEffect(Unit) { onDispose { AvThemeState.glassDeck = false } }
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+    remember { NightDimmer.load(ctx); true }
+    val nav by flight.nav.collectAsState()
+    val route = rememberRouteController(flight, nav)
+    val navUi = route.navUi(nav)
+    LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
+    val deck = remember { DeckController() }
+    val s = deck.state
+    var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
+    var spotCam by remember {
+        mutableStateOf(runCatching { SpotView.Cam.valueOf(prefs.getString("spot_cam", "CHASE")!!) }.getOrDefault(SpotView.Cam.CHASE))
+    }
+    var pfdControls by remember { mutableStateOf(false) }
+
+    // Back: sheet -> drawer -> lens -> legacy double-back exit (copy verbatim).
+    var lastBackMs by remember { mutableLongStateOf(0L) }
+    BackHandler {
+        if (deck.back() == BackResult.CONSUMED) return@BackHandler
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastBackMs < 2000L) {
+            if (!flight.isRecording) { flight.stopDemoIfRunning(); flight.exitRequested = true }
+            ctx.findActivity()?.finish()
+        } else {
+            lastBackMs = now
+            android.widget.Toast.makeText(
+                ctx,
+                if (flight.isRecording) "Back again to exit. Recording keeps running." else "Press back again to exit",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // ── Phase engine (same thresholds/predicates as FlyScreen) ──
+    val to = navUi.directTo.to
+    val la = navUi.lat; val lo = navUi.lon
+    val approaching = to != null && la != null && lo != null && navUi.gpsValid &&
+        (navUi.vsiFpm ?: 0.0) < -500 && (navUi.groundSpeedKt ?: 0.0) > 80 &&
+        com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, to.lat, to.lon) < 60
+    val groundAirports = listOfNotNull(navUi.directTo.from, navUi.directTo.to).filter { it.ident != "POS" }
+        .map { it.ident to (it.lat to it.lon) }
+    val nearRouteAirport = la != null && lo != null && groundAirports.any { (id, p) ->
+        com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.first, p.second) < 4.0 && (GroundStore.has(ctx, id) || AipStore.has(ctx, id))
+    }
+    val chartAirports = listOfNotNull(navUi.directTo.from?.ident, navUi.directTo.to?.ident).filter { it != "POS" }.distinct()
+    val debouncer = remember { PhaseDebouncer() }
+    var phase by remember { mutableStateOf<FlightPhase?>(null) }
+    var wasAirborne by remember { mutableStateOf(false) }
+    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne))
+    val nearNow by rememberUpdatedState(nearRouteAirport)
+    val toNow by rememberUpdatedState(to?.ident)
+    var dual by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val edge = debouncer.feed(phaseOf(inputs), android.os.SystemClock.elapsedRealtime())
+            if (edge != null) {
+                val (prev, next) = edge
+                phase = next
+                if (next.airborne) wasAirborne = true
+                if (next == FlightPhase.PREFLIGHT) wasAirborne = false
+                // Legacy GROUND needed a saved taxi map near a route airport: keep that gate.
+                val gated = next != FlightPhase.TAXI || nearNow
+                val charts = toNow?.let { ChartStore.list(ctx, it).isNotEmpty() } == true
+                if (gated) deck.onPhaseEdge(prev, next, autoSwitchPanes(ctx), charts, dual)
+            }
+            delay(1_000)
+        }
+    }
+
+    // HSI inset for the Instruments sheet (same as AppRoot).
+    val hsiOn = featureOn(AppFeature.HSI_MAP)
+    var hsiRange by remember { mutableIntStateOf(prefs.getInt("hsi_range", 20)) }
+    var hsiAirports by remember { mutableStateOf<List<Triple<String, Double, Double>>>(emptyList()) }
+    val cellLat = la?.let { kotlin.math.round(it * 5).toInt() }
+    val cellLon = lo?.let { kotlin.math.round(it * 5).toInt() }
+    LaunchedEffect(hsiOn, cellLat, cellLon) {
+        val a = navUi.lat; val b = navUi.lon
+        if (!hsiOn || a == null || b == null) return@LaunchedEffect
+        hsiAirports = runCatching {
+            AirportRepository.get(ctx).nearestAirports(a, b, count = 25, radiusDeg = 1.6, types = setOf("large_airport", "medium_airport"))
+                .map { (ap, _) -> Triple(ap.icao.orEmpty(), ap.lat, ap.lon) }
+        }.getOrDefault(emptyList())
+    }
+    val hsiTerrain = remember(navUi.directTo.to?.ident, navUi.directTo.from?.ident, hsiOn) { if (hsiOn) TerrainAwareness.points(ctx, navUi) else emptyList() }
+    val hsiInset = if (hsiOn) HsiInset(hsiRange, hsiAirports, hsiTerrain) {
+        val steps = listOf(5, 10, 20, 40, 80)
+        hsiRange = steps[(steps.indexOf(hsiRange).coerceAtLeast(0) + 1) % steps.size]
+        prefs.edit().putInt("hsi_range", hsiRange).apply()
+    } else null
+
+    // Compact landscape: status bar hidden (same insets code as AppRoot).
+    val compactLand = isCompactLandscape()
+    val activity = ctx.findActivity()
+    DisposableEffect(compactLand, activity) {
+        val w = activity?.window
+        if (w != null) {
+            val c = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+            if (compactLand) {
+                c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            } else c.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+        onDispose { }
+    }
+
+    val open: (ActiveSheet) -> Unit = { deck.open(it) }
+    val world: @Composable (DeckMode, Modifier) -> Unit = { mode, m ->
+        when (mode) {
+            DeckMode.HUD -> Box(m.background(canvasBrush())) {
+                if (SpotView.supported(ctx)) SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
+                OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
+                    onAltTap = { open(ActiveSheet.Qnh) },
+                    onHeadingTap = { open(ActiveSheet.Fms) },
+                    onSourceTap = { open(ActiveSheet.Instruments) })
+            }
+            DeckMode.SPOT -> Box(m) {
+                SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
+                Column(Modifier.align(Alignment.TopStart).padding(GlassTouch.edgeInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CameraSwitcher(spotCam, { spotCam = it })
+                    TelemetryChips(navUi)
+                }
+            }
+            DeckMode.MAP -> MapScreen(
+                nav = navUi, modifier = m, isActive = true, directTo = route.directTo, navSource = route.navSource,
+                onActivateGps = { route.activateGps(nav) }, onUseHdg = { route.useHdg() }, onClearPlan = { route.clearPlan() },
+                onMapViewReady = { }
+            )
+            DeckMode.TAXI -> Box(m.background(canvasBrush())) { GroundPane(navUi, groundAirports, Modifier.fillMaxSize()) }
+        }
+    }
+
+    val fold = rememberFoldingFeature()
+    BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
+        val layout = flyLayoutFor(fold, maxWidth, compactLand)
+        SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
+        LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            if (!hasPermission) {
+                PermissionGate(onRequestPermission)
+            } else when (s.lens) {
+                Lens.BRIEF -> Box(Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 24.dp)) {
+                    PlanScreen(
+                        nav = navUi,
+                        onOpenMap = { deck.selectDeck(DeckMode.MAP) },
+                        onActivate = { route.activateGps(nav) },
+                        onClear = { route.clearPlan() },
+                        onSetFrom = { route.setFrom(it) },
+                        onSetTo = { route.setTo(it) },
+                        onSetVia = { route.setVia(it, nav) },
+                    )
+                }
+                Lens.LOGBOOK -> Box(Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 24.dp)) { ReliveScreen(flight = flight) }
+                Lens.FLY -> when (layout) {
+                    FlyLayout.SIDE_BY_SIDE -> DualDeck(
+                        left = { m -> world(s.deck, m) }, right = { m -> world(s.rightDeck, m) },
+                        hinge = fold, onSwap = { deck.swapDecks() },
+                    )
+                    FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
+                        world(if (s.deck == DeckMode.HUD || s.deck == DeckMode.SPOT) s.deck else DeckMode.HUD, Modifier.weight(1f).fillMaxWidth())
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp).glass(GlassShapes.card, GlassElevation.E2)) {
+                            TabletopControls(navUi, flight, onOpenQnh = { open(ActiveSheet.Qnh) }, onLock = { deck.lock() },
+                                modifier = Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 8.dp))
+                        }
+                    }
+                    else -> world(s.deck, Modifier.fillMaxSize())
+                }
+            }
+
+            // ── Pill ──
+            if (hasPermission && !s.locked) {
+                val vertical = compactLand
+                CommandPill(
+                    nav = navUi, phase = phase, lens = s.lens, deck = s.deck, recording = navUi.recording, vertical = vertical,
+                    onLens = { deck.selectLens(it) }, onDeck = { deck.selectDeck(it) },
+                    onRec = { open(ActiveSheet.Recorder) }, onDrawer = { deck.toggleDrawer() },
+                    onLock = { deck.lock() }, onDemo = { if (navUi.isDemo) flight.stopDemo() else flight.startDemo() },
+                    onSettings = { open(ActiveSheet.Settings) },
+                    modifier = if (vertical) Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
+                    else Modifier.align(Alignment.BottomCenter).padding(bottom = GlassTouch.edgeInset)
+                )
+            }
+
+            // ── Deck Drawer ──
+            if (s.drawerOpen) DeckDrawer(
+                isDemo = navUi.isDemo,
+                onPick = { tile ->
+                    when (tile) {
+                        DrawerTile.DEMO -> { deck.closeDrawer(); if (navUi.isDemo) flight.stopDemo() else flight.startDemo() }
+                        DrawerTile.LOCK -> deck.lock()
+                        else -> tile.sheet?.let(open)
+                    }
+                },
+                onDismiss = { deck.closeDrawer() },
+            )
+
+            // ── Sheets ──
+            val sheet = s.sheet
+            when (sheet) {
+                ActiveSheet.None -> Unit
+                ActiveSheet.Qnh -> QnhSheet(nav = nav, flight = flight, onDismiss = { deck.dismissSheet() })
+                ActiveSheet.LiveTrack -> TrackerSheet(nav = navUi, onDismiss = { deck.dismissSheet() })
+                else -> GlassSheet(
+                    title = sheet.title, detent = s.detent, onDetent = { deck.setDetent(it) },
+                    onDismiss = { deck.dismissSheet() }, rail = dual,
+                ) {
+                    val m = Modifier.fillMaxSize()
+                    when (sheet) {
+                        ActiveSheet.Fms -> FmsPane(navUi, m)
+                        ActiveSheet.Nearest -> AroundPane(navUi, m)
+                        is ActiveSheet.Charts -> ChartsPane(chartAirports, sheet.auto, navUi, m)
+                        ActiveSheet.Taxi -> GroundPane(navUi, groundAirports, m)
+                        ActiveSheet.Nerds -> NerdsPane(nav = nav, flight = flight, modifier = m)
+                        ActiveSheet.RawData -> RawDataScreen(nav = nav, flight = flight, modifier = m)
+                        ActiveSheet.Recorder -> RecordingsScreen(nav = nav, flight = flight, onClose = { deck.dismissSheet() }, modifier = m)
+                        ActiveSheet.Instruments -> Column(m) {
+                            PfdCanvas(nav = navUi, modifier = Modifier.weight(1f).fillMaxWidth(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
+                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SheetButton("PFD controls") { pfdControls = true }
+                                SheetButton(if (s.hudDeclutter) "HUD: full" else "HUD: declutter") { deck.toggleDeclutter() }
+                            }
+                        }
+                        ActiveSheet.OfflineMaps -> BasemapPacksScreen(onClose = { deck.dismissSheet() }, modifier = m)
+                        ActiveSheet.Settings, ActiveSheet.Satellite -> Column(m) {
+                            ThemeRow(ctx)
+                            SettingsScreen(nav = nav, flight = flight, offlineStyleUri = STYLE_URL_DARK_ASSET,
+                                onOpenQnh = { open(ActiveSheet.Qnh) }, onShowNotice = { noticeAccepted = false },
+                                modifier = Modifier.weight(1f))
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            PfdControlsSheet(pfdControls, navUi, flight, onDismiss = { pfdControls = false }, onLock = { pfdControls = false; deck.lock() },
+                onNerds = { pfdControls = false; open(ActiveSheet.Nerds) })
+            // Tracker opened from elsewhere (map) still works.
+            val trackerOpen by TrackerUi.open.collectAsState()
+            if (trackerOpen) TrackerSheet(nav = navUi, onDismiss = { TrackerUi.open.value = false })
+            if (s.locked) LockOverlay(onUnlock = { deck.unlock() })
+            if (!noticeAccepted) SafetyNotice(onAccept = {
+                prefs.edit().putBoolean(KEY_NOTICE_ACCEPTED, true).apply()
+                noticeAccepted = true
+            })
+        }
+        // Warm Night cockpit dimmer (touch-transparent).
+        val dim = NightDimmer.overlayAlpha
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+    }
+}
+
+/** Unfolded dual deck: draggable hinge-aware split (tap = swap, double-tap = 50/50, collapse < 22 %). */
+@Composable
+private fun DualDeck(
+    left: @Composable (Modifier) -> Unit,
+    right: @Composable (Modifier) -> Unit,
+    hinge: androidx.window.layout.FoldingFeature?,
+    onSwap: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+    var hidden by remember { mutableStateOf(prefs.getBoolean("pfd_hidden", false)) }
+    val setHidden: (Boolean) -> Unit = { hidden = it; prefs.edit().putBoolean("pfd_hidden", it).apply() }
+    val frac = remember { Animatable(0.5f) }
+    val scope = rememberCoroutineScope()
+    val spec = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat()
+        val density = LocalDensity.current
+        // Hinge gutter width from the folding feature (occluding hinge), at least the crease clearance.
+        val gutter = with(density) { ((hinge?.bounds?.width() ?: 0).toFloat().toDp()).coerceAtLeast(GlassTouch.creaseClearance * 2) }
+        if (hidden) {
+            right(Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(28.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)
+                .clickable { setHidden(false); scope.launch { frac.snapTo(0.33f); frac.animateTo(0.5f, spec) } }
+                .semantics { contentDescription = "Show left deck" }, contentAlignment = Alignment.Center) { Text("›", color = G.t.ink) }
+            return@BoxWithConstraints
+        }
+        Row(Modifier.fillMaxSize()) {
+            left(Modifier.weight(frac.value).fillMaxHeight())
+            Box(
+                Modifier.width(gutter + 16.dp).fillMaxHeight()
+                    .pointerInput(wPx) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { ch, dx -> ch.consume(); scope.launch { frac.snapTo((frac.value + dx / wPx).coerceIn(0.1f, 0.8f)) } },
+                            onDragEnd = {
+                                val target = HingeSplit.settle(frac.value)
+                                if (target == null) { setHidden(true); scope.launch { frac.snapTo(0.5f) } }
+                                else scope.launch { frac.animateTo(target, spec) }
+                            }
+                        )
+                    }
+                    .pointerInput(Unit) { detectTapGestures(onTap = { onSwap() }, onDoubleTap = { scope.launch { frac.animateTo(0.5f, spec) } }) }
+                    .semantics { contentDescription = "Deck split: drag to resize, tap to swap, double-tap to centre" },
+                contentAlignment = Alignment.Center
+            ) { Box(Modifier.size(5.dp, 56.dp).background(G.t.inkFaint, GlassShapes.pill)) }
+            right(Modifier.weight(1f - frac.value).fillMaxHeight())
+        }
+    }
+}
+
+enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
+    FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
+    TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
+    RECORDER("Recorder", ActiveSheet.Recorder), TRACK("Track a flight", ActiveSheet.LiveTrack), SCENERY("Scenery", ActiveSheet.Satellite),
+    INSTRUMENTS("Instruments", ActiveSheet.Instruments), QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), LOCK("Lock", null),
+    OFFLINE("Offline maps", ActiveSheet.OfflineMaps), SETTINGS("Settings", ActiveSheet.Settings),
+}
+
+@Composable
+private fun DeckDrawer(isDemo: Boolean, onPick: (DrawerTile) -> Unit, onDismiss: () -> Unit) {
+    val t = G.t
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier.padding(GlassTouch.edgeInset).padding(bottom = GlassTouch.pillHeight + 12.dp).widthIn(max = 560.dp).fillMaxWidth()
+                .glass(GlassShapes.card, GlassElevation.E3, strong = true).pointerInput(Unit) { detectTapGestures { } }.padding(14.dp)
+        ) {
+            Text("DECK", style = GlassType.label, color = t.inkDim)
+            Spacer(Modifier.height(8.dp))
+            LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 340.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DrawerTile.entries) { tile ->
+                    val label = if (tile == DrawerTile.DEMO && isDemo) "Stop demo" else tile.label
+                    Box(Modifier.heightIn(min = 56.dp).glass(GlassShapes.chip, GlassElevation.E1).clickable { onPick(tile) }
+                        .semantics { contentDescription = label }.padding(8.dp), contentAlignment = Alignment.Center) {
+                        Text(label, style = GlassType.capsule, color = t.ink)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            ThemeRow(ctx)
+            if (GlassTheme.current == GlassTheme.WARM_NIGHT) {
+                Text("COCKPIT DIMMER", style = GlassType.capsule, color = t.inkDim)
+                Slider(NightDimmer.level, { NightDimmer.set(ctx, it) }, valueRange = 0.15f..1f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeRow(ctx: Context) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassTheme.entries.forEach { th ->
+            val on = GlassTheme.current == th
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).glass(GlassShapes.chip, GlassElevation.E1)
+                .then(if (on) Modifier.background(G.t.guidanceGlow, GlassShapes.chip) else Modifier)
+                .clickable { AvThemeState.set(ctx, th.legacy) }.semantics { contentDescription = "${th.label} theme" },
+                contentAlignment = Alignment.Center) { Text(th.label, style = GlassType.capsule, color = G.t.ink) }
+        }
+    }
+}
+
+@Composable
+private fun SheetButton(label: String, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).glass(GlassShapes.chip, GlassElevation.E1).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center) { Text(label, style = GlassType.capsule, color = G.t.ink) }
+}
+

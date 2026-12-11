@@ -68,10 +68,14 @@ class MainActivity : ComponentActivity() {
                     WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = barColors.isLight
                 }
                 Surface(color = LocalAvColors.current.bg) {
-                    AppRoot(
-                        flight = flight,
-                        hasPermission = hasPermission,
-                        onRequestPermission = {
+                    // REIMAGINED BRANCH ONLY (do not merge): debug builds launch the GLASS DECK root.
+                    val root: @androidx.compose.runtime.Composable (FlightDataSource, Boolean, () -> Unit) -> Unit =
+                        if (BuildConfig.GLASS_DECK) { f, p, r -> com.adityaapte.virtualcockpit.ui.reimagined.GlassDeckRoot(f, p, r) }
+                        else { f, p, r -> AppRoot(f, p, r) }
+                    root(
+                        flight,
+                        hasPermission,
+                        {
                             requestPermissions.launch(
                                 buildList {
                                     add(Manifest.permission.ACCESS_FINE_LOCATION)
