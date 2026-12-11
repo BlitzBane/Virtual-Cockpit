@@ -1,5 +1,15 @@
 package com.adityaapte.virtualcockpit
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -80,6 +90,8 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
     DisposableEffect(Unit) { onDispose { glView?.onPause(); renderer.release() } }
 
     // 30 fps: pose from the instruments, then one frame (render on demand keeps the battery cost down).
+    // DIAG / DUMP exist only when Settings › DEVELOPER › 3D diagnostics is ON (off by default).
+    val diagAllowed = remember { spotDiagnosticsOn(ctx) }
     var diagOn by remember { mutableStateOf(false) }
     var diagShown by remember { mutableStateOf("") }
     var groundDrawn by remember { mutableStateOf(false) }
@@ -93,7 +105,7 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             glView?.requestRender()
             if (++tick % 15 == 0) {
                 status = renderer.status; imagery = renderer.imagery; groundDrawn = renderer.groundDrawn
-                if (diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
+                if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             delay(33)
         }
@@ -120,35 +132,65 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
                 if (zoom != 1f) renderer.zoomBy(zoom.toDouble())
             }
         })
-        Column(Modifier.fillMaxWidth().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SpotView.Cam.entries.forEach { c ->
-                    AvChip(c.label, selected = cam == c) {
-                        cam = c; renderer.cam = c; renderer.resetView()
-                        uiPrefs.edit().putString("spot_cam", c.name).apply()
+        // ---------------- glass-cockpit HUD ----------------
+        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Camera: one segmented glass control, 48 dp segments.
+                Row(
+                    Modifier.clip(RoundedCornerShape(AvRadius.pill)).background(AvViz.glass80)
+                        .border(1.dp, AvViz.hairline15, RoundedCornerShape(AvRadius.pill)).padding(3.dp)
+                ) {
+                    SpotView.Cam.entries.forEach { c ->
+                        val on = cam == c
+                        Box(
+                            Modifier.heightIn(min = AvTouch - 6.dp).widthIn(min = 60.dp)
+                                .clip(RoundedCornerShape(AvRadius.pill))
+                                .background(if (on) Av.cyan else Color.Transparent)
+                                .semantics { selected = on; contentDescription = "${c.label} camera" }
+                                .clickable {
+                                    cam = c; renderer.cam = c; renderer.resetView()
+                                    uiPrefs.edit().putString("spot_cam", c.name).apply()
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text(c.label, color = if (on) Av.onAccent else Av.text, style = AvType.labelSmall) }
                     }
                 }
-                // Diagnostics: measured values on screen + logcat (SpotDiag); DUMP saves the frame and the values.
-                AvChip("DIAG", selected = diagOn) { diagOn = !diagOn; renderer.diagOn = diagOn }
-                if (diagOn) AvChip("DUMP", selected = false) {
-                    val dir = java.io.File(ctx.getExternalFilesDir(null), "diag").apply { mkdirs() }
-                    val name = "spot-" + java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())
-                    renderer.diagData = dataDiag(navNow)
-                    renderer.dumpTo = java.io.File(dir, name).path
-                    dumpMsg = "Saved diag/$name.png + .txt"
-                }
-                // One chip cycles the lighting: AUTO (real sun) -> DAY -> NIGHT.
-                AvChip(when (light) { SpotView.Light.AUTO -> "SUN AUTO"; SpotView.Light.DAY -> "DAY"; SpotView.Light.NIGHT -> "NIGHT" },
-                    selected = light != SpotView.Light.AUTO) {
-                    light = SpotView.Light.entries[(light.ordinal + 1) % SpotView.Light.entries.size]
-                    uiPrefs.edit().putString("spot_light", light.name).apply()
+                // Lighting: one pill cycles AUTO (real sun) -> DAY -> NIGHT.
+                val lightLabel = when (light) { SpotView.Light.AUTO -> "☀ AUTO"; SpotView.Light.DAY -> "☀ DAY"; SpotView.Light.NIGHT -> "☾ NIGHT" }
+                Box(
+                    Modifier.height(AvTouch).clip(RoundedCornerShape(AvRadius.pill))
+                        .background(if (light != SpotView.Light.AUTO) Av.amber.copy(alpha = 0.22f) else AvViz.glass80)
+                        .border(1.dp, if (light != SpotView.Light.AUTO) Av.amber else AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
+                        .semantics { contentDescription = "Lighting $lightLabel" }
+                        .clickable {
+                            light = SpotView.Light.entries[(light.ordinal + 1) % SpotView.Light.entries.size]
+                            uiPrefs.edit().putString("spot_light", light.name).apply()
+                        }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(lightLabel, color = if (light != SpotView.Light.AUTO) Av.amber else Av.text, style = AvType.labelSmall) }
+                // Diagnostics only with Settings › DEVELOPER › 3D diagnostics ON.
+                if (diagAllowed) {
+                    AvChip("DIAG", selected = diagOn) { diagOn = !diagOn; renderer.diagOn = diagOn }
+                    if (diagOn) AvChip("DUMP", selected = false) {
+                        val dir = java.io.File(ctx.getExternalFilesDir(null), "diag").apply { mkdirs() }
+                        val name = "spot-" + java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(java.util.Date())
+                        renderer.diagData = dataDiag(navNow)
+                        renderer.dumpTo = java.io.File(dir, name).path
+                        dumpMsg = "Saved diag/$name.png + .txt"
+                    }
                 }
             }
             val src = when {
-                nav.live != null -> "LIVE ${nav.live?.callsign ?: ""} ${nav.live?.type ?: ""}".trim()
+                nav.live != null -> "LIVE ${nav.live?.callsign ?: ""}".trim()
                 nav.isDemo -> "DEMO"
                 nav.gpsValid -> "GPS"
-                else -> "NO POSITION"
+                else -> "NO POS"
             }
             // Between reports (or in a coverage gap) the instruments may drop a value: keep the tracked
             // flight's dead-reckoned one, then the last one shown.
@@ -161,24 +203,45 @@ fun SpotPane(nav: NavData, modifier: Modifier = Modifier) {
             val showAlt = alt ?: lastAlt?.takeIf { nav.live != null }
             val onGnd = nav.live?.onGround == true || groundDrawn
             val showGs = gs ?: lastGs?.takeIf { nav.live != null }
-            Text("$src · " + (if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d ft".format(it.roundToInt()) } ?: "--") +
-                " · " + (showGs?.let { "${it.roundToInt()} kt" } ?: "--"),
-                color = Av.text, fontSize = AvType.base, fontFamily = Av.mono,
-                modifier = Modifier.background(AvViz.glass60).padding(horizontal = 6.dp, vertical = 2.dp))
+            val altText = if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d".format(it.roundToInt()) } ?: "---"
+            // Telemetry strip: label over a tabular-numeral value, hairline separators.
+            Row(
+                Modifier.clip(RoundedCornerShape(AvRadius.md)).background(AvViz.glass80)
+                    .border(1.dp, AvViz.hairline15, RoundedCornerShape(AvRadius.md))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HudCell("SRC", src, if (nav.live != null || nav.gpsValid) Av.green else if (nav.isDemo) Av.amber else Av.red)
+                HudCell("TYPE", nav.live?.type ?: "GENERIC", Av.text)
+                HudCell(if (onGnd || (showAlt ?: 0.0) >= 10_000) "LEVEL" else "ALT FT", altText, Av.text)
+                HudCell("GS KT", showGs?.roundToInt()?.toString() ?: "---", Av.text)
+            }
             var showHelp by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) { delay(6000); showHelp = false }
-            if (showHelp) Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
-                color = Av.dim, fontSize = AvType.sm, fontFamily = Av.mono,
-                modifier = Modifier.background(AvViz.glass60).padding(horizontal = 6.dp, vertical = 2.dp))
-            if (diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Av.green, fontSize = AvType.xs, fontFamily = Av.mono, lineHeight = 11.sp,
-                modifier = Modifier.background(AvViz.glass80).padding(4.dp))
-            if (status.isNotEmpty()) Text(status, color = Av.amber, fontSize = AvType.base,
-                modifier = Modifier.background(AvViz.glass70).padding(horizontal = 6.dp, vertical = 2.dp))
+            androidx.compose.animation.AnimatedVisibility(showHelp, exit = androidx.compose.animation.fadeOut()) {
+                Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
+                    color = Av.dim, style = AvType.caption,
+                    modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass70).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+            if (diagAllowed && diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Av.green, style = AvType.telemetrySmall.copy(fontSize = AvType.sm),
+                modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass90).padding(6.dp))
+            if (status.isNotEmpty()) Text(status, color = Av.amber, style = AvType.caption,
+                modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
-            color = Av.dim, fontSize = AvType.xs,
-            modifier = Modifier.align(Alignment.BottomStart).background(AvViz.glass60).padding(horizontal = 6.dp, vertical = 2.dp))
+            color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
+            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(AvRadius.xs))
+                .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+}
+
+@Composable
+private fun HudCell(label: String, value: String, valueColor: Color) {
+    Column {
+        Text(label, color = Av.dim, style = AvType.labelSmall.copy(fontSize = AvType.sm))
+        Text(value, color = valueColor, style = AvType.telemetryMedium, maxLines = 1)
     }
 }
 
@@ -212,3 +275,10 @@ private fun poseOf(n: NavData): SpotView.Pose? {
         sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
     )
 }
+
+private const val KEY_SPOT_DIAG = "spot_diag_dev"
+/** Developer switch for the 3D pane's DIAG / DUMP tools (Settings › DEVELOPER), off by default. */
+fun spotDiagnosticsOn(ctx: android.content.Context): Boolean =
+    ctx.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_SPOT_DIAG, false)
+fun setSpotDiagnostics(ctx: android.content.Context, on: Boolean) =
+    ctx.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_SPOT_DIAG, on).apply()

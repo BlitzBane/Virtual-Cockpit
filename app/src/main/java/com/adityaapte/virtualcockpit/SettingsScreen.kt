@@ -142,6 +142,11 @@ fun SettingsScreen(
             LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
             Hint("A low-detail world map is built in. Detailed packs exist for India and the US Northeast; elsewhere the Flight Pack saves a map corridor along the route.")
 
+            Section("DEVELOPER")
+            var spotDiag by remember { mutableStateOf(spotDiagnosticsOn(ctx)) }
+            ChoiceRow(listOf(true to "ON", false to "OFF"), spotDiag) { spotDiag = it; setSpotDiagnostics(ctx, it) }
+            Hint("3D diagnostics: shows the DIAG and DUMP tools on the 3D view (measured terrain/camera values, frame dumps). Off for normal flying.")
+
             Section("SAFETY")
             Body(
                 "Virtual Cockpit is for recreational and educational use only. It is not certified, " +
