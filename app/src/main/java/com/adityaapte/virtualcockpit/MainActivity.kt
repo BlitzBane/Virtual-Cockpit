@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
@@ -59,6 +60,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AvTheme(mode = AvThemeState.mode) {
+                // System bars follow the theme (dark icons on DAYLIGHT's light background).
+                val barColors = LocalAvColors.current
+                androidx.compose.runtime.SideEffect {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = barColors.bg.toArgb()
+                    WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = barColors.isLight
+                }
                 Surface(color = LocalAvColors.current.bg) {
                     AppRoot(
                         flight = flight,

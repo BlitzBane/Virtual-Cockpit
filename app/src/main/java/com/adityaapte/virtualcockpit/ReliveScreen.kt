@@ -307,7 +307,7 @@ private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier, tr
             if (i <= idx) { if (i == 0) flown.moveTo(o.x, o.y) else flown.lineTo(o.x, o.y) }
         }
         drawPath(path, Av.magenta.copy(alpha = 0.45f), style = Stroke(3f))
-        drawPath(flown, Color.White, style = Stroke(4f))
+        drawPath(flown, Av.text, style = Stroke(4f))
         drawCircle(Av.green, 8f, xy(points.first()))
         drawCircle(Av.amber, 8f, xy(points.last()))
         // Traffic at the replay moment: dot, 3-minute trail and callsign (adsb.lol).
@@ -326,7 +326,7 @@ private fun TrackView(points: List<TrackPoint>, idx: Int, modifier: Modifier, tr
                 drawContext.canvas.nativeCanvas.drawText(lbl, o.x + 8f, o.y - 6f, paint)
             }
         }
-        drawCircle(Color.Black, 13f, xy(points[idx]))
+        drawCircle(Av.bg, 13f, xy(points[idx]))
         drawCircle(Av.cyan, 10f, xy(points[idx]))
     }
 }
@@ -343,8 +343,8 @@ private fun AltitudeProfile(points: List<TrackPoint>, idx: Int, modifier: Modifi
         points.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
         drawPath(path, Av.cyan, style = Stroke(3f))
         val p = points[idx]
-        drawLine(Color.White.copy(alpha = 0.6f), Offset(x(p), 0f), Offset(x(p), size.height), 2f)
-        drawCircle(Color.White, 7f, Offset(x(p), y(p)))
+        drawLine(Av.text.copy(alpha = 0.6f), Offset(x(p), 0f), Offset(x(p), size.height), 2f)
+        drawCircle(Av.text, 7f, Offset(x(p), y(p)))
     }
 }
 
@@ -461,9 +461,9 @@ private fun summarise(f: LoggedFlight): String {
     return if (parts.isEmpty()) "No GPS positions" else parts.joinToString(" · ")
 }
 
-private val phaseColor = mapOf(
-    FlightTrack.Phase.TAXI to AvViz.seriesSlate, FlightTrack.Phase.TAKEOFF to AvViz.seriesYellow, FlightTrack.Phase.CLIMB to AvInstr.green,
-    FlightTrack.Phase.CRUISE to AvInstr.cyan, FlightTrack.Phase.DESCENT to AvViz.seriesViolet, FlightTrack.Phase.LANDING to AvViz.seriesOrange,
+private val phaseColor get() = mapOf(
+    FlightTrack.Phase.TAXI to AvViz.seriesSlate, FlightTrack.Phase.TAKEOFF to AvViz.seriesYellow, FlightTrack.Phase.CLIMB to Av.green,
+    FlightTrack.Phase.CRUISE to Av.cyan, FlightTrack.Phase.DESCENT to AvViz.seriesViolet, FlightTrack.Phase.LANDING to AvViz.seriesOrange,
 )
 
 @Composable
@@ -494,9 +494,9 @@ private fun CabinTimeline(f: LoggedFlight, idx: Int) {
                 val h = (rms / 0.4).coerceIn(0.08, 1.0).toFloat() * size.height
                 drawRect(col, Offset(x, size.height - h), androidx.compose.ui.geometry.Size(w.coerceAtLeast(1f), h))
             }
-            f.events.forEach { (t, _, _) -> val x = (t - t0) / span * size.width; drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 2f) }
+            f.events.forEach { (t, _, _) -> val x = (t - t0) / span * size.width; drawLine(Av.text, Offset(x, 0f), Offset(x, size.height), 2f) }
             val cx = (f.points[idx].utcMs - t0) / span * size.width
-            drawLine(AvInstr.cyan, Offset(cx, 0f), Offset(cx, size.height), 2f)
+            drawLine(Av.cyan, Offset(cx, 0f), Offset(cx, size.height), 2f)
         }
         val bad = f.turb.count { it.second >= 0.15 }
         Text("Turbulence: ${f.turb.size} min logged, $bad min moderate or worse", color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono)
@@ -552,7 +552,7 @@ private suspend fun shareCard(ctx: Context, f: LoggedFlight) {
             for (i in 1 until pts.size) {
                 val a = pts[i - 1]; val b = pts[i]
                 val ph = f.phases.firstOrNull { b.utcMs in it.startMs..it.endMs }?.phase
-                paint.color = (ph?.let { phaseColor[it] } ?: AvInstr.cyan).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+                paint.color = (ph?.let { phaseColor[it] } ?: Av.cyan).let { android.graphics.Color.argb(255, (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
                 c.drawLine(pr.left + (a.utcMs - t0) / span * pr.width(), pr.bottom - ((a.altM ?: 0.0) / maxAlt).toFloat() * pr.height(),
                     pr.left + (b.utcMs - t0) / span * pr.width(), pr.bottom - ((b.altM ?: 0.0) / maxAlt).toFloat() * pr.height(), paint)
             }

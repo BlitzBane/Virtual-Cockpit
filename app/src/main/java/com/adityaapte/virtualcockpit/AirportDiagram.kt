@@ -71,6 +71,14 @@ class DiagramPalette(
     val hold: Color, val navaid: Color, val ownship: Color, val ownshipEdge: Color,
 ) {
     companion object {
+        /** Dark-adapted red/amber variant of NIGHT for the NIGHT_NVG theme. */
+        val NVG = DiagramPalette(
+            bg = Color(0xFF020101), apron = Color(0xFF0E0705), building = Color(0xFF1E0E0A), buildingEdge = Color(0xFF3A1D14),
+            taxiway = Color(0xFF1A0D09), taxiLine = Color(0xFFB8782E), runway = Color(0xFF3A221A), runwayEdge = Color(0xFFB88A70),
+            marking = Color(0xFFD09A7C), text = Color(0xFFE8A27C), dim = Color(0xFF9A5E46), signBg = Color(0xFF000000),
+            signText = Color(0xFFFFB347), stand = Color(0xFFFFA347), hold = Color(0xFFFF3B2F), navaid = Color(0xFFC2B856),
+            ownship = Color(0xFFE8708C), ownshipEdge = Color(0xFF000000),
+        )
         val NIGHT = DiagramPalette(
             bg = Color(0xFF080A0D), apron = Color(0xFF161B22), building = Color(0xFF243246), buildingEdge = Color(0xFF3B4E68),
             taxiway = Color(0xFF2B3038), taxiLine = Color(0xFFE0B83A), runway = Color(0xFF5C6370), runwayEdge = Color(0xFFDDE3EA),
@@ -109,10 +117,11 @@ fun AirportDiagram(
     nav: NavData?,
     modifier: Modifier = Modifier,
     amendment: String? = null,
-    startNight: Boolean = true,
+    startNight: Boolean = AvThemeState.mode != AvThemeMode.DAYLIGHT,
     startFollow: Boolean = false,
 ) {
-    var night by remember { mutableStateOf(startNight) }
+    // Re-seeds when the app theme changes; DAY/NIGHT chip still overrides locally.
+    var night by remember(AvThemeState.mode) { mutableStateOf(startNight) }
     var zoom by remember { mutableStateOf(if (startFollow) 2.5f else 1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var follow by remember { mutableStateOf(startFollow) }
@@ -134,7 +143,7 @@ fun AirportDiagram(
         zoom = newZoom
     }
     val txt = remember { DiagramText() }
-    val pal = if (night) DiagramPalette.NIGHT else DiagramPalette.DAY
+    val pal = when { !night -> DiagramPalette.DAY; AvThemeState.mode == AvThemeMode.NIGHT_NVG -> DiagramPalette.NVG; else -> DiagramPalette.NIGHT }
 
     val origin = aip?.arp ?: ground?.let { GeoPoint(it.lat, it.lon) } ?: return
     val proj = remember(origin) { LocalProjection(origin) }
@@ -151,7 +160,7 @@ fun AirportDiagram(
 
     Column(modifier.fillMaxSize().background(pal.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(AvInstr.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
+            Modifier.fillMaxWidth().background(Av.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             AvChip("−") { zoom = (zoom / 2f).coerceAtLeast(0.25f) }
@@ -175,7 +184,7 @@ fun AirportDiagram(
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(
             (if (ground != null) "© OpenStreetMap · not for nav" else "Not for nav · no taxiways saved"),
-            color = if (ground == null) AvInstr.amber else pal.dim,
+            color = if (ground == null) Av.amber else pal.dim,
             modifier = Modifier.fillMaxWidth().background(pal.bg),
         ) {
             Text(

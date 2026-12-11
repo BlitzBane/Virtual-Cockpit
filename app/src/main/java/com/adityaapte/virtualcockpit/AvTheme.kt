@@ -108,8 +108,6 @@ object AvPalettes {
         AvThemeMode.DAYLIGHT -> Daylight
     }
 
-    /** Instruments drawn over sky, maps or 3D stay dark-backed (as on real glass cockpits); only NVG re-tints them. */
-    fun instrumentOf(mode: AvThemeMode): AvColors = if (mode == AvThemeMode.NIGHT_NVG) NightNvg else GlassDark
 }
 
 /** App-wide theme mode. Snapshot state, so every composable reading a token recomposes on change. */
@@ -130,6 +128,10 @@ object AvThemeState {
 }
 
 val LocalAvColors = staticCompositionLocalOf { AvPalettes.GlassDark }
+
+/** Palette for keys and chips. Follows the active theme everywhere (every page is themed). */
+@Composable
+fun avKeyColors(): AvColors = AvPalettes.of(AvThemeState.mode)
 
 /** Corner radii. */
 object AvRadius { val xs = 4.dp; val sm = 8.dp; val md = 12.dp; val lg = 16.dp; val pill = 999.dp }
@@ -193,8 +195,8 @@ fun AvTheme(mode: AvThemeMode = AvThemeState.mode, content: @Composable () -> Un
 }
 
 /**
- * Legacy token names used across the app. They read the live theme, so existing call sites
- * follow the selected mode without edits. New code may prefer [LocalAvColors].
+ * Theme tokens used across the app. They read the live theme, so every page follows the selected
+ * mode (GLASS_DARK / NIGHT_NVG / DAYLIGHT). Composables reading them recompose on a mode change.
  */
 object Av {
     private val c get() = AvPalettes.of(AvThemeState.mode)
@@ -219,24 +221,6 @@ object Av {
     val mono = FontFamily.Monospace
 }
 
-/** Same tokens, fixed dark-backed palette for UI drawn over maps, charts, 3D and the PFD. */
-object AvInstr {
-    private val c get() = AvPalettes.instrumentOf(AvThemeState.mode)
-    val bg: Color get() = c.bg
-    val panel: Color get() = c.panel
-    val raised: Color get() = c.raised
-    val overlay: Color get() = c.overlay
-    val line: Color get() = c.border
-    val text: Color get() = c.textPrimary
-    val dim: Color get() = c.textSecondary
-    val onAccent: Color get() = c.onAccent
-    val cyan: Color get() = c.cyan
-    val magenta: Color get() = c.magenta
-    val green: Color get() = c.green
-    val amber: Color get() = c.amber
-    val red: Color get() = c.red
-    val mono = FontFamily.Monospace
-}
 
 /** True on phone-width screens (cover screen, S23-class phones): controls and text shrink there. */
 @Composable
@@ -270,14 +254,16 @@ fun AvButton(
     label: String,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    color: Color = Av.cyan,
+    color: Color = Color.Unspecified,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val compact = isCompact()
+    val k = avKeyColors()
+    val color = if (color == Color.Unspecified) k.cyan else color
     val fg = when {
-        !enabled -> Av.dim
-        selected -> Av.onAccent
+        !enabled -> k.textSecondary
+        selected -> k.onAccent
         else -> color
     }
     val shape = RoundedCornerShape(AvRadius.sm)
@@ -294,8 +280,8 @@ fun AvButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .defaultMinSize(minWidth = if (compact) 40.dp else 48.dp, minHeight = if (compact) 36.dp else 42.dp)
-                .background(if (selected) color else Av.raised, shape)
-                .border(1.dp, if (selected) color else Av.line, shape)
+                .background(if (selected) color else k.raised, shape)
+                .border(1.dp, if (selected) color else k.border, shape)
                 .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp)
         ) {
             Text(label, color = fg, style = AvType.label.copy(fontSize = if (compact) AvType.base else AvType.lg), maxLines = 1)
@@ -310,11 +296,13 @@ fun AvChip(
     label: String,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    color: Color = Av.cyan,
+    color: Color = Color.Unspecified,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val fg = when { !enabled -> Av.dim; selected -> Av.onAccent; else -> color }
+    val k = avKeyColors()
+    val color = if (color == Color.Unspecified) k.cyan else color
+    val fg = when { !enabled -> k.textSecondary; selected -> k.onAccent; else -> color }
     val shape = RoundedCornerShape(AvRadius.xs + 2.dp)
     // 48 dp touch target around a compact drawn chip, so toolbars stay visually dense.
     Box(
@@ -327,8 +315,8 @@ fun AvChip(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .defaultMinSize(minWidth = 36.dp, minHeight = 30.dp)
-                .background(if (selected) color else Av.raised, shape)
-                .border(1.dp, if (selected) color else Av.line, shape)
+                .background(if (selected) color else k.raised, shape)
+                .border(1.dp, if (selected) color else k.border, shape)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Text(label, color = fg, style = AvType.labelSmall, maxLines = 1)

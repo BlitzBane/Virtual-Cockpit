@@ -207,9 +207,9 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
     var saved by remember { mutableStateOf(ChartStore.list(ctx, icao).map { it.name }) }
     var status by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier.fillMaxSize().background(AvInstr.bg)) {
+    Column(modifier.fillMaxSize().background(Av.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(AvInstr.panel).padding(8.dp),
+            Modifier.fillMaxWidth().background(Av.panel).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -225,15 +225,15 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text("$icao charts · ${src?.first ?: "no free source known"}", color = AvInstr.text, fontSize = AvType.xl, fontWeight = FontWeight.Bold)
+                Text("$icao charts · ${src?.first ?: "no free source known"}", color = Av.text, fontSize = AvType.xl, fontWeight = FontWeight.Bold)
                 Text(status ?: "Open the airport (AD 2 › $icao) and tap each chart PDF you want. ${saved.size} saved.",
-                    color = if (status != null) AvInstr.amber else AvInstr.dim, fontSize = AvType.base, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    color = if (status != null) Av.amber else Av.dim, fontSize = AvType.base, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (src == null) {
             Text(
                 "No free official chart source is set up for $icao yet. India (AAI) and the USA (FAA) are supported.",
-                color = AvInstr.dim, fontSize = AvType.lg, modifier = Modifier.padding(16.dp)
+                color = Av.dim, fontSize = AvType.lg, modifier = Modifier.padding(16.dp)
             )
             return@Column
         }
@@ -300,7 +300,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
     var aip by remember { mutableStateOf<AipRecord?>(null) }
     var ground by remember { mutableStateOf<GroundData?>(null) }
     var sel by remember { mutableStateOf<ChartItem?>(null) }
-    var night by remember { mutableStateOf(true) }
+    var night by remember(AvThemeState.mode) { mutableStateOf(AvThemeState.mode != AvThemeMode.DAYLIGHT) }
     var loading by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
     LaunchedEffect(apt) {
@@ -326,17 +326,17 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             ?: items.firstOrNull { it is ChartItem.Diagram } ?: items.firstOrNull()
     }
 
-    Column(modifier.fillMaxSize().background(AvInstr.bg)) {
+    Column(modifier.fillMaxSize().background(Av.bg)) {
         // Toolbar: airport, its charts, then view toggles. Wraps instead of scrolling, so no chip
         // is ever hidden on a narrow phone.
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().background(AvInstr.panel).padding(horizontal = 6.dp, vertical = 3.dp),
+            Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            airports.forEach { a -> AvChip(a, selected = a == apt, color = AvInstr.green) { apt = a } }
+            airports.forEach { a -> AvChip(a, selected = a == apt, color = Av.green) { apt = a } }
             items.forEach { it0 ->
-                AvChip(it0.label.take(24), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) AvInstr.text else AvInstr.cyan) { sel = it0 }
+                AvChip(it0.label.take(24), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) Av.text else Av.cyan) { sel = it0 }
             }
             if (sel is ChartItem.Pdf) AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
             if (sel != null) AvChip("FULL ⤢") { full = true }
@@ -348,7 +348,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
                     loading -> "Reading saved data for ${apt ?: ""}…"
                     else -> "Nothing saved for ${apt ?: "this airport"}. Download the flight pack in Plan while you have internet."
                 },
-                color = AvInstr.dim, fontSize = AvType.lg, modifier = Modifier.padding(14.dp)
+                color = Av.dim, fontSize = AvType.lg, modifier = Modifier.padding(14.dp)
             )
             return@Column
         }
@@ -370,13 +370,13 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
         ) {
             androidx.compose.runtime.DisposableEffect(Unit) { ScreenIdle.hold(true); onDispose { ScreenIdle.hold(false) } }
             // Edge-to-edge dialog: keep the controls clear of the status bar, cutout and nav bar.
-            Column(Modifier.fillMaxSize().background(AvInstr.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxSize().background(Av.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(
-                    Modifier.fillMaxWidth().background(AvInstr.panel).padding(6.dp),
+                    Modifier.fillMaxWidth().background(Av.panel).padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
                 ) {
                     AvButton("✕ CLOSE") { full = false }
-                    Text("$id · ${sel?.label ?: ""}", color = AvInstr.text, fontSize = AvType.xl, fontFamily = AvInstr.mono, maxLines = 1)
+                    Text("$id · ${sel?.label ?: ""}", color = Av.text, fontSize = AvType.xl, fontFamily = Av.mono, maxLines = 1)
                     Box(Modifier.weight(1f))
                     if (sel is ChartItem.Pdf) AvButton(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
                 }
@@ -385,7 +385,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
         }
         if (sel is ChartItem.Pdf) Text(
             "Reference only · not for nav · check AIRAC",
-            color = AvInstr.amber, fontSize = AvType.sm, maxLines = 1, modifier = Modifier.background(AvViz.chartBannerBg).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
+            color = Av.amber, fontSize = AvType.sm, maxLines = 1, modifier = Modifier.background(AvViz.chartBannerBg).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -432,7 +432,7 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
                 }
             }) {
             val b = bmp
-            if (err != null) Text("Cannot open this PDF: $err", color = AvInstr.red, modifier = Modifier.padding(12.dp))
+            if (err != null) Text("Cannot open this PDF: $err", color = Av.red, modifier = Modifier.padding(12.dp))
             else if (b != null) Image(
                 bitmap = b.asImageBitmap(), contentDescription = file.nameWithoutExtension,
                 contentScale = ContentScale.Fit,
@@ -453,7 +453,7 @@ private fun PdfView(file: File, night: Boolean, modifier: Modifier) {
         }
         if (pages > 1) Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             AvButton("‹", enabled = page > 0) { page--; scale = 1f; offset = Offset.Zero }
-            Text("${page + 1}/$pages", color = AvInstr.text, fontSize = AvType.lg, fontFamily = AvInstr.mono)
+            Text("${page + 1}/$pages", color = Av.text, fontSize = AvType.lg, fontFamily = Av.mono)
             AvButton("›", enabled = page < pages - 1) { page++; scale = 1f; offset = Offset.Zero }
             // Long AD 2 PDFs keep their charts near the end: the slider jumps there quickly.
             androidx.compose.material3.Slider(

@@ -608,7 +608,7 @@ fun MapScreen(
                             .semantics { contentDescription = "Map options" }
                             .clickable { menuOpen = !menuOpen },
                         contentAlignment = Alignment.Center
-                    ) { Text("⋯", color = AvInstr.text, fontSize = AvType.titleSize, fontWeight = FontWeight.Bold) }
+                    ) { Text("⋯", color = Av.text, fontSize = AvType.titleSize, fontWeight = FontWeight.Bold) }
                     if (menuOpen) Column(
                         Modifier.padding(top = 52.dp).width(200.dp)
                             .background(AvViz.glassSheet, RoundedCornerShape(14.dp))
@@ -623,7 +623,7 @@ fun MapScreen(
                                 ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("taws_map", tawsOn).apply()
                             }
                             if (tawsOn && !TerrainAwareness.airborne(nav)) Text(
-                                "Shown once airborne (above 50 kt)", color = AvInstr.dim, fontSize = AvType.md,
+                                "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
                     }
@@ -637,7 +637,7 @@ fun MapScreen(
                 if (!hasPack) {
                     Text(
                         "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
-                        color = AvInstr.amber, fontSize = AvType.base,
+                        color = Av.amber, fontSize = AvType.base,
                         modifier = Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 56.dp)
                             .background(AvViz.glass90).padding(10.dp)
                     )
@@ -655,7 +655,7 @@ fun MapScreen(
                     zoomAlpha.animateTo(0f, androidx.compose.animation.core.tween(500))
                 }
                 if (zoomAlpha.value > 0.01f) Text(
-                    "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = AvInstr.green, fontSize = AvType.base, fontFamily = AvInstr.mono,
+                    "Z ${zoomTenth?.let { "%.1f".format(it / 10.0) } ?: "--"}", color = Av.green, fontSize = AvType.base, fontFamily = Av.mono,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
                         .graphicsLayer { alpha = zoomAlpha.value }
                         .background(AvViz.glass80, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
@@ -673,7 +673,7 @@ fun MapScreen(
                 // DTG / ETA (only when a plan destination exists + we have GPS position)
                 if (dtgNm != null && etaText != null) {
                     Text(
-                        "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = AvInstr.magenta, fontSize = AvType.base, fontFamily = AvInstr.mono,
+                        "DTG ${dtgNm.roundToInt()} NM · ETE $etaText", color = Av.magenta, fontSize = AvType.base, fontFamily = Av.mono,
                         modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                             .background(AvViz.glass80, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
                     )
@@ -872,8 +872,8 @@ private fun MenuRow(label: String, value: String, on: Boolean, onClick: () -> Un
         Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = AvInstr.text, fontSize = AvType.lg, modifier = Modifier.weight(1f))
-        Text(value, color = if (on) AvInstr.green else AvInstr.dim, fontSize = AvType.base, fontFamily = AvInstr.mono)
+        Text(label, color = Av.text, fontSize = AvType.lg, modifier = Modifier.weight(1f))
+        Text(value, color = if (on) Av.green else Av.dim, fontSize = AvType.base, fontFamily = Av.mono)
     }
 }
 

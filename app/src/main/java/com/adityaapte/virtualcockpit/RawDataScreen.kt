@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
@@ -46,9 +47,9 @@ fun RawDataScreen(
     Column(
         modifier = modifier
             .background(AvViz.rawBg)
-            .padding(12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // Readings only: every control (mount, altitude source, QNH, heading, demo, calibrate)
         // lives in Settings and on the Fly softkeys.
@@ -129,51 +130,31 @@ private fun fmt(v: Double): String = "%.3f".format(v)
 
 @Composable
 private fun SectionTitle(text: String) {
-    androidx.compose.material3.Text(
-        text = text,
-        color = AvViz.rawGreen,
-        modifier = Modifier.padding(top = 10.dp)
-    )
+    // Same section style as Settings / NERDS: green caps label over a hairline.
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        androidx.compose.material3.Text(text = text.uppercase(), color = Av.green, style = AvType.section)
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(1.dp).background(Av.lineSubtle))
+    }
 }
 
 @Composable
 private fun ValueRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        androidx.compose.material3.Text(label, color = AvViz.rawText)
-        androidx.compose.material3.Text(value, color = Color.White)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.Text(label, color = Av.dim, style = AvType.body, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
+        // Tabular numerals: live values do not jitter as they tick.
+        androidx.compose.material3.Text(value, color = Av.text, style = AvType.telemetrySmall.copy(fontSize = AvType.lg))
     }
 }
 
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-            .background(AvViz.scrim67)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        androidx.compose.material3.Text(label, color = AvViz.rawGreen)
-    }
-}
+private fun Chip(label: String, onClick: () -> Unit) = AvChip(label, onClick = onClick)
 
 @Composable
-private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) AvViz.rawGreen else AvViz.scrim67
-    val fg = if (selected) Color.Black else AvViz.rawGreen
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-            .background(bg)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        androidx.compose.material3.Text(label, color = fg)
-    }
-}
+private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) = AvChip(label, selected = selected, color = Av.green, onClick = onClick)
 
 @Composable
 private fun SatelliteSkyPlot(
@@ -183,7 +164,7 @@ private fun SatelliteSkyPlot(
 ) {
     val bg = AvViz.rawSkyBg
     val ring = AvViz.rawRing
-    val textColor = android.graphics.Color.argb(220, 220, 220, 220)
+    val textColor = Av.text.copy(alpha = 0.86f).toArgb()
 
     Canvas(modifier = modifier
         .background(bg)
@@ -274,7 +255,7 @@ private fun SatelliteSkyPlot(
             drawContext.canvas.nativeCanvas.apply {
                 val p = android.graphics.Paint().apply {
                     isAntiAlias = true
-                    color = android.graphics.Color.BLACK
+                    color = Av.onAccent.toArgb()
                     textSize = AvType.base.toPx()
                     textAlign = android.graphics.Paint.Align.CENTER
                 }
@@ -283,7 +264,7 @@ private fun SatelliteSkyPlot(
 
             // tiny outline for clarity
             drawCircle(
-                color = Color.Black.copy(alpha = 0.35f),
+                color = Av.bg.copy(alpha = 0.35f),
                 radius = 16f,
                 center = Offset(x, y),
                 style = Stroke(width = 2f, cap = StrokeCap.Round)

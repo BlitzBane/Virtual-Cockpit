@@ -66,13 +66,13 @@ import kotlin.math.sin
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier = Modifier, amendment: String? = null, startNight: Boolean = true) {
+fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier = Modifier, amendment: String? = null, startNight: Boolean = AvThemeState.mode != AvThemeMode.DAYLIGHT) {
     val year = remember { Calendar.getInstance().let { it.get(Calendar.YEAR) + it.get(Calendar.DAY_OF_YEAR) / 366.0 } }
     val appr = remember(ad, runway) { ApproachBuilder.build(ad, runway, year) }
-    var night by remember { mutableStateOf(startNight) }
+    var night by remember(AvThemeState.mode) { mutableStateOf(startNight) }
     val pal = if (night) DiagramPalette.NIGHT else DiagramPalette.DAY
     if (appr == null) {
-        Text("RWY $runway: not enough AD 2 data for an ILS picture (threshold or localizer missing).", color = AvInstr.amber, fontSize = AvType.lg, modifier = modifier.padding(14.dp))
+        Text("RWY $runway: not enough AD 2 data for an ILS picture (threshold or localizer missing).", color = Av.amber, fontSize = AvType.lg, modifier = modifier.padding(14.dp))
         return
     }
     val ink = pal.text
@@ -80,30 +80,30 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
 
     Column(modifier.fillMaxSize().background(pal.bg).verticalScroll(rememberScrollState())) {
         // Title block.
-        Row(Modifier.fillMaxWidth().background(AvInstr.panel).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("ILS RWY ${appr.runway}", color = AvInstr.text, fontSize = AvType.xxl, fontWeight = FontWeight.Bold, fontFamily = AvInstr.mono)
-            Text("  ${ad.icao}${appr.category?.let { " · $it" } ?: ""}", color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("ILS RWY ${appr.runway}", color = Av.text, fontSize = AvType.xxl, fontWeight = FontWeight.Bold, fontFamily = Av.mono)
+            Text("  ${ad.icao}${appr.category?.let { " · $it" } ?: ""}", color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, modifier = Modifier.weight(1f))
             AvChip(if (night) "NIGHT" else "DAY", selected = night) { night = !night }
         }
         Text(
             "GENERATED · NOT OFFICIAL · NOT FOR NAVIGATION",
-            color = Color.Black, fontSize = AvType.sm, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth().background(AvInstr.amber).padding(horizontal = 8.dp, vertical = 1.dp),
+            color = Av.onAccent, fontSize = AvType.sm, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().background(Av.amber).padding(horizontal = 8.dp, vertical = 1.dp),
         )
         // Briefing strip.
         // One line that scrolls sideways, so the approach picture starts right below it.
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            BriefBox("LOC ${appr.ident ?: ""}", appr.locFreqMhz?.let { "%.2f".format(it) } ?: "—", pal, AvInstr.green)
-            BriefBox("FINAL CRS", appr.finalMagDeg?.let { "%03d°M".format(wrap360(it).roundToInt().let { v -> if (v == 0) 360 else v }) } ?: "—", pal, AvInstr.magenta,
+            BriefBox("LOC ${appr.ident ?: ""}", appr.locFreqMhz?.let { "%.2f".format(it) } ?: "—", pal, Av.green)
+            BriefBox("FINAL CRS", appr.finalMagDeg?.let { "%03d°M".format(wrap360(it).roundToInt().let { v -> if (v == 0) 360 else v }) } ?: "—", pal, Av.magenta,
                 sub = "%.1f°T".format(appr.finalTrueDeg))
-            BriefBox("GS", "%.2f°".format(appr.glideAngleDeg) + if (appr.glideAngleStated) "" else "*", pal, AvInstr.green,
+            BriefBox("GS", "%.2f°".format(appr.glideAngleDeg) + if (appr.glideAngleStated) "" else "*", pal, Av.green,
                 sub = "TCH ${appr.rdhFt.roundToInt()} ft" + if (appr.rdhFromGpPosition) "" else "*")
-            BriefBox("THR ELEV", "${appr.thrElevFt.roundToInt()} ft", pal, AvInstr.text)
-            appr.dmeChannel?.let { BriefBox("DME", "CH $it", pal, AvInstr.green, sub = appr.dmeAtThrNm?.let { d -> "%.1f at THR".format(d) }) }
-            freq("TWR")?.let { BriefBox("TWR", it, pal, AvInstr.cyan) }
-            freq("APP")?.let { BriefBox("APP", it, pal, AvInstr.cyan) }
-            freq("ATIS")?.let { BriefBox("ATIS", it, pal, AvInstr.cyan) }
-            freq("SMC")?.let { BriefBox("GND", it, pal, AvInstr.cyan) }
+            BriefBox("THR ELEV", "${appr.thrElevFt.roundToInt()} ft", pal, Av.text)
+            appr.dmeChannel?.let { BriefBox("DME", "CH $it", pal, Av.green, sub = appr.dmeAtThrNm?.let { d -> "%.1f at THR".format(d) }) }
+            freq("TWR")?.let { BriefBox("TWR", it, pal, Av.cyan) }
+            freq("APP")?.let { BriefBox("APP", it, pal, Av.cyan) }
+            freq("ATIS")?.let { BriefBox("ATIS", it, pal, Av.cyan) }
+            freq("SMC")?.let { BriefBox("GND", it, pal, Av.cyan) }
         }
         if (!appr.glideAngleStated || !appr.rdhFromGpPosition) Text(
             "* Assumed, not in the AIP: " +
@@ -111,15 +111,15 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
                     if (!appr.glideAngleStated) "3.00° glide angle" else null,
                     if (!appr.rdhFromGpPosition) "50 ft TCH" else null,
                 ).joinToString(", "),
-            color = AvInstr.amber, fontSize = AvType.md, modifier = Modifier.padding(horizontal = 8.dp),
+            color = Av.amber, fontSize = AvType.md, modifier = Modifier.padding(horizontal = 8.dp),
         )
         // Operational restrictions published in AD 2.19 for this ILS.
         val (locAid, gpAid, dmeAid) = ad.ils(runway)!!
         val restrictions = listOfNotNull(locAid.let { "LOC" to it.remarks }, gpAid?.let { "GP" to it.remarks }, dmeAid?.let { "DME" to it.remarks })
             .flatMap { (k, rs) -> rs.map { "$k: $it" } }
         if (restrictions.isNotEmpty()) Accordion(
-            "⚠ AIP RESTRICTIONS (${restrictions.size})", color = AvInstr.amber,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, AvInstr.amber.copy(alpha = 0.7f)).background(AvViz.cautionWash)
+            "⚠ AIP RESTRICTIONS (${restrictions.size})", color = Av.amber,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).border(1.dp, Av.amber.copy(alpha = 0.7f)).background(AvViz.cautionWash)
         ) {
             Column { restrictions.forEach { Text("• $it", color = ink, fontSize = AvType.lg, fontWeight = FontWeight.Bold) } }
         }
@@ -158,13 +158,13 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
         }
         Accordion("NOT SHOWN · CHECKS · SOURCE", modifier = Modifier.fillMaxWidth()) {
             Column {
-                Text("Minima, missed approach, MSA and fixes: official chart only.", color = AvInstr.amber, fontSize = AvType.base)
+                Text("Minima, missed approach, MSA and fixes: official chart only.", color = Av.amber, fontSize = AvType.base)
                 if (appr.checks.isNotEmpty()) {
-                    Text("CHECKS", color = AvInstr.green, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    Text("CHECKS", color = Av.green, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
                     appr.checks.forEach { Text("✓ $it", color = ink, fontSize = AvType.base) }
                 }
                 if (appr.notes.isNotEmpty()) {
-                    Text("ASSUMPTIONS (*)", color = AvInstr.amber, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    Text("ASSUMPTIONS (*)", color = Av.amber, fontSize = AvType.base, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
                     appr.notes.forEach { Text("• $it", color = ink, fontSize = AvType.base) }
                 }
                 Text(
@@ -184,16 +184,16 @@ fun ApproachChart(ad: Ad2Data, runway: String, nav: NavData?, modifier: Modifier
 @Composable
 private fun BriefBox(title: String, value: String, pal: DiagramPalette, col: Color, sub: String? = null) {
     Column(Modifier.border(1.dp, pal.dim.copy(alpha = 0.6f)).padding(horizontal = 7.dp, vertical = 3.dp)) {
-        Text(title, color = pal.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono)
-        Text(value, color = if (pal === DiagramPalette.DAY) pal.text else col, fontSize = AvType.xl2, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold, lineHeight = AvType.xxl)
-        sub?.let { Text(it, color = pal.dim, fontSize = AvType.sm, fontFamily = AvInstr.mono) }
+        Text(title, color = pal.dim, fontSize = AvType.sm, fontFamily = Av.mono)
+        Text(value, color = if (pal === DiagramPalette.DAY) pal.text else col, fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Bold, lineHeight = AvType.xxl)
+        sub?.let { Text(it, color = pal.dim, fontSize = AvType.sm, fontFamily = Av.mono) }
     }
 }
 
 @Composable
 private fun TableCell(t: String, pal: DiagramPalette, head: Boolean = false, strong: Boolean = false) {
     Text(
-        t, color = if (head) pal.dim else pal.text, fontSize = AvType.base, fontFamily = AvInstr.mono,
+        t, color = if (head) pal.dim else pal.text, fontSize = AvType.base, fontFamily = Av.mono,
         fontWeight = if (strong || head) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
         modifier = Modifier.width(if (head) 72.dp else 46.dp).border(0.5.dp, pal.dim.copy(alpha = 0.35f)).padding(horizontal = 4.dp, vertical = 3.dp),
     )
@@ -255,11 +255,11 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
     val farL = side(farXY, -1.0); val farR = side(farXY, 1.0)
     val featherL = Path().apply { val a1 = s(tipNear.first, tipNear.second); moveTo(a1.x, a1.y); val b = s(farL.first, farL.second); lineTo(b.x, b.y); val c = s(farXY.first, farXY.second); lineTo(c.x, c.y); close() }
     val featherR = Path().apply { val a1 = s(tipNear.first, tipNear.second); moveTo(a1.x, a1.y); val b = s(farR.first, farR.second); lineTo(b.x, b.y); val c = s(farXY.first, farXY.second); lineTo(c.x, c.y); close() }
-    drawPath(featherL, AvInstr.magenta.copy(alpha = 0.45f))
-    drawPath(featherR, AvInstr.magenta, style = Stroke(1.5f))
-    drawPath(featherL, AvInstr.magenta, style = Stroke(1.5f))
+    drawPath(featherL, Av.magenta.copy(alpha = 0.45f))
+    drawPath(featherR, Av.magenta, style = Stroke(1.5f))
+    drawPath(featherL, Av.magenta, style = Stroke(1.5f))
     // Centreline to the threshold.
-    drawLine(AvInstr.magenta, s(thrXY.first, thrXY.second), s(farXY.first, farXY.second), strokeWidth = 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+    drawLine(Av.magenta, s(thrXY.first, thrXY.second), s(farXY.first, farXY.second), strokeWidth = 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
 
     // Course label on the opposite side of the feather from the distance labels; placed first.
     val nSide = Offset(cos(back).toFloat(), sin(back).toFloat())
@@ -268,7 +268,7 @@ private fun DrawScope.drawPlanView(ad: Ad2Data, a: IlsApproach, nav: NavData?, p
         val o = s(mid.first, mid.second) - nSide * (20 * d)
         val ang = Math.toDegrees(brg) - 90.0
         val up = if (ang > 90 || ang < -90) ang + 180 else ang
-        val tp = textPaint(true, 14 * d, AvInstr.magenta)
+        val tp = textPaint(true, 14 * d, Av.magenta)
         val txt = "%03d°".format(wrap360(m).roundToInt().let { v -> if (v == 0) 360 else v })
         val w = tp.measureText(txt) / 2 + 6 * d
         placed += floatArrayOf(o.x - w, o.y - w, o.x + w, o.y + w)
@@ -359,7 +359,7 @@ private fun DrawScope.drawProfile(a: IlsApproach, nav: NavData?, pal: DiagramPal
     // Glide path.
     val path = Path()
     a.profile.sortedBy { it.distThrNm }.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p.distThrNm), y(p.hatFt)) else path.lineTo(x(p.distThrNm), y(p.hatFt)) }
-    drawPath(path, AvInstr.magenta, style = Stroke(2.5f))
+    drawPath(path, Av.magenta, style = Stroke(2.5f))
     // NM grid and altitude labels.
     a.profile.filter { it.distThrNm >= 1.0 }.forEach { p ->
         val px = x(p.distThrNm)
@@ -371,7 +371,7 @@ private fun DrawScope.drawProfile(a: IlsApproach, nav: NavData?, pal: DiagramPal
         }
     }
     nc.drawText("NM to THR", left, bottom + 14 * d, textPaint(false, 9 * d, pal.dim, Paint.Align.LEFT))
-    nc.drawText("%.2f°".format(a.glideAngleDeg), x(3.0), y(a.profile.first { it.distThrNm == 3.0 }.hatFt) + 16 * d, textPaint(true, 11 * d, AvInstr.magenta))
+    nc.drawText("%.2f°".format(a.glideAngleDeg), x(3.0), y(a.profile.first { it.distThrNm == 3.0 }.hatFt) + 16 * d, textPaint(true, 11 * d, Av.magenta))
     nc.drawText("TCH ${a.rdhFt.roundToInt()}", x(0.0) - 4 * d, bottom - 8 * d, textPaint(false, 9 * d, pal.dim, Paint.Align.RIGHT))
 
     // Own-ship on the profile, with deviation from the glide path in feet.

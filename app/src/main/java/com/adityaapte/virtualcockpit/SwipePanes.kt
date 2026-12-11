@@ -242,7 +242,7 @@ fun <T> SwipePanes(
                     .border(1.dp, AvViz.hairline12, RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Text("2 fingers to move map · 1 finger to change page", color = AvViz.textGlass93, fontSize = AvType.lg, fontFamily = AvInstr.mono)
+                Text("2 fingers to move map · 1 finger to change page", color = AvViz.textGlass93, fontSize = AvType.lg, fontFamily = Av.mono)
             }
         }
 
@@ -260,7 +260,7 @@ fun <T> SwipePanes(
             ) {
                 Text(
                     panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString("\u2009"),
-                    color = AvViz.textGlass93, fontSize = AvType.xl2, fontFamily = AvInstr.mono, fontWeight = FontWeight.Medium,
+                    color = AvViz.textGlass93, fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
                     letterSpacing = 2.sp, maxLines = 1
                 )
             }
@@ -286,7 +286,7 @@ fun <T> SwipePanes(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pokes++; onSelect(key) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) AvInstr.text else AvViz.textGhost30))
+                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else AvViz.textGhost30))
                 }
             }
         }
@@ -307,7 +307,7 @@ fun PfdControlsHandle(onClick: () -> Unit, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(3) { Box(Modifier.width(18.dp).height(2.dp).background(AvInstr.text)) }
+            repeat(3) { Box(Modifier.width(18.dp).height(2.dp).background(Av.text)) }
         }
     }
 }
@@ -351,9 +351,9 @@ fun PfdControlsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("PFD CONTROLS", color = AvInstr.text, fontSize = AvType.xl, fontFamily = AvInstr.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("PFD CONTROLS", color = Av.text, fontSize = AvType.xl, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Box(Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Close controls" }.clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                    Text("✕", color = AvInstr.text, fontSize = AvType.xxl)
+                    Text("✕", color = Av.text, fontSize = AvType.xxl)
                 }
             }
             val baroOn = featureOn(AppFeature.BARO_ALT)
@@ -366,8 +366,8 @@ fun PfdControlsSheet(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("QNH", color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono)
-                    Text(if (baroOn) "%.0f hPa".format(nav.qnhHpa) else "no barometer", color = if (baroOn) AvInstr.cyan else AvInstr.dim, fontSize = AvType.heading3, fontFamily = AvInstr.mono)
+                    Text("QNH", color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono)
+                    Text(if (baroOn) "%.0f hPa".format(nav.qnhHpa) else "no barometer", color = if (baroOn) Av.cyan else Av.dim, fontSize = AvType.heading3, fontFamily = Av.mono)
                 }
                 if (baroOn) {
                     SheetKey("−") { flight.setQnh(nav.qnhHpa - 1) }
@@ -378,25 +378,25 @@ fun PfdControlsSheet(
             val liveOn = featureOn(AppFeature.LIVE_TRACK)
             val tr by LiveTrackStore.state.collectAsState()
             val tiles = buildList<Triple<String, Pair<String, Color>, (() -> Unit)?>> {
-                add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to AvInstr.text,
+                add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to Av.text,
                     if (baroOn) ({ flight.setAltitudeMode(when (nav.altitudeMode) { AltitudeMode.AUTO -> AltitudeMode.BARO; AltitudeMode.BARO -> AltitudeMode.GPS; AltitudeMode.GPS -> AltitudeMode.AUTO }) }) else null))
-                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to AvInstr.text,
+                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to Av.text,
                     if (compassOn) ({ flight.setHeadingMode(when (nav.headingMode) { HeadingMode.AUTO -> HeadingMode.MAG; HeadingMode.MAG -> HeadingMode.TRACK; HeadingMode.TRACK -> HeadingMode.AUTO }) }) else null))
                 add(Triple("ATTITUDE", when {
                     gpsAttOn && sensAttOn -> when (nav.attitudeMode) { AttitudeMode.AUTO -> "AUTO"; AttitudeMode.GPS -> "GPS"; AttitudeMode.SENSORS -> "SENSORS" }
                     gpsAttOn -> "GPS"; sensAttOn -> "SENSORS"; else -> "OFF"
-                } to AvInstr.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
-                add(Triple("LEVEL", "SET ZERO" to AvInstr.green, { flight.levelNow(); onDismiss() }))
-                add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) AvInstr.red else AvInstr.dim),
+                } to Av.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
+                add(Triple("LEVEL", "SET ZERO" to Av.green, { flight.levelNow(); onDismiss() }))
+                add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) Av.red else Av.dim),
                     { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") }))
-                add(Triple("SCREEN", "LOCK" to AvInstr.amber, { onDismiss(); onLock() }))
-                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) AvInstr.green else AvInstr.dim),
+                add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
+                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
                     { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
                 if (liveOn) {
-                    add(Triple("LIVE TRACK", (if (tr.tracking) (tr.label ?: "ON") else "FIND ›") to (if (tr.tracking) AvInstr.green else AvInstr.cyan),
+                    add(Triple("LIVE TRACK", (if (tr.tracking) (tr.label ?: "ON") else "FIND ›") to (if (tr.tracking) Av.green else Av.cyan),
                         { onDismiss(); TrackerUi.open.value = true }))
                 }
-                if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to AvInstr.cyan, { onDismiss(); onNerds() }))
+                if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2
             tiles.chunked(cols).forEach { row ->
@@ -415,7 +415,7 @@ private fun SheetKey(label: String, onClick: () -> Unit) {
         Modifier.size(width = if (label.length > 1) 52.dp else 44.dp, height = 44.dp).clip(RoundedCornerShape(22.dp))
             .background(AvViz.hairline8).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = AvInstr.text, fontSize = if (label.length > 1) AvType.lg else AvType.titleSize, fontFamily = AvInstr.mono) }
+    ) { Text(label, color = Av.text, fontSize = if (label.length > 1) AvType.lg else AvType.titleSize, fontFamily = Av.mono) }
 }
 
 @Composable
@@ -430,8 +430,8 @@ private fun SheetTile(key: String, value: String, color: Color, onClick: (() -> 
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(key, color = AvInstr.dim, fontSize = AvType.md, fontFamily = AvInstr.mono, maxLines = 1)
-        Text(value, color = color, fontSize = AvType.xl2, fontFamily = AvInstr.mono, maxLines = 1)
+        Text(key, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, maxLines = 1)
+        Text(value, color = color, fontSize = AvType.xl2, fontFamily = Av.mono, maxLines = 1)
     }
 }
 
@@ -442,9 +442,9 @@ fun Modifier.fadingEdgesX(state: ScrollState, width: androidx.compose.ui.unit.Dp
             drawContent()
             val w = width.toPx()
             if (state.value > 0) drawRect(
-                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                Brush.horizontalGradient(listOf(Color.Transparent, Av.bg), startX = 0f, endX = w),
                 size = size.copy(width = w), blendMode = BlendMode.DstIn)
             if (state.value < state.maxValue) drawRect(
-                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                Brush.horizontalGradient(listOf(Av.bg, Color.Transparent), startX = size.width - w, endX = size.width),
                 topLeft = Offset(size.width - w, 0f), size = size.copy(width = w), blendMode = BlendMode.DstIn)
         }
