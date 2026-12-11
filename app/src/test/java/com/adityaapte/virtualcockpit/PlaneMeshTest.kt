@@ -82,7 +82,7 @@ class PlaneMeshTest {
             check(m, f.name)                                   // non-empty, finite, unit normals, +volume, winding agrees
             assertTrue("${f.name} triangle budget", m.size / 27 in 500..20_000)
         }
-        // All six SpotView classes ship a studio model in both gear states (12 OBJ + 6 metadata).
+        // Every SpotView class (six airliner/bizjet classes + ga_single) ships a studio model in both gear states (14 OBJ + 7 metadata).
         SpotView.Shape.entries.forEach { sh ->
             val n = sh.name.lowercase()
             listOf("$n.obj", "${n}_gear.obj", "${n}_metadata.json").forEach { f -> assertTrue("missing models/$f", java.io.File(modelsDir, f).isFile) }
@@ -125,5 +125,20 @@ class PlaneMeshTest {
     @Test fun metadataParserRejectsIncompleteFiles() {
         assertTrue(AircraftModels.parseMeta("{}") == null)
         assertTrue(AircraftModels.parseMeta("""{"light_anchors": {"nav_left_red": [-1, 0, 0]}}""") == null)
+    }
+}
+
+class FleetV2Test {
+    @Test fun gaTypesMapToGaSingleWithoutStealingExistingClasses() {
+        for (t in listOf("C172", "C182", "SR22", "PA28", "DA40", "C72R")) assertEquals(t, SpotView.Shape.GA_SINGLE, SpotView.shapeFor(t))
+        assertEquals(SpotView.Shape.TURBOPROP, SpotView.shapeFor("C208"))
+        assertEquals(SpotView.Shape.BIZJET, SpotView.shapeFor("C700")); assertEquals(SpotView.Shape.BIZJET, SpotView.shapeFor("C25B"))
+        assertEquals(SpotView.Shape.NARROW, SpotView.shapeFor("A20N")); assertEquals(SpotView.Shape.NARROW, SpotView.shapeFor(null))
+    }
+
+    @Test fun fleetManifestListsEveryBundledClass() {
+        val dir = listOf(java.io.File("src/main/assets/models"), java.io.File("app/src/main/assets/models")).first { it.isDirectory }
+        val manifest = java.io.File(dir, "fleet_manifest.json").readText()
+        SpotView.Shape.entries.forEach { s -> assertTrue("manifest lacks ${s.name}", manifest.contains("${s.name.lowercase()}.obj")) }
     }
 }

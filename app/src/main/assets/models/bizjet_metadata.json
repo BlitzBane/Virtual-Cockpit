@@ -19,10 +19,10 @@
     "glb_note": "GLB stored in the same frame (glTF +Y up); nose faces -Z, so no axis flip is needed for the app"
   },
   "obj_format": "triangulated; v + vn (unit normals, auto-smooth crease); faces f v//vn; usemtl prefix before '_' = SpotView paint key",
-  "triangle_count": 3876,
-  "vertex_count": 2007,
-  "triangle_count_gear_up": 3252,
-  "vertex_count_gear_up": 1671,
+  "triangle_count": 3996,
+  "vertex_count": 2082,
+  "triangle_count_gear_up": 3372,
+  "vertex_count_gear_up": 1746,
   "normalized_dimensions": {
     "wingspan_m": 20.35,
     "length_m": 21.0,
@@ -200,6 +200,12 @@
         5.4022
       ]
     ]
+  },
+  "cockpit_glazing_check": {
+    "max_glass_y": 0.688,
+    "local_roof_crown_y": 0.942,
+    "clearance_below_crown": 0.254,
+    "glass_tris": 64
   },
   "landing_gear": {
     "mesh_group_names": [

@@ -30,6 +30,8 @@ object PlaneMesh {
         SpotView.Shape.REGIONAL -> Dims(32.0, 27.0, 1.5, 24.0, 2)
         SpotView.Shape.TURBOPROP -> Dims(27.0, 27.0, 1.4, 3.0, 2, highWing = true, props = true, tTail = true, winglets = false)
         SpotView.Shape.BIZJET -> Dims(21.0, 20.0, 1.1, 28.0, 2, rearEngines = true, tTail = true)
+        // Procedural fallback only (the bundled ga_single studio model is used normally): small high-wing prop.
+        SpotView.Shape.GA_SINGLE -> Dims(8.65, 11.0, 0.62, 2.0, 2, highWing = true, props = true, winglets = false)
     }
 
     fun length(s: SpotView.Shape) = dims(s).len
