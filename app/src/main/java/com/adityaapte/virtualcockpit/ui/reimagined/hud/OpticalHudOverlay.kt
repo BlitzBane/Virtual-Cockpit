@@ -1,0 +1,183 @@
+package com.adityaapte.virtualcockpit.ui.reimagined.hud
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.navmath.AltitudeSource
+import com.adityaapte.virtualcockpit.flightdata.AttitudeSource
+import com.adityaapte.virtualcockpit.navmath.HeadingSource
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
+import kotlin.math.roundToInt
+
+/** Formatting shared by the HUD and chips (pure, tested). */
+object HudFormat {
+    fun alt(ft: Double?): String = ft?.let { if (it >= 18_000) "FL%03d".format((it / 100).roundToInt()) else "%,d".format(it.roundToInt()) } ?: "----"
+    fun spd(kt: Double?): String = kt?.roundToInt()?.toString() ?: "---"
+    fun hdg(deg: Double?): String = deg?.let { "%03d°".format(((it.roundToInt() % 360) + 360) % 360) } ?: "---°"
+    fun vs(fpm: Double?): String = fpm?.let { (if (it >= 0) "+" else "−") + "%,d".format(kotlin.math.abs((it / 10).roundToInt() * 10)) } ?: "----"
+}
+
+/**
+ * Borderless optical HUD (SPEC §5.2) drawn over the 3D world: heading arc, pitch ladder (0.018·H px
+ * per degree), roll scale, flight-path marker, speed / altitude ribbons with readout drums, VSI,
+ * crimson ✕ flags when a source is missing, and source tags. Tap targets: altitude → QNH,
+ * heading → FMS, source tag → Instruments.
+ */
+@Composable
+fun OpticalHudOverlay(
+    nav: NavData,
+    modifier: Modifier = Modifier,
+    declutter: Boolean = false,
+    onAltTap: () -> Unit = {},
+    onHeadingTap: () -> Unit = {},
+    onSourceTap: () -> Unit = {},
+) {
+    val t = G.t
+    val tm = rememberTextMeasurer()
+    val ink = t.ink
+    val glow = t.guidance
+    val attOk = nav.attitudeSource != AttitudeSource.NONE && nav.pitchDeg != null && nav.rollDeg != null
+    val hdgOk = nav.headingSource != HeadingSource.NONE && nav.displayHeadingMagDeg != null
+    val altOk = nav.altitudeSource != AltitudeSource.NONE && nav.indicatedAltitudeFt != null
+    val gs = nav.groundSpeedKt
+    val numStyle = GlassType.numeral.copy(color = ink)
+    val microStyle = GlassType.microNumeral.copy(color = t.inkDim)
+    Box(modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            val c = Offset(w / 2, h * 0.48f)
+            val stroke = 1.6.dp.toPx()
+            // ── Attitude: pitch ladder + horizon, rotated by roll ──
+            if (attOk) {
+                val pxPerDeg = 0.018f * h
+                val pitch = nav.pitchDeg!!.toFloat(); val roll = nav.rollDeg!!.toFloat()
+                rotate(-roll, c) {
+                    translate(0f, pitch * pxPerDeg) {
+                        drawLine(ink.copy(alpha = 0.85f), Offset(c.x - w * 0.32f, c.y), Offset(c.x - w * 0.06f, c.y), stroke)
+                        drawLine(ink.copy(alpha = 0.85f), Offset(c.x + w * 0.06f, c.y), Offset(c.x + w * 0.32f, c.y), stroke)
+                        if (!declutter) for (deg in listOf(-20, -10, -5, 5, 10, 20)) {
+                            val y = c.y - deg * pxPerDeg
+                            val half = if (deg % 10 == 0) w * 0.08f else w * 0.04f
+                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x - half, y), Offset(c.x - half * 0.35f, y), stroke * 0.8f)
+                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x + half * 0.35f, y), Offset(c.x + half, y), stroke * 0.8f)
+                            if (deg % 10 == 0) drawText(tm, "${kotlin.math.abs(deg)}", Offset(c.x + half + 6f, y - 14f), microStyle)
+                        }
+                    }
+                }
+                // Roll scale + pointer
+                val r = h * 0.30f
+                for (a in listOf(-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60)) rotate(a.toFloat(), c) {
+                    drawLine(ink.copy(alpha = 0.6f), Offset(c.x, c.y - r), Offset(c.x, c.y - r - if (a % 30 == 0) 14f else 8f), stroke)
+                }
+                rotate(-roll, c) {
+                    val p = Path().apply { moveTo(c.x, c.y - r + 2f); lineTo(c.x - 9f, c.y - r + 16f); lineTo(c.x + 9f, c.y - r + 16f); close() }
+                    drawPath(p, glow)
+                }
+                // Flight-path marker (wings + circle), offset by pitch from the boresight
+                drawCircle(glow, 9.dp.toPx() / 2, c, style = Stroke(stroke))
+                drawLine(glow, Offset(c.x - 22f, c.y), Offset(c.x - 6f, c.y), stroke)
+                drawLine(glow, Offset(c.x + 6f, c.y), Offset(c.x + 22f, c.y), stroke)
+            } else flag(this, c, "ATT", t.alert, tm)
+            // ── Heading arc (top) ──
+            val hy = h * 0.07f
+            if (hdgOk) {
+                val hd = nav.displayHeadingMagDeg!!
+                val span = 60.0; val pxPer = (w * 0.5f) / span.toFloat()
+                var d = (kotlin.math.floor((hd - span / 2) / 5) * 5)
+                while (d <= hd + span / 2) {
+                    val x = c.x + ((d - hd).toFloat() * pxPer)
+                    val major = ((d % 10) + 10) % 10 == 0.0
+                    drawLine(ink.copy(alpha = 0.7f), Offset(x, hy), Offset(x, hy + if (major) 14f else 7f), stroke)
+                    if (((d % 30) + 30) % 30 == 0.0) {
+                        val v = (((d.roundToInt() % 360) + 360) % 360) / 10
+                        drawText(tm, when (v) { 0 -> "N"; 9 -> "E"; 18 -> "S"; 27 -> "W"; else -> v.toString() }, Offset(x - 8f, hy + 16f), microStyle)
+                    }
+                    d += 5
+                }
+            } else flag(this, Offset(c.x, hy + 20f), "HDG", t.alert, tm)
+            // ── Ribbons ──
+            ribbon(this, Offset(w * 0.08f, c.y), h * 0.5f, gs, 10.0, ink, tm, microStyle)
+            if (altOk) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, ink, tm, microStyle)
+            else flag(this, Offset(w * 0.88f, c.y), "ALT", t.alert, tm)
+            // ── VSI needle (right of alt) ──
+            nav.vsiFpm?.let { vs ->
+                val x = w * 0.975f; val len = h * 0.18f
+                val k = (vs / 2000.0).coerceIn(-1.0, 1.0).toFloat()
+                drawLine(t.inkFaint, Offset(x, c.y - len), Offset(x, c.y + len), stroke)
+                drawLine(glow, Offset(x - 10f, c.y), Offset(x, c.y - k * len), stroke * 1.4f)
+            }
+        }
+        // Readout drums with tap targets (48 dp+)
+        Readout(HudFormat.spd(gs), "GS KT", Modifier.align(Alignment.CenterStart).padding(start = 8.dp), numStyle)
+        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", "ALT · ${nav.qnhHpa.roundToInt()}",
+            Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onAltTap)
+                .semantics { contentDescription = "Altitude, set QNH" }, if (altOk) numStyle else numStyle.copy(color = t.alert))
+        Readout(if (hdgOk) HudFormat.hdg(nav.displayHeadingMagDeg) else "✕", if (nav.headingSource == HeadingSource.TRACK) "TRK" else "HDG",
+            Modifier.align(Alignment.TopCenter).padding(top = 46.dp)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onHeadingTap)
+                .semantics { contentDescription = "Heading, open FMS" }, if (hdgOk) numStyle else numStyle.copy(color = t.alert))
+        if (!declutter) Text(
+            "ATT ${nav.attitudeSource.name} · ALT ${nav.altitudeSource.name} · HDG ${nav.headingSource.name} · VS ${HudFormat.vs(nav.vsiFpm)}",
+            style = GlassType.capsule, color = t.inkDim,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
+                .glass(GlassShapes.chip, GlassElevation.E1).heightIn(min = 32.dp)
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onSourceTap)
+                .semantics { contentDescription = "Sources, open instruments" }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun Readout(value: String, label: String, modifier: Modifier, style: TextStyle) {
+    Column(modifier.glass(GlassShapes.hudBox, GlassElevation.E1).defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
+        .padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = style)
+        Text(label, style = GlassType.capsule.copy(fontSize = 9.sp), color = G.t.inkDim)
+    }
+}
+
+private fun flag(s: DrawScope, at: Offset, text: String, color: Color, tm: androidx.compose.ui.text.TextMeasurer) = with(s) {
+    val r = 14.dp.toPx()
+    drawLine(color, Offset(at.x - r, at.y - r), Offset(at.x + r, at.y + r), 3.dp.toPx())
+    drawLine(color, Offset(at.x + r, at.y - r), Offset(at.x - r, at.y + r), 3.dp.toPx())
+    drawText(tm, text, Offset(at.x - r, at.y + r + 4f), GlassType.capsule.copy(color = color))
+}
+
+private fun ribbon(s: DrawScope, center: Offset, height: Float, value: Double?, step: Double, ink: Color,
+                   tm: androidx.compose.ui.text.TextMeasurer, style: TextStyle) = with(s) {
+    val v = value ?: return@with
+    val ticks = 10; val pxPer = height / (ticks * step).toFloat()
+    drawLine(ink.copy(alpha = 0.35f), Offset(center.x, center.y - height / 2), Offset(center.x, center.y + height / 2), 1.dp.toPx())
+    var m = kotlin.math.floor((v - ticks / 2 * step) / step) * step
+    while (m <= v + ticks / 2 * step) {
+        val y = center.y - ((m - v).toFloat() * pxPer)
+        if (kotlin.math.abs(y - center.y) > 28f) {
+            drawLine(ink.copy(alpha = 0.55f), Offset(center.x - 6f, y), Offset(center.x + 6f, y), 1.dp.toPx())
+            if (((m / step).roundToInt()) % 2 == 0) drawText(tm, m.roundToInt().toString(), Offset(center.x + 10f, y - 14f), style)
+        }
+        m += step
+    }
+}
