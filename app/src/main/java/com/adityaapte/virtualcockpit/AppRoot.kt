@@ -64,76 +64,7 @@ internal const val UI_PREFS = "ui_prefs"
 /** Settings › Panels: whether Fly may switch panels by itself on flight-phase changes (default on). */
 fun autoSwitchPanes(ctx: Context): Boolean = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getBoolean("auto_switch", true)
 fun setAutoSwitchPanes(ctx: Context, on: Boolean) = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto_switch", on).apply()
-private const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
-private const val KEY_ROUTE_FROM = "route_from"
-private const val KEY_ROUTE_TO = "route_to"
-private const val KEY_ROUTE_ACTIVE = "route_active"
-private const val KEY_ROUTE_VIA = "route_via"
-private const val KEY_ROUTE_LEG = "route_leg"
-
-private fun encodeWp(w: Waypoint?): String? =
-    w?.let { listOf(it.ident, it.name.replace('|', ' '), it.lat.toString(), it.lon.toString()).joinToString("|") }
-
-private fun decodeWp(s: String?): Waypoint? {
-    val p = s?.split('|') ?: return null
-    if (p.size != 4) return null
-    val lat = p[2].toDoubleOrNull() ?: return null
-    val lon = p[3].toDoubleOrNull() ?: return null
-    return Waypoint(p[0], p[1], lat, lon)
-}
-
-private fun loadRoute(prefs: android.content.SharedPreferences): DirectToPlan {
-    val from = decodeWp(prefs.getString(KEY_ROUTE_FROM, null))
-    val to = decodeWp(prefs.getString(KEY_ROUTE_TO, null))
-    val active = prefs.getBoolean(KEY_ROUTE_ACTIVE, false) && from != null && to != null
-    fun list(k: String) = prefs.getString(k, null)?.split(';')?.mapNotNull { decodeWp(it) }.orEmpty()
-    val d = DirectToPlan(from = from, to = to, isActive = active, via = list(KEY_ROUTE_VIA), leg = prefs.getInt(KEY_ROUTE_LEG, 0),
-        sid = list("route_sid"), star = list("route_star"))
-    // The next fix is also saved by name: if the index no longer points at it, find it again.
-    val next = prefs.getString("route_next", null)
-    if (next != null && d.hasAirways && d.legTo?.ident != next) {
-        val i = d.points.indexOfFirst { it.ident == next }
-        if (i >= 1) return d.copy(leg = i - 1)
-    }
-    return d
-}
-
-/**
- * The leg to fly after the route's fixes change (procedure picked, airways toggled). With a valid
- * GPS fix: the nearest leg, moved on past fixes already passed. Without one (e.g. just after a
- * restart): the same next fix as before, found by name, so the sequence never jumps back to the start.
- */
-private fun rejoin(old: DirectToPlan, new: DirectToPlan, nav: NavData): DirectToPlan {
-    if (!new.hasAirways) return new.copy(leg = 0)
-    val pts = new.points
-    val la = nav.lat; val lo = nav.lon
-    if (new.isActive && nav.gpsValid && la != null && lo != null) {
-        val ll = pts.map { it.lat to it.lon }
-        return new.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(ll,
-            com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(ll, la, lo).first, la, lo))
-    }
-    if (!old.hasAirways) return new.copy(leg = 0)
-    val next = old.legTo?.ident
-    val idx = pts.indexOfFirst { it.ident == next }
-    return new.copy(leg = if (idx >= 1) idx - 1 else 0)
-}
-
-private fun loadNavSource(prefs: android.content.SharedPreferences): NavSource =
-    if (loadRoute(prefs).isActive) NavSource.GPS else NavSource.HDG
-
-private fun saveRoute(prefs: android.content.SharedPreferences, dt: DirectToPlan, src: NavSource) {
-    prefs.edit()
-        .putString(KEY_ROUTE_FROM, encodeWp(dt.from))
-        .putString(KEY_ROUTE_TO, encodeWp(dt.to))
-        .putBoolean(KEY_ROUTE_ACTIVE, dt.isActive && src == NavSource.GPS)
-        .putString(KEY_ROUTE_VIA, dt.via.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
-        .putString("route_sid", dt.sid.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
-        .putString("route_star", dt.star.mapNotNull { encodeWp(it.copy(name = it.name.replace(';', ' '))) }.joinToString(";"))
-        .putInt(KEY_ROUTE_LEG, dt.leg)
-        .putString("route_next", if (dt.hasAirways) dt.legTo?.ident else null)
-        .apply()
-}
-
+internal const val KEY_NOTICE_ACCEPTED = "safety_notice_accepted_v1"
 private enum class Section(val label: String) { PLAN("PLAN"), FLY("FLY"), RELIVE("RELIVE"), SETTINGS("SETTINGS") }
 private enum class CoverPane { PFD, MAP, SPOT, FMS, AROUND, CHARTS, GROUND, GNSS }
 private enum class MfdPane { MAP, SPOT, FMS, AROUND, CHARTS, GROUND, GNSS }
@@ -156,13 +87,11 @@ fun AppRoot(
     var locked by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
 
-    // The route survives an app restart mid-flight (the process can be killed in the background).
-    var navSource by remember { mutableStateOf(loadNavSource(prefs)) }
-    var directTo by remember { mutableStateOf(loadRoute(prefs)) }
-    // A tracked flight's route (flight tracker) is temporary and never replaces the saved one.
-    LaunchedEffect(directTo, navSource) { if (!LiveTrackStore.state.value.tracking) saveRoute(prefs, directTo, navSource) }
-    // An active route (GPS NAV) keeps GPS tracking alive when the user switches apps (foreground service).
-    LaunchedEffect(directTo.isActive, navSource) { flight.routeActive = directTo.isActive && navSource == NavSource.GPS }
+    // Route / active-flight state (persistence, procedures, leg sequencing, tracker swap) lives in
+    // RouteController, shared with the GLASS DECK root.
+    val route = rememberRouteController(flight, nav)
+    val directTo = route.directTo
+    val navSource = route.navSource
 
     // Double back to exit (Aditya, 10 Dec). Inner screens' own back handlers run first. While
     // recording, the recording keeps going in the background (stop it from the notification).
@@ -183,81 +112,9 @@ fun AppRoot(
         }
     }
 
-    // Departure / arrival procedures picked on FMS › PROC, spliced into the route; saved per airport.
-    val depSel by ProcSelection.dep.collectAsState()
-    val arrSel by ProcSelection.arr.collectAsState()
-    val routeKey = "${directTo.from?.ident}-${directTo.to?.ident}"
-    var procLoaded by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(routeKey) { ProcSelection.load(ctx, directTo.from?.ident, directTo.to?.ident); procLoaded = routeKey }
-    LaunchedEffect(depSel, arrSel, procLoaded, routeKey) {
-        // Wait for this route's saved picks, else the start-up (empty) values would wipe the saved route.
-        if (procLoaded != routeKey) return@LaunchedEffect
-        // Read the flows directly: the collected values can lag one frame behind load(), and that stale
-        // empty pick used to strip the procedure at start-up and reset the next fix to the first one (S13).
-        val depNow = ProcSelection.dep.value; val arrNow = ProcSelection.arr.value
-        val sid = depNow?.takeIf { it.airport == directTo.from?.ident }?.pts.orEmpty()
-        val star = arrNow?.takeIf { it.airport == directTo.to?.ident }?.pts.orEmpty()
-        if (sid.map { it.ident } == directTo.sid.map { it.ident } && star.map { it.ident } == directTo.star.map { it.ident }) return@LaunchedEffect
-        directTo = rejoin(directTo, directTo.copy(sid = sid, star = star), nav)
-    }
-
-    // Airway route: move to the next leg when its fix is reached or passed abeam.
-    LaunchedEffect(nav.lat, nav.lon, directTo.isActive, navSource) {
-        val la = nav.lat; val lo = nav.lon
-        if (!directTo.isActive || navSource != NavSource.GPS || !directTo.hasAirways || la == null || lo == null || !nav.gpsValid) return@LaunchedEffect
-        val next = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(directTo.points.map { it.lat to it.lon }, directTo.leg, la, lo)
-        if (next != directTo.leg) directTo = directTo.copy(leg = next)
-    }
-
-    // Flight tracker: while tracking, the user's own route is set aside (it never describes the tracked
-    // aircraft). The tracked flight's route (bundled standing data) becomes the active route when known;
-    // without one there is no route at all (no destination, DTG, ETE, DTK or XTK). The user's route comes
-    // back when tracking stops.
-    val liveRoute by LiveTrackStore.routeRequest.collectAsState()
-    val liveState by LiveTrackStore.state.collectAsState()
-    val tracking = liveState.tracking
-    var savedRoute by remember { mutableStateOf<Pair<DirectToPlan, NavSource>?>(null) }
-    LaunchedEffect(liveRoute, tracking) {
-        val r = liveRoute
-        if (tracking) {
-            if (savedRoute == null) savedRoute = directTo to navSource
-            directTo = if (r != null) DirectToPlan(from = r.first, to = r.second, isActive = true) else DirectToPlan()
-            navSource = NavSource.GPS
-        } else savedRoute?.let { (d, s) -> directTo = d; navSource = s; savedRoute = null }
-    }
-
-    val navUi = remember(nav, navSource, directTo) {
-        nav.copy(navSource = navSource, directTo = directTo)
-    }
-
-    val activateGps: () -> Unit = activate@{
-        directTo.to ?: return@activate
-        val la = nav.lat ?: return@activate
-        val lo = nav.lon ?: return@activate
-        // Near the planned departure, fly the planned leg (From -> To great circle).
-        // Anywhere else, Direct-To starts from present position.
-        val planned = directTo.from
-        val keepFrom = planned != null && planned.ident != "POS" &&
-            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, planned.lat, planned.lon) < 20.0
-        if (directTo.hasAirways) {
-            // Airway route: join the nearest leg if within 50 NM of it, else go direct to the destination.
-            val pts = directTo.points.map { it.lat to it.lon }
-            val (leg, off) = com.adityaapte.virtualcockpit.navmath.RouteLegs.nearest(pts, la, lo)
-            directTo = when {
-                keepFrom -> directTo.copy(leg = 0, isActive = true)
-                off <= 50.0 -> directTo.copy(leg = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(pts, leg, la, lo), isActive = true)
-                else -> directTo.copy(from = Waypoint("POS", "Present Position", la, lo), via = emptyList(), leg = 0, isActive = true)
-            }
-        } else directTo = directTo.copy(
-            from = if (keepFrom) planned else Waypoint("POS", "Present Position", la, lo),
-            isActive = true
-        )
-        navSource = NavSource.GPS
-    }
-    val clearPlan: () -> Unit = {
-        navSource = NavSource.HDG
-        directTo = DirectToPlan()
-    }
+    val navUi = route.navUi(nav)
+    val activateGps: () -> Unit = { route.activateGps(nav) }
+    val clearPlan: () -> Unit = { route.clearPlan() }
 
     // HSI moving-map inset: nearby airports refreshed when the aircraft moves ~0.2 deg, terrain from the Flight Pack.
     val hsiOn = featureOn(AppFeature.HSI_MAP)
@@ -292,26 +149,13 @@ fun AppRoot(
             directTo = directTo,
             navSource = navSource,
             onActivateGps = activateGps,
-            onUseHdg = {
-                navSource = NavSource.HDG
-                directTo = directTo.copy(isActive = false)
-            },
+            onUseHdg = { route.useHdg() },
             onClearPlan = clearPlan,
             onMapViewReady = { }
         )
     }
     val gnss: @Composable (Modifier) -> Unit = { m -> NerdsPane(nav = nav, flight = flight, modifier = m) }
-    LaunchedEffect(Unit) {
-        Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx)
-        // Short AUTO recordings left by GPS jitter or DEMO are not flights: clear them (and their log entries).
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            flight.cleanJunkRecordings()
-            val sessions = runCatching { flight.recorder.sessions().map { it.id }.toSet() }.getOrNull()
-            if (sessions != null) java.io.File(ctx.filesDir, "logbook").listFiles()?.forEach { f ->
-                if (f.name.endsWith(".txt") && f.name.removeSuffix(".txt") !in sessions) f.delete()
-            }
-        }
-    }
+    LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
 
     // Phone landscape: no status bar (swipe from the edge brings it back) and the sections move to a
     // slim left rail, so the instruments get the full height.
@@ -367,17 +211,11 @@ fun AppRoot(
                         },
                         onActivate = activateGps,
                         onClear = clearPlan,
-                        onSetFrom = { wp ->
-                            directTo = directTo.copy(from = wp, isActive = false, via = emptyList(), leg = 0)
-                            navSource = NavSource.HDG
-                        },
-                        onSetTo = { wp ->
-                            directTo = directTo.copy(to = wp, isActive = false, via = emptyList(), leg = 0)
-                            navSource = NavSource.HDG
-                        },
+                        onSetFrom = { wp -> route.setFrom(wp) },
+                        onSetTo = { wp -> route.setTo(wp) },
                         onSetVia = { via ->
                             // Switching AIRWAYS/DIRECT keeps GPS NAV on and rejoins the right leg.
-                            if (via.map { it.ident } != directTo.via.map { it.ident }) directTo = rejoin(directTo, directTo.copy(via = via), nav)
+                            route.setVia(via, nav)
                         }
                     )
                     Section.RELIVE -> ReliveScreen(flight = flight)
@@ -682,7 +520,7 @@ private fun BottomNav(selected: Section, onSelect: (Section) -> Unit) {
 
 /** Shown on first launch (and from Settings). Must be accepted before the instruments are usable. */
 @Composable
-private fun SafetyNotice(onAccept: () -> Unit) {
+internal fun SafetyNotice(onAccept: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -723,7 +561,7 @@ private fun SafetyNotice(onAccept: () -> Unit) {
 }
 
 @Composable
-private fun PermissionGate(onRequestPermission: () -> Unit) {
+internal fun PermissionGate(onRequestPermission: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
