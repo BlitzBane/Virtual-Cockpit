@@ -211,6 +211,10 @@ fun MapScreen(
                     isRotateGesturesEnabled = true
                     isZoomGesturesEnabled = true
                     isScrollGesturesEnabled = true
+                    // SPEC §5A.2: fling threshold 1000 dp/s, 150 ms fling base time (smooth, cinematic inertia).
+                    flingThreshold = (1000 * ctx.resources.displayMetrics.density).toLong()
+                    flingAnimationBaseTime = 150L
+                    isFlingVelocityAnimationEnabled = true
                 }
 
                 fun applyStyle(uri: String) {

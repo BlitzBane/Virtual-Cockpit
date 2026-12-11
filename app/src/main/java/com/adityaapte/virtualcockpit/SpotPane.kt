@@ -12,7 +12,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -137,12 +143,62 @@ fun SpotPane(
         )
         // Gesture layer (one finger sideways = change pane, handled by SwipePanes): two-finger drag orbits,
         // pinch zooms, a one-finger vertical drag (left to this pane) tilts the camera.
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoom, _ ->
-                renderer.orbitBy(-pan.x * 0.25, pan.y * 0.2)
-                if (zoom != 1f) renderer.zoomBy(zoom.toDouble())
+        // Release carries on with exponential friction (SpotInertia); any new touch stops it at once.
+        // Double tap recentres the camera. Frames are paced by withFrameNanos (display rate).
+        val inertiaScope = rememberCoroutineScope()
+        var inertia by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        val view = androidx.compose.ui.platform.LocalView.current
+        Box(Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = {
+                    inertia?.cancel(); renderer.resetView(); glView?.requestRender()
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                })
             }
-        })
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    inertia?.cancel()
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    var acc = androidx.compose.ui.geometry.Offset.Zero
+                    var lnZVel = 0.0
+                    var lastMs = 0L
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        if (ev.changes.none { it.pressed }) break
+                        val pan = ev.calculatePan(); val zoom = ev.calculateZoom()
+                        val t = ev.changes.first().uptimeMillis
+                        if (pan != androidx.compose.ui.geometry.Offset.Zero || zoom != 1f) {
+                            renderer.orbitBy(-pan.x * SpotInertia.YAW_PER_PX, pan.y * SpotInertia.PITCH_PER_PX)
+                            if (zoom != 1f) renderer.zoomBy(zoom.toDouble())
+                            acc += pan
+                            tracker.addPosition(t, acc)
+                            val dt = ((t - lastMs).coerceAtLeast(1L)) / 1000.0
+                            if (lastMs != 0L) lnZVel = 0.6 * lnZVel + 0.4 * (kotlin.math.ln(zoom.toDouble()) / dt)
+                            lastMs = t
+                        }
+                    }
+                    val v = tracker.calculateVelocity()
+                    var yaw = -v.x * SpotInertia.YAW_PER_PX
+                    var pitch = v.y * SpotInertia.PITCH_PER_PX
+                    var lz = lnZVel.coerceIn(-6.0, 6.0)
+                    inertia = inertiaScope.launch {
+                        var last = androidx.compose.runtime.withFrameNanos { it }
+                        while (!(SpotInertia.orbitStopped(yaw, pitch) && kotlin.math.abs(lz) < SpotInertia.STOP_LNZ_S)) {
+                            val now = androidx.compose.runtime.withFrameNanos { it }
+                            val dt = (now - last) / 1e9; last = now
+                            renderer.orbitBy(yaw * dt, pitch * dt)
+                            if (kotlin.math.abs(lz) >= SpotInertia.STOP_LNZ_S) renderer.zoomBy(kotlin.math.exp(lz * dt))
+                            yaw = SpotInertia.decay(yaw, dt, SpotInertia.ORBIT_TAU_S)
+                            pitch = SpotInertia.decay(pitch, dt, SpotInertia.ORBIT_TAU_S)
+                            lz = SpotInertia.decay(lz, dt, SpotInertia.ZOOM_TAU_S)
+                        }
+                        SpotInertia.snapToOne(renderer.zoomLevel)?.let {
+                            renderer.zoomBy(it); view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    }
+                }
+            })
         // ---------------- glass-cockpit HUD ----------------
         if (showChrome) Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(

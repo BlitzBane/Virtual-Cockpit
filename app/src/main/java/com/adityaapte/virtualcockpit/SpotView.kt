@@ -103,6 +103,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     fun orbitBy(dxDeg: Double, dyDeg: Double) { yawOff = (yawOff + dxDeg) % 360.0; pitchOff = (pitchOff + dyDeg).coerceIn(-10.0, 89.0) }
     fun zoomBy(f: Double) { zoom = (zoom / f).coerceIn(0.25, 12.0) }
     fun resetView() { yawOff = 0.0; pitchOff = 12.0; zoom = 1.0; towerAt = null }
+    /** Current zoom (for the 1× detent snap). */
+    val zoomLevel: Double get() = zoom
 
     // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
     private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
