@@ -82,6 +82,11 @@ class PlaneMeshTest {
             check(m, f.name)                                   // non-empty, finite, unit normals, +volume, winding agrees
             assertTrue("${f.name} triangle budget", m.size / 27 in 500..20_000)
         }
+        // All six SpotView classes ship a studio model in both gear states (12 OBJ + 6 metadata).
+        SpotView.Shape.entries.forEach { sh ->
+            val n = sh.name.lowercase()
+            listOf("$n.obj", "${n}_gear.obj", "${n}_metadata.json").forEach { f -> assertTrue("missing models/$f", java.io.File(modelsDir, f).isFile) }
+        }
         // Every class that ships a model ships both gear states, and names map to a SpotView shape.
         val names = objs.map { it.name.removeSuffix(".obj") }
         names.filter { !it.endsWith("_gear") }.forEach { n ->
