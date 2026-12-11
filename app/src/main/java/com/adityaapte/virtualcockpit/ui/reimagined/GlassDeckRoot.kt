@@ -176,7 +176,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
                 Column(Modifier.align(Alignment.TopStart).padding(GlassTouch.edgeInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CameraSwitcher(spotCam, { spotCam = it })
-                    TelemetryChips(navUi)
+                    TelemetryChips(navUi, onGnss = { open(ActiveSheet.Nerds) })
                 }
             }
             DeckMode.MAP -> MapScreen(
@@ -198,17 +198,20 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 PermissionGate(onRequestPermission)
             } else when (s.lens) {
                 Lens.BRIEF -> Box(Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 24.dp)) {
-                    PlanScreen(
+                    com.adityaapte.virtualcockpit.ui.reimagined.lens.BriefLens(
                         nav = navUi,
-                        onOpenMap = { deck.selectDeck(DeckMode.MAP) },
                         onActivate = { route.activateGps(nav) },
+                        onLaunch = { deck.selectLens(Lens.FLY) },
                         onClear = { route.clearPlan() },
                         onSetFrom = { route.setFrom(it) },
                         onSetTo = { route.setTo(it) },
                         onSetVia = { route.setVia(it, nav) },
+                        onOpenMap = { deck.selectDeck(DeckMode.MAP) },
                     )
                 }
-                Lens.LOGBOOK -> Box(Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 24.dp)) { ReliveScreen(flight = flight) }
+                Lens.LOGBOOK -> Box(Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 24.dp)) {
+                    com.adityaapte.virtualcockpit.ui.reimagined.lens.LogbookLens(flight = flight)
+                }
                 Lens.FLY -> when (layout) {
                     FlyLayout.SIDE_BY_SIDE -> DualDeck(
                         left = { m -> world(s.deck, m) }, right = { m -> world(s.rightDeck, m) },

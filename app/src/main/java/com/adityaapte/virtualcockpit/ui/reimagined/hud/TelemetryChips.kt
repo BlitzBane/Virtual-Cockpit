@@ -19,20 +19,21 @@ import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
 
 /** Glass telemetry chips (SPEC §5.7): label over a tabular numeral. */
 @Composable
-fun TelemetryChips(nav: NavData, modifier: Modifier = Modifier) {
+fun TelemetryChips(nav: NavData, modifier: Modifier = Modifier, onGnss: (() -> Unit)? = null) {
     val t = G.t
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("GS KT", HudFormat.spd(nav.groundSpeedKt))
         Chip("ALT FT", HudFormat.alt(nav.indicatedAltitudeFt), if (nav.indicatedAltitudeFt == null) t.alert else t.ink)
         Chip("VS FPM", HudFormat.vs(nav.vsiFpm))
         Chip(if (nav.headingSource.name == "TRACK") "TRK" else "HDG", HudFormat.hdg(nav.displayHeadingMagDeg))
-        Chip("GNSS", "${nav.satsUsed ?: 0}/${nav.satsInView ?: 0}", if (nav.gpsValid) t.valid else t.alert)
+        Chip("GNSS", "${nav.satsUsed ?: 0}/${nav.satsInView ?: 0}", if (nav.gpsValid) t.valid else t.alert, onGnss)
     }
 }
 
 @Composable
-private fun Chip(label: String, value: String, color: Color = G.t.ink) {
-    Column(Modifier.glass(GlassShapes.chip, GlassElevation.E1).defaultMinSize(minHeight = 48.dp).padding(horizontal = 12.dp, vertical = 5.dp)) {
+private fun Chip(label: String, value: String, color: Color = G.t.ink, onClick: (() -> Unit)? = null) {
+    Column(Modifier.glass(GlassShapes.chip, GlassElevation.E1).defaultMinSize(minHeight = 48.dp)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick).semantics { contentDescription = "$label $value, open Stats for nerds" } else Modifier).padding(horizontal = 12.dp, vertical = 5.dp)) {
         Text(label, style = GlassType.capsule, color = G.t.inkDim)
         Text(value, style = GlassType.numeral, color = color)
     }
