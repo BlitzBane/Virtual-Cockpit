@@ -140,7 +140,7 @@ private fun MissionHero(
                 Pill(if (dt.via.isEmpty()) "DIRECT" else "${dt.via.size} FIXES")
                 if (dt.sid.isNotEmpty()) Pill("SID ${dt.sid.size}")
                 if (dt.star.isNotEmpty()) Pill("STAR ${dt.star.size}")
-                Pill(cls.name.lowercase().replaceFirstChar { it.uppercase() })
+                Pill(cls.label)
             }
             wx?.metar?.let { Text(it, style = GlassType.microNumeral, color = t.inkDim, maxLines = 3) }
         }
