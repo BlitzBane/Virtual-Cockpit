@@ -19,10 +19,10 @@
     "glb_note": "GLB stored in the same frame (glTF +Y up); nose faces -Z, so no axis flip is needed for the app"
   },
   "obj_format": "triangulated; v + vn (unit normals, auto-smooth crease); faces f v//vn; usemtl prefix before '_' = SpotView paint key",
-  "triangle_count": 4500,
-  "vertex_count": 2678,
-  "triangle_count_gear_up": 3460,
-  "vertex_count_gear_up": 2118,
+  "triangle_count": 4796,
+  "vertex_count": 2863,
+  "triangle_count_gear_up": 3756,
+  "vertex_count_gear_up": 2303,
   "normalized_dimensions": {
     "wingspan_m": 64.885,
     "length_m": 64.0,
@@ -128,12 +128,12 @@
     "nav_left_red": [
       -29.95,
       0.9703,
-      11.3558
+      11.2838
     ],
     "nav_right_green": [
       29.95,
       0.9703,
-      11.3558
+      11.2838
     ],
     "nav_tail_white": [
       0.0,
@@ -143,12 +143,12 @@
     "strobe_left": [
       -29.95,
       0.9703,
-      12.7958
+      13.0358
     ],
     "strobe_right": [
       29.95,
       0.9703,
-      12.7958
+      13.0358
     ],
     "strobe_tail": [
       0.0,
@@ -177,7 +177,7 @@
     ],
     "taxi_nose": [
       0.0,
-      -3.1,
+      -3.0785,
       -26.62
     ]
   },
@@ -206,6 +206,12 @@
         14.7838
       ]
     ]
+  },
+  "cockpit_glazing_check": {
+    "max_glass_y": 1.916,
+    "local_roof_crown_y": 2.51,
+    "clearance_below_crown": 0.593,
+    "glass_tris": 96
   },
   "landing_gear": {
     "mesh_group_names": [

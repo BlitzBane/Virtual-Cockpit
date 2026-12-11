@@ -47,7 +47,16 @@ object SpotView {
     /** Lighting: the real sun at the aircraft (AUTO), or a fixed day / night (Aditya, 10 Dec). */
     enum class Light { AUTO, DAY, NIGHT }
 
-    enum class Shape { NARROW, WIDE, QUAD, REGIONAL, TURBOPROP, BIZJET }
+    enum class Shape(val label: String) {
+        NARROW("Narrowbody"), WIDE("Widebody"), QUAD("Quad"), REGIONAL("Regional"), TURBOPROP("Turboprop"), BIZJET("Bizjet"),
+        /** Single-engine piston GA (Cessna 172 style); the studio model ships as ga_single*.obj. */
+        GA_SINGLE("GA single"),
+    }
+
+    private val GA_TYPES = listOf(
+        "C150", "C152", "C170", "C172", "C175", "C177", "C182", "C185", "C206", "C207", "C210", "C72R", "C77R",
+        "SR20", "SR22", "PA28", "PA24", "PA32", "PA46", "P28", "DA40", "M20", "BE33", "BE35", "BE36", "AA5", "RV", "TB20",
+    )
 
     /** Aircraft class from the ICAO type designator (A20N, B77W, AT76 ...). Unknown = narrowbody. */
     fun shapeFor(type: String?): Shape {
@@ -60,6 +69,8 @@ object SpotView {
                 t.startsWith("C208") || t.startsWith("B350") || t.startsWith("PC12") || t.startsWith("DHC6") -> Shape.TURBOPROP
             t.startsWith("CRJ") || t.startsWith("E1") || t.startsWith("E7") || t.startsWith("E9") || t.startsWith("E2") ||
                 t.startsWith("SU95") || t.startsWith("BCS") || t.startsWith("AJ27") -> Shape.REGIONAL
+            // Single-engine piston GA. Exact type prefixes, placed before BIZJET so C72R/C77R are not read as C7xx Citations.
+            GA_TYPES.any { t.startsWith(it) } -> Shape.GA_SINGLE
             t.startsWith("GLF") || t.startsWith("GL") || t.startsWith("C25") || t.startsWith("C5") || t.startsWith("C68") ||
                 t.startsWith("C7") || t.startsWith("FA") || t.startsWith("LJ") || t.startsWith("CL3") || t.startsWith("CL6") ||
                 t.startsWith("H25") || t.startsWith("E55") || t.startsWith("PC24") -> Shape.BIZJET
@@ -797,7 +808,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private fun updateTrail(p: SpotView.Pose, ax: Double, ay: Double, az: Double, lat0: Double, lon0: Double, tS: Double) {
         while (trail.isNotEmpty() && tS - trail.first()[3] > 18.0) trail.removeFirst()
         val L = lightsAt ?: return
-        val jet = p.shape != SpotView.Shape.TURBOPROP
+        val jet = p.shape != SpotView.Shape.TURBOPROP && p.shape != SpotView.Shape.GA_SINGLE
         if (!jet || p.onGround || p.altM < 7500.0 || tS - trailLastS < 0.08) return
         trailLastS = tS
         val mx = mPerDegLon(lat0)
