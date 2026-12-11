@@ -1,0 +1,127 @@
+package com.adityaapte.virtualcockpit.ui.reimagined.command
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.ui.reimagined.state.DeckMode
+import com.adityaapte.virtualcockpit.ui.reimagined.state.FlightPhase
+import com.adityaapte.virtualcockpit.ui.reimagined.state.Lens
+import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/** Capsule dot colour: Emerald GPS, Amber DEMO, Cerulean LIVE, Crimson no fix (SPEC §5.1). */
+fun capsuleColor(nav: NavData, t: GlassTokens): Color = when {
+    nav.isDemo -> t.caution
+    nav.live != null -> t.guidance
+    nav.gpsValid -> t.valid
+    else -> t.alert
+}
+
+/**
+ * Floating Command Pill: phase capsule · BRIEF/FLY/LOGBOOK lens segment · deck chips (FLY) · REC · ⋯.
+ * Horizontal swipe cycles the deck, drag up opens the drawer, long-press opens the quick menu.
+ * In HUD it fades to 35 % after 6 s without a touch.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CommandPill(
+    nav: NavData,
+    phase: FlightPhase?,
+    lens: Lens,
+    deck: DeckMode,
+    recording: Boolean,
+    vertical: Boolean,
+    onLens: (Lens) -> Unit,
+    onDeck: (DeckMode) -> Unit,
+    onRec: () -> Unit,
+    onDrawer: () -> Unit,
+    onLock: () -> Unit,
+    onDemo: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val t = G.t
+    var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var faded by remember { mutableStateOf(false) }
+    LaunchedEffect(touchedAt, deck, lens) { faded = false; delay(6_000); faded = lens == Lens.FLY && deck == DeckMode.HUD }
+    val a by animateFloatAsState(if (faded) 0.35f else 1f, label = "pillFade")
+    var menu by remember { mutableStateOf(false) }
+    val touch = { touchedAt = System.currentTimeMillis() }
+    val content: @Composable () -> Unit = {
+        // Phase capsule
+        Row(
+            Modifier.heightIn(min = 48.dp).combinedClickable(onClick = { touch(); onDrawer() }, onLongClick = { touch(); menu = true })
+                .semantics { contentDescription = "Flight phase ${phase?.label ?: "—"}; long-press for quick menu" }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(9.dp).background(capsuleColor(nav, t), GlassShapes.pill))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                (phase?.label ?: "—") + when { nav.isDemo -> " · DEMO"; nav.live != null -> " · LIVE ${nav.live?.callsign.orEmpty()}".trimEnd(); else -> "" },
+                style = GlassType.capsule, color = t.ink
+            )
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Lock") }, onClick = { menu = false; onLock() })
+                DropdownMenuItem(text = { Text(if (nav.isDemo) "Stop demo" else "Demo flight") }, onClick = { menu = false; onDemo() })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
+            }
+        }
+        // Lens segment
+        Lens.entries.forEach { l ->
+            Seg(l.label, l == lens, Modifier.width(GlassTouch.pillLensWidth)) { touch(); onLens(l) }
+        }
+        if (lens == Lens.FLY) DeckMode.entries.forEach { d -> Seg(d.label, d == deck, Modifier.widthIn(min = 52.dp)) { touch(); onDeck(d) } }
+        Seg(if (recording) "● REC" else "REC", recording, Modifier.widthIn(min = 56.dp), on = t.alert) { touch(); onRec() }
+        Seg("⋯", false, Modifier.width(GlassTouch.min)) { touch(); onDrawer() }
+    }
+    val drag = Modifier.pointerInput(lens, deck) {
+        var dx = 0f; var dy = 0f
+        detectDragGestures(
+            onDragStart = { dx = 0f; dy = 0f; touch() },
+            onDrag = { ch, d -> ch.consume(); dx += d.x; dy += d.y },
+            onDragEnd = {
+                if (dy < -60f && abs(dy) > abs(dx)) onDrawer()
+                else if (lens == Lens.FLY && abs(dx) > 80f) {
+                    val all = DeckMode.entries
+                    onDeck(all[(all.indexOf(deck) + (if (dx < 0) 1 else -1) + all.size) % all.size])
+                }
+            }
+        )
+    }
+    val base = modifier.alpha(a).glass(GlassShapes.pill, GlassElevation.E4).then(drag).padding(4.dp)
+    if (vertical) Column(base.heightIn(min = GlassTouch.pillHeight), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    else Row(base.height(GlassTouch.pillHeight), verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+@Composable
+private fun Seg(label: String, selected: Boolean, modifier: Modifier, on: Color = G.t.guidance, onClick: () -> Unit) {
+    val t = G.t
+    Box(
+        modifier.heightIn(min = 48.dp).padding(2.dp)
+            .then(if (selected) Modifier.background(on.copy(alpha = 0.22f), GlassShapes.pill) else Modifier)
+            .combinedClickableCompat(onClick).semantics { this.selected = selected; contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) { Text(label, style = GlassType.capsule, color = if (selected) t.ink else t.inkDim) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combinedClickable(onClick = onClick)
