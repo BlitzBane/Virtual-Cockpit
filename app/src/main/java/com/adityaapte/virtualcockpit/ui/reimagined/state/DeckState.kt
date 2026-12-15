@@ -127,6 +127,8 @@ data class PhaseInputs(
     /** Same predicate as the classic AppRoot `approaching` (VS < -500, GS > 80, < 60 NM to dest, GPS valid). */
     val approaching: Boolean,
     val wasAirborne: Boolean,
+    /** NavData.takeoffRoll: fast on the ground before the first climb. */
+    val takeoffRoll: Boolean = false,
 )
 
 /** Same thresholds as the legacy rawPhase (AIR > 60 kt, GROUND < 40 kt). */
@@ -137,7 +139,7 @@ fun phaseOf(i: PhaseInputs): FlightPhase {
         gs < 40 && i.wasAirborne -> FlightPhase.LANDED
         gs < 3 -> FlightPhase.PREFLIGHT
         gs < 40 -> FlightPhase.TAXI
-        gs <= 60 -> FlightPhase.TAKEOFF
+        gs <= 60 || i.takeoffRoll -> FlightPhase.TAKEOFF
         i.approaching -> FlightPhase.APPROACH
         vs > 500 -> FlightPhase.CLIMB
         vs < -500 -> FlightPhase.DESCENT

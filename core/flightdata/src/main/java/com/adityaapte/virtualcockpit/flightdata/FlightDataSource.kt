@@ -194,7 +194,8 @@ class FlightDataSource(context: Context) {
                 PackageManager.PERMISSION_GRANTED
 
     fun start() {
-        if (running || _nav.value.isDemo) return
+        // demoJob too: a start() right after startDemo() (before its first publish) ran the real GPS alongside DEMO.
+        if (running || _nav.value.isDemo || demoJob?.isActive == true) return
         if (!hasLocationPermission()) return
         running = true
         startGravityAutoDetect()
@@ -535,18 +536,23 @@ class FlightDataSource(context: Context) {
         val gpsBank = gpsAtt.bankDeg(nowS)
         val gpsPitch = gpsAtt.pitchDeg(nowS)
         val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
+        // GPS-first (Aditya, 15 Dec): on the ground (current fix, below the GPS-attitude speed) the aircraft is
+        // level, so show wings level instead of a failed-attitude cross. No fix at all still shows the cross.
+        val gpsGround = gpsValid && !gpsAttOk && (gsKt ?: 0.0) < GROUND_LEVEL_KT && DataSources.GPS_ATTITUDE !in off
         val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off && !faceDown
         val attSource = when (n.attitudeMode) {
-            AttitudeMode.GPS -> if (gpsAttOk) AttitudeSource.GPS else AttitudeSource.NONE
+            AttitudeMode.GPS -> if (gpsAttOk || gpsGround) AttitudeSource.GPS else AttitudeSource.NONE
             AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
             AttitudeMode.AUTO -> when {
                 gpsAttOk && ((gsKt ?: 0.0) >= AUTO_GPS_ATT_KT || !sensorAttOk) -> AttitudeSource.GPS
                 sensorAttOk -> AttitudeSource.SENSORS
+                gpsGround -> AttitudeSource.GPS
                 else -> AttitudeSource.NONE
             }
         }
         val (pitch, roll, turn) = when (attSource) {
-            AttitudeSource.GPS -> Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
+            AttitudeSource.GPS -> if (gpsAttOk) Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
+                else Triple(0.0, 0.0, 0.0)
             AttitudeSource.SENSORS -> Triple(n.sensorPitchDeg, n.sensorRollDeg, n.gyroTurnRateDps)
             AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
         }
@@ -564,6 +570,7 @@ class FlightDataSource(context: Context) {
             gpsValid = gpsValid,
             altitudeSource = altSource,
             altitudeHeld = altitudeSelector.holding,
+            takeoffRoll = rollTracker.update(nowS, gsKt, vsi, indicatedFt),
             indicatedAltitudeFt = indicatedFt,
             vsiFpm = vsi,
             headingSource = hdgSource,
@@ -596,6 +603,7 @@ class FlightDataSource(context: Context) {
     // =====================================================================
 
     private val phaseDetector = com.adityaapte.virtualcockpit.navmath.FlightPhaseDetector()
+    private val rollTracker = com.adityaapte.virtualcockpit.navmath.TakeoffRollTracker()
 
     private fun onLocation(loc: Location, fromGnss: Boolean) {
         val nowMs = SystemClock.elapsedRealtime()
@@ -1307,6 +1315,8 @@ class FlightDataSource(context: Context) {
         private const val KEY_HDG_MODE = "heading_mode"
         private const val KEY_MOUNT_MODE = "mount_mode"
         private const val KEY_ATT_MODE = "attitude_mode"
+        /** Below this GS with a current fix and no GPS attitude yet (it needs 30 kt and a track history), wings level. */
+        private const val GROUND_LEVEL_KT = 60.0
         private const val KEY_BODY_ANGLE = "airliner_body_angle_deg"
         private const val MOUNT_RATIO = 1.4
         private const val MOUNT_HOLD_MS = 1500L

@@ -159,6 +159,7 @@ fun AirportDiagram(
     // 1 Hz GPS drawn at display rate (Aditya, 15 Dec: "very jerky"): position and track are dead-reckoned
     // between fixes and blended into each new fix (NavSmoother), redrawn ~30 times a second.
     val smoother = remember { NavSmoother() }
+    val geoCache = remember(model, pal) { DiagramGeoCache() }
     val tick = rememberFrameTick(active = nav?.gpsValid == true, minFrameMs = 33L)
     // Track-up needs a direction even when slow or not following: last valid track, else the heading.
     var lastUp by remember { mutableStateOf<Double?>(null) }
@@ -192,7 +193,7 @@ fun AirportDiagram(
             val rot = if (trackUp && upDeg != null) -upDeg else 0.0
             val pivot = Offset(size.width / 2, size.height * (if (follow && trackUp && upDeg != null) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
-            drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving)
+            drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving, geoCache)
         }
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(
@@ -304,9 +305,8 @@ private class DiagramModel(
 
 private fun DrawScope.drawDiagram(
     m: DiagramModel, v: DiagramView, pal: DiagramPalette, t: DiagramText, magVar: Double?, aip: Ad2Data?,
-    here: Pair<Double, Double>?, trackDeg: Double?, moving: Boolean,
+    here: Pair<Double, Double>?, trackDeg: Double?, moving: Boolean, geo: DiagramGeoCache,
 ) {
-    drawRect(pal.bg)
     val ppm = v.ppm
     fun path(pts: List<Pair<Double, Double>>, close: Boolean) = Path().apply {
         pts.forEachIndexed { i, p -> val o = v.pt(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
@@ -325,32 +325,8 @@ private fun DrawScope.drawDiagram(
     }
     val dens = density
 
-    // 1-3. Aprons, buildings, taxiways, OSM runways: cached metre paths under one transform.
-    // Stroke widths are in metres here, so screen minimums are divided by ppm.
-    val px = (1.0 / ppm).toFloat()
-    withTransform({
-        translate(v.pivot.x, v.pivot.y)
-        rotate(Math.toDegrees(v.rotRad).toFloat(), Offset.Zero)
-        scale(ppm.toFloat(), ppm.toFloat(), Offset.Zero)
-        translate(-v.centre.first.toFloat(), v.centre.second.toFloat())
-    }) {
-        m.apronPaths.forEach { drawPath(it, pal.apron) }
-        m.buildingPaths.forEach { p ->
-            drawPath(p, pal.building)
-            drawPath(p, pal.buildingEdge, style = Stroke(px))
-        }
-        m.taxiPaths.forEachIndexed { i, p ->
-            val w = m.taxiways[i].third
-            drawPath(p, pal.taxiway, style = Stroke(max(w, 2.0 / ppm).toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        m.taxiPaths.forEachIndexed { i, p ->
-            val w = m.taxiways[i].third
-            if (w * ppm >= 5) drawPath(p, pal.taxiLine, style = Stroke(max(1.2f, (0.15 * ppm).toFloat().coerceAtMost(2.5f)) * px, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        m.osmRunwayPaths.forEachIndexed { i, p ->
-            drawPath(p, pal.runway, style = Stroke(max(m.osmRunways[i].second, 3.0 / ppm).toFloat(), cap = StrokeCap.Butt))
-        }
-    }
+    // 1-3. Aprons, buildings, taxiways, OSM runways: from the bitmap cache (see DiagramGeoCache).
+    geo.draw(this, m, pal, v)
     m.strips.forEach { s -> drawStrip(s, v, pal, ppm) }
 
     // 4. Holding points: red bar across the taxiway, ICAO pattern A (solid + dashed).
@@ -653,4 +629,74 @@ private class LabelGrid(private val cell: Float) {
     }
     operator fun plusAssign(r: DoubleArray) { each(r) { cells.getOrPut(it) { ArrayList(4) } += r } }
     fun overlaps(r: DoubleArray): Boolean { each(r) { k -> if (cells[k]?.any { rectsOverlap(it, r) } == true) return true }; return false }
+}
+
+/**
+ * The pavement and buildings drawn once into a bitmap (in the unrotated view at the current scale), then drawn
+ * each frame as one image under the view's rotation and offset. Stroking thousands of paths every frame under a
+ * changing rotation kept TAXI/CHARTS at 14-22% janky frames on the Fold (build 227) even with cached paths.
+ * Redrawn only when the scale changes or the view centre moves out of the margin.
+ */
+private class DiagramGeoCache {
+    private var bmp: androidx.compose.ui.graphics.ImageBitmap? = null
+    private var ppm = 0.0
+    private var cx = 0.0; private var cy = 0.0
+    private var side = 0
+
+    fun draw(scope: DrawScope, m: DiagramModel, pal: DiagramPalette, v: DiagramView) = with(scope) {
+        // Farthest screen corner from the pivot: the image must cover it under any rotation.
+        val r = listOf(Offset.Zero, Offset(size.width, 0f), Offset(0f, size.height), Offset(size.width, size.height))
+            .maxOf { (it - v.pivot).getDistance() }
+        val need = (2 * r + 2 * MARGIN_PX).toInt().coerceAtMost(4096)
+        val shiftPx = hypot(v.centre.first - cx, v.centre.second - cy) * v.ppm
+        val stale = bmp == null || abs(v.ppm - ppm) > ppm * 1e-4 || need > side || shiftPx > (side / 2.0 - r).coerceAtLeast(0.0)
+        if (stale) render(m, pal, v, need)
+        val img = bmp ?: return@with
+        val dx = ((cx - v.centre.first) * v.ppm).toFloat()
+        val dy = (-(cy - v.centre.second) * v.ppm).toFloat()
+        withTransform({
+            translate(v.pivot.x, v.pivot.y)
+            rotate(Math.toDegrees(v.rotRad).toFloat(), Offset.Zero)
+        }) {
+            drawImage(img, topLeft = Offset(dx - side / 2f, dy - side / 2f))
+        }
+    }
+
+    private fun DrawScope.render(m: DiagramModel, pal: DiagramPalette, v: DiagramView, need: Int) {
+        if (bmp == null || side != need) {
+            bmp = androidx.compose.ui.graphics.ImageBitmap(need, need, androidx.compose.ui.graphics.ImageBitmapConfig.Rgb565)
+            side = need
+        }
+        ppm = v.ppm; cx = v.centre.first; cy = v.centre.second
+        val px = (1.0 / ppm).toFloat()
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+            this, layoutDirection, androidx.compose.ui.graphics.Canvas(bmp!!), androidx.compose.ui.geometry.Size(side.toFloat(), side.toFloat()),
+        ) {
+            drawRect(pal.bg)
+            withTransform({
+                translate(side / 2f, side / 2f)
+                scale(ppm.toFloat(), ppm.toFloat(), Offset.Zero)
+                translate(-cx.toFloat(), cy.toFloat())
+            }) {
+                m.apronPaths.forEach { drawPath(it, pal.apron) }
+                m.buildingPaths.forEach { p ->
+                    drawPath(p, pal.building)
+                    drawPath(p, pal.buildingEdge, style = Stroke(px))
+                }
+                m.taxiPaths.forEachIndexed { i, p ->
+                    val w = m.taxiways[i].third
+                    drawPath(p, pal.taxiway, style = Stroke(max(w, 2.0 / ppm).toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                m.taxiPaths.forEachIndexed { i, p ->
+                    val w = m.taxiways[i].third
+                    if (w * ppm >= 5) drawPath(p, pal.taxiLine, style = Stroke(max(1.2f, (0.15 * ppm).toFloat().coerceAtMost(2.5f)) * px, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                m.osmRunwayPaths.forEachIndexed { i, p ->
+                    drawPath(p, pal.runway, style = Stroke(max(m.osmRunways[i].second, 3.0 / ppm).toFloat(), cap = StrokeCap.Butt))
+                }
+            }
+        }
+    }
+
+    companion object { const val MARGIN_PX = 384f }
 }

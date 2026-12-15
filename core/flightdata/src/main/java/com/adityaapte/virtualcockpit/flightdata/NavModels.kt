@@ -110,6 +110,8 @@ data class NavData(
     val altitudeSource: AltitudeSource = AltitudeSource.NONE,
     /** GPS lost in a pressurised cabin: the altitude is the last GPS value, held (shown amber). */
     val altitudeHeld: Boolean = false,
+    /** Fast on the ground before the first climb (TakeoffRollTracker). */
+    val takeoffRoll: Boolean = false,
     val indicatedAltitudeFt: Double? = null,
     val baroVsiFpm: Double? = null,
     val gpsVsiFpm: Double? = null,
