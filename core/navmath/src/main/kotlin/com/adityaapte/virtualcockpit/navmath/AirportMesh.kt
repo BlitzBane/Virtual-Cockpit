@@ -374,6 +374,31 @@ object AirportMesh {
     }
 
     /**
+     * Reference height (metres, same frame) that puts an eye [eyeAboveRefM] above it on the [deg] glide path to
+     * the PAPI of the runway the point [x]/[z] is lined up with, or null when no PAPI is lined up. Measured from
+     * the PAPI box itself (its ground and its position along the runway), so a demo flying it reads
+     * 2 red / 2 white all the way down. Keeps working just past the units (along down to -150 m) so the
+     * flare does not jump.
+     */
+    fun glideRefAltM(props: List<Prop>, x: Double, z: Double, eyeAboveRefM: Double = 4.0, deg: Double = 3.0): Double? {
+        var best: Prop? = null; var bestAlong = Double.MAX_VALUE
+        for (p in props) {
+            if (p.papiDeg <= 0) continue
+            val vx = x - p.x; val vz = z - p.z
+            val along = vx * p.fx + vz * p.fz
+            val cross = kotlin.math.abs(vx * -p.fz + vz * p.fx)
+            if (along < -150 || along > 15_000 || cross > 150 + 0.15 * kotlin.math.abs(along)) continue
+            if (along < bestAlong) { bestAlong = along; best = p }
+        }
+        val p = best ?: return null
+        return p.y + 0.5 + bestAlong * kotlin.math.tan(Math.toRadians(deg)) - eyeAboveRefM
+    }
+
+    /** Local metres of [lat]/[lon] in the frame [build] used with origin [lat0]/[lon0]: (x east, z south). */
+    fun localXZ(lat0: Double, lon0: Double, lat: Double, lon: Double): Pair<Double, Double> =
+        (lon - lon0) * 111_320.0 * cos(Math.toRadians(lat0)) to -(lat - lat0) * M_PER_DEG_LAT
+
+    /**
      * What a PAPI unit shows to an eye at local [ex]/[ey]/[ez] (metres, same frame as the prop): true white
      * (eye above the unit's setting angle), false red, null when the eye is behind the unit, closer than
      * 30 m or beyond 15 km along its axis. The lamp centre is 0.5 m above the unit's ground point.

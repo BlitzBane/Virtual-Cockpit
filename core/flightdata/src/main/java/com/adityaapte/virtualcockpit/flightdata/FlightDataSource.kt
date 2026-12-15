@@ -1186,7 +1186,7 @@ class FlightDataSource(context: Context) {
      * touchdown and roll-out, so PAPI, approach views and the runway can be checked without a real flight.
      */
     fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false, aimM: Double = 300.0,
-                        groundAt: (() -> Double?)? = null) {
+                        groundAt: (() -> Double?)? = null, glideAt: ((Double, Double) -> Double?)? = null) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
@@ -1229,7 +1229,9 @@ class FlightDataSource(context: Context) {
                 if (approach) {
                     // Re-read the drawn ground once a second (the 3D view's terrain arrives after the demo starts).
                     if (t - gndT >= 1.0 || t < gndT) { gndT = t; gndM = runCatching { groundAt?.invoke() }.getOrNull() ?: elevM }
-                    val target = gndM + ((apprM + aimM) - flownM) * tan3 - eyeM
+                    // Prefer the drawn PAPI's own 3 deg path (its position and ground); the computed line is the fallback.
+                    val target = runCatching { glideAt?.invoke(lat, lon) }.getOrNull()
+                        ?: (gndM + ((apprM + aimM) - flownM) * tan3 - eyeM)
                     vsFpm = if (touchT < 0) -gs * tan3 / 0.00508 else 0.0
                     altM = if (touchT < 0) maxOf(gndM, target) else gndM
                     if (touchT < 0 && target <= gndM) touchT = t

@@ -73,4 +73,19 @@ class AirportMeshTest {
         assertEquals(listOf(false, false, false, false), lamps(3000.0, 2.0)) // low
         assertEquals(null, AirportMesh.papiWhite(west[0], 1000.0, 100.0, 0.0)) // behind the units
     }
+    @Test fun glideRefFliesTwoRedTwoWhiteToThePapi() {
+        val lat = 13.0; val lon = 80.0
+        val rw = AirportPart("runway", listOf(lat to lon, lat to lon + 3000.0 / (111_320.0 * kotlin.math.cos(Math.toRadians(lat)))), false, 45.0, null, "09/27")
+        // Sloping field: the PAPI ground differs from the threshold, as on the Fold (build 253 read 3.39 deg).
+        val b = AirportMesh.build(listOf(rw), lat, lon) { _, lo -> 16.0 + (lo - lon) * 2000.0 }
+        val west = b.props.filter { it.papiDeg > 0 && it.fx < 0 }.sortedByDescending { it.papiDeg }
+        for (dist in listOf(11_000.0, 3704.0, 1294.0, 960.0, 300.0, 100.0)) {
+            val ex = 400.0 - dist
+            val ref = AirportMesh.glideRefAltM(b.props, ex, 0.0)
+            assertTrue(ref != null, "lined up at $dist m")
+            val lamps = west.map { AirportMesh.papiWhite(it, ex, ref!! + 4.0, 0.0) }
+            assertEquals(listOf(false, false, true, true), lamps, "2R/2W at $dist m")
+        }
+        assertEquals(null, AirportMesh.glideRefAltM(b.props, -3000.0, 2000.0), "2 km abeam: not lined up")
+    }
 }

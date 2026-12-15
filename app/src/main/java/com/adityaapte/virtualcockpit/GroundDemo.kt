@@ -69,7 +69,8 @@ object GroundDemo {
         val groundAt: (() -> Double?)? = if (approach) ({
             SpotRenderer.drawnGround?.invoke(g.first, g.second)?.also { aimGroundM = it }
         }) else null
-        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM, groundAt) }
+        val glideAt: ((Double, Double) -> Double?)? = if (approach) ({ la, lo -> AirportLayer.glideRef?.invoke(la, lo) }) else null
+        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM, groundAt, glideAt) }
         (if (approach) "APPROACH DEMO · " else "GROUND DEMO · ") + "$icao $src"
     }
 

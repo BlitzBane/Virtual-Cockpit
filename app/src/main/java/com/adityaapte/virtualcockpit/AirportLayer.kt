@@ -27,6 +27,13 @@ class AirportLayer(private val ctx: Context) {
     private var prog = 0
     /** The bundled CC0 scenery kit: facade textures for walls, models for towers, windsocks and PAPIs. */
     private val kit = SceneryKit(ctx)
+    companion object {
+        /**
+         * Aircraft reference height (m) on the 3 deg path to the drawn PAPI lined up with a lat/lon, from the last
+         * airport build; used by the APPROACH DEMO so it flies the PAPI box itself (build 253 read 3.39 deg at 960 m).
+         */
+        @Volatile var glideRef: ((Double, Double) -> Double?)? = null
+    }
     @Volatile private var kitDecoded: SceneryKit.Decoded? = null
     private var kitRequested = false
     private var props: List<AirportMesh.Prop> = emptyList()
@@ -67,7 +74,13 @@ class AirportLayer(private val ctx: Context) {
                     for (f in g.features) if (f.pts.size >= 2) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
                 }
                 airports = ids.sorted()
-                ready = key to AirportMesh.build(parts, lat0, lon0, ground)
+                val built = AirportMesh.build(parts, lat0, lon0, ground)
+                val papis = built.props.filter { it.papiDeg > 0 }
+                glideRef = if (papis.isEmpty()) null else { la, lo ->
+                    val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)
+                    AirportMesh.glideRefAltM(papis, x, z)
+                }
+                ready = key to built
             } catch (e: Throwable) {
                 android.util.Log.w("AirportLayer", "build failed", e)
                 ready = key to AirportMesh.Built(FloatArray(0), 0, FloatArray(0), 0, 0)
