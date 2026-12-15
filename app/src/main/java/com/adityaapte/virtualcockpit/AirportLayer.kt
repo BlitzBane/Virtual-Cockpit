@@ -138,6 +138,25 @@ class AirportLayer(private val ctx: Context) {
     /** PAPI lamp sprites for this frame: colour from the pilot's eye, size from the camera's distance. */
     fun papiLights(pilotEye: DoubleArray, camEye: DoubleArray, nightK: Float): FloatArray = kit.papiLights(props, pilotEye, camEye, nightK)
 
+    /**
+     * One-line PAPI readout for the PAPI set the pilot is approaching (nearest units in front of the eye):
+     * distance, eye height over the units, eye angle, and each unit's setting angle with R/W. Null if none.
+     */
+    fun papiDiag(eye: DoubleArray): String? {
+        val front = props.filter { it.papiDeg > 0 }.mapNotNull { p ->
+            val along = (eye[0] - p.x) * p.fx + (eye[2] - p.z) * p.fz
+            if (along > 30) p to along else null
+        }
+        if (front.isEmpty()) return null
+        val (near, d) = front.minBy { it.second }
+        val set = front.filter { kotlin.math.abs(it.first.x - near.x) + kotlin.math.abs(it.first.z - near.z) < 60 }.map { it.first }
+            .sortedByDescending { it.papiDeg }
+        val h = eye[1] - (near.y + 0.5)
+        val ang = Math.toDegrees(kotlin.math.atan2(h, d))
+        val units = set.joinToString(" ") { u -> "%.2f%s".format(java.util.Locale.US, u.papiDeg, if (AirportMesh.papiWhite(u, eye[0], eye[1], eye[2]) == true) "W" else "R") }
+        return "PAPI d=%.0fm eye+%.1fm ang=%.2f° gnd=%.1fm · %s".format(java.util.Locale.US, d, h, ang, near.y, units)
+    }
+
     fun release() { worker.shutdownNow() }
 
     private fun makeProgram(): Int {

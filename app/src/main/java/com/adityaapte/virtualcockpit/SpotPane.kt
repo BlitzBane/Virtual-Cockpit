@@ -93,6 +93,7 @@ fun SpotPane(
     var status by remember { mutableStateOf("") }
     var imagery by remember { mutableStateOf(false) }
     var airports3d by remember { mutableStateOf(false) }
+    var papiDiag by remember { mutableStateOf<String?>(null) }
     val navNow by rememberUpdatedState(nav)
     var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -126,7 +127,7 @@ fun SpotPane(
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
-                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; groundDrawn = renderer.groundDrawn
+                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; papiDiag = if (navNow.isDemo) renderer.papiDiag else null; groundDrawn = renderer.groundDrawn
                 if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             // 30 fps while the camera is being moved, 20 fps otherwise (the smoother interpolates between fixes):
@@ -290,6 +291,8 @@ fun SpotPane(
             }
             if (diagAllowed && diagOn) Text(diagShown + (dumpMsg?.let { "\n$it" } ?: ""), color = Av.green, style = AvType.telemetrySmall.copy(fontSize = AvType.sm),
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass90).padding(6.dp))
+            papiDiag?.let { Text(it, color = Av.green, style = AvType.caption,
+                modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 8.dp, vertical = 3.dp)) }
             if (status.isNotEmpty()) Text(status, color = Av.amber, style = AvType.caption,
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }

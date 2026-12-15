@@ -143,6 +143,10 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         private set
     /** Synthetic-vision airports from saved OpenStreetMap layouts (SVT phase 1). */
     private val airport = AirportLayer(ctx)
+    /** PAPI readout (angle and R/W per unit from the aircraft's eye), shown in DEMO and logged as PapiDiag. */
+    @Volatile var papiDiag: String? = null
+        private set
+    private var papiFrame = 0
     /** True while 3D airports are drawn (for the attribution line). */
     @Volatile var airports3d = false
         private set
@@ -578,7 +582,12 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             // Colour from the aircraft's own eye (about 4 m above its reference point), not the camera: the chase
             // camera sits well above the glide path and saw all white (Fold test, build 232).
             // Normal blending by day: additive red over sunlit concrete saturated to white (build 236 read all white).
-            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), eye, nightK), vp, fov, additive = nightK > 0.5f)
+            val pilotEye = doubleArrayOf(ax, ay + 4.0, az)
+            drawPoints(airport.papiLights(pilotEye, eye, nightK), vp, fov, additive = nightK > 0.5f)
+            if (++papiFrame % 30 == 0) {
+                papiDiag = airport.papiDiag(pilotEye)?.let { "$it · pose alt %.1fm raw %.1fm".format(java.util.Locale.US, p.altM, p0.altM) }
+                papiDiag?.let { android.util.Log.i("PapiDiag", it) }
+            }
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
