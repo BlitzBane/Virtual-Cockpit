@@ -115,10 +115,12 @@ fun SpotPane(
     val acTypeState by AircraftType.code.collectAsState()
     val acType by androidx.compose.runtime.rememberUpdatedState(acTypeState ?: AircraftType.get(ctx))
     var dumpMsg by remember { mutableStateOf<String?>(null) }
+    // 1 Hz GPS moved the 3D aircraft and scenery in steps (Aditya, 15 Dec): dead-reckoned between fixes.
+    val smoother = remember { NavSmoother() }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {
-            val n = navNow
+            val n = navNow.let { if (it.gpsValid) smoother.sample(it) else it }
             renderer.pose = poseOf(n, acType)
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()

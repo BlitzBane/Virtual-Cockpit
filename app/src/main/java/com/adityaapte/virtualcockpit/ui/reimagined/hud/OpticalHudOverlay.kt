@@ -46,13 +46,18 @@ object HudFormat {
  */
 @Composable
 fun OpticalHudOverlay(
-    nav: NavData,
+    navRaw: NavData,
     modifier: Modifier = Modifier,
     declutter: Boolean = false,
     onAltTap: () -> Unit = {},
     onHeadingTap: () -> Unit = {},
     onSourceTap: () -> Unit = {},
 ) {
+    // Tapes and readouts at display rate between 1 Hz fixes (as on the standard PFD).
+    val smoother = remember { com.adityaapte.virtualcockpit.NavSmoother() }
+    val tick = com.adityaapte.virtualcockpit.rememberFrameTick(navRaw.gpsValid, 33L)
+    tick.value
+    val nav = if (navRaw.gpsValid) smoother.sample(navRaw) else navRaw
     val t = G.t
     val tm = rememberTextMeasurer()
     val ink = t.ink
