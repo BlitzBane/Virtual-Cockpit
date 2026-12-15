@@ -143,4 +143,22 @@ class GpsAttitudeTest {
         e.onFix(32.0, 20.0 / MPS_TO_KT, 90.0, 0.0)
         assertEquals(null, e.pitchDeg(32.0))
     }
+
+    @Test fun phoneMotionInSteadyCruiseGivesNoFalseBank() {
+        // 15 Dec flight: steady cruise at 450 kt, phone moving in the hand (yaw wobble up to ~2.5 deg/s,
+        // within the old 3 deg/s agreement window). The old code showed 35-53 deg of bank.
+        val e = GpsAttitudeEstimator()
+        val gs = 450 * KT
+        val rnd = Random(3)
+        var t = 0.0
+        var worst = 0.0
+        while (t <= 60.0) {
+            if (abs(t - Math.round(t)) < 1e-9) e.onFix(t, gs, wrap360(300.0 + rnd.nextDouble(-0.1, 0.1)), 0.0)
+            val hand = 2.5 * sin(t * 1.3) + rnd.nextDouble(-0.3, 0.3)
+            e.onGyro(t, hand)
+            if (t > 5.0) e.bankDeg(t)?.let { worst = maxOf(worst, abs(it)) }
+            t += 0.02
+        }
+        assertTrue(worst < 8.0, "false bank in steady cruise reached $worst deg")
+    }
 }

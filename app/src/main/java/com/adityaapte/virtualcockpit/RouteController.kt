@@ -1,5 +1,6 @@
 package com.adityaapte.virtualcockpit
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -206,6 +207,12 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
 object AppStartup {
     suspend fun run(ctx: Context, flight: FlightDataSource) {
         Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx)
+        // Logbook entries without opening Relive: now, and whenever a recording stops.
+        val appCtx = ctx.applicationContext
+        flight.onRecordingChanged = { rec ->
+            if (!rec) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { Logbook.ensureAll(appCtx, flight) } }
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { Logbook.ensureAll(appCtx, flight) } }
         // A side-by-side test build never auto-records next to the flight build (double recording, battery).
         val ui = ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
         if (BuildConfig.SIDE_BY_SIDE && !ui.getBoolean("sbs_autorec_init", false)) {

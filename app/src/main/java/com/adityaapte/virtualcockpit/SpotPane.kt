@@ -281,7 +281,7 @@ fun SpotPane(
             var showHelp by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) { delay(6000); showHelp = false }
             androidx.compose.animation.AnimatedVisibility(showHelp, exit = androidx.compose.animation.fadeOut()) {
-                Text("2 fingers: orbit · pinch: zoom · drag up/down: tilt · 1 finger sideways: next page",
+                Text("Drag: orbit and tilt · pinch: zoom · double tap: recentre",
                     color = Av.dim, style = AvType.caption,
                     modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass70).padding(horizontal = 10.dp, vertical = 4.dp))
             }

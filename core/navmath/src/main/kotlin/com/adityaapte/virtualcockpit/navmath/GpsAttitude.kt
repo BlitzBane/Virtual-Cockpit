@@ -90,6 +90,14 @@ class GpsAttitudeEstimator(
     /** Below this ground speed GPS track and climb angle are noise: no GPS attitude (30 kt in, 25 kt out). */
     private val minSpeedMps: Double = 30.0 / MPS_TO_KT,
     private val dropSpeedMps: Double = 25.0 / MPS_TO_KT,
+    /**
+     * Most bank the gyro may add on top of the GPS turn rate (deg). The phone moving in the hand
+     * shows as yaw rate; at airliner speed 3 deg/s of it was 35-53 deg of false bank in steady
+     * cruise (15 Dec flight). The gyro may only lead GPS by this much bank plus [gyroLeadFraction]
+     * of the GPS rate (so roll-ins are still followed quickly).
+     */
+    private val gyroBankCapDeg: Double = 4.0,
+    private val gyroLeadFraction: Double = 0.75,
 ) {
     /** True while fast enough for GPS-derived attitude to mean anything. */
     var fastEnough: Boolean = false
@@ -165,14 +173,23 @@ class GpsAttitudeEstimator(
             prev + a * (worldYawRateDps - prev)
         }
         lastGyroS = tS
-        if (gpsRateDps == null) return
+        val gps = gpsRateDps ?: return
         if (gyroAgrees()) {
-            turnRateDps = gyroLpDps!! + biasDps
+            val dev = gyroLpDps!! + biasDps - gps
+            val cap = gyroCapDps(gps)
+            turnRateDps = gps + dev.coerceIn(-cap, cap)
             gyroInUse = true
         } else {
             turnRateDps = gpsRateDps
             gyroInUse = false
         }
+    }
+
+    /** Largest gyro lead over the GPS rate (deg/s): [gyroBankCapDeg] of bank at this speed, plus a share of the GPS rate. */
+    private fun gyroCapDps(gps: Double): Double {
+        val v = speedMps.coerceAtLeast(10.0)
+        val capBank = Math.toDegrees(G0 * kotlin.math.tan(Math.toRadians(gyroBankCapDeg)) / v)
+        return capBank + gyroLeadFraction * abs(gps)
     }
 
     private fun gyroAgrees(): Boolean {

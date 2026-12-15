@@ -122,8 +122,11 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier, story:
         FlightDetail(sel, isLive = flight.recorder.currentSession?.name == sel.id, onBack = { open = null }, modifier = modifier, story = story)
         return
     }
+    // A fragment split off a flight (same airport both ends, under 5 min airborne, another recording
+    // starting within 30 min) is hidden from the logbook, not deleted (12 Dec "VOMM → VOMM 0:01").
+    val hidden = remember(sessions, summaries) { fragmentIds(sessions.orEmpty(), summaries) }
     if (story != null) {
-        val list = sessions
+        val list = sessions?.filter { it.id !in hidden }
         story.Feed(
             entries = list?.map { s ->
                 val sum = summaries[s.id].orEmpty()
@@ -148,9 +151,9 @@ fun ReliveScreen(flight: FlightDataSource, modifier: Modifier = Modifier, story:
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("RELIVE · LOGBOOK", color = Av.text, style = AvType.title, modifier = Modifier.weight(1f))
-                sessions?.size?.takeIf { it > 0 }?.let { AvPill("$it FLIGHTS", Av.cyan) }
+                sessions?.count { it.id !in hidden }?.takeIf { it > 0 }?.let { AvPill("$it FLIGHTS", Av.cyan) }
             }
-            val list = sessions
+            val list = sessions?.filter { it.id !in hidden }
             when {
                 list == null -> Text("Reading recordings…", color = Av.dim, fontSize = AvType.lg)
                 list.isEmpty() -> AvCard {
@@ -489,6 +492,37 @@ private fun writeSummary(ctx: Context, id: String, text: String) = runCatching {
 
 private fun cruiseFl(f: LoggedFlight): String? =
     f.phases.filter { it.phase == FlightTrack.Phase.CRUISE }.maxByOrNull { it.durationS }?.altFt?.let { "FL%03d".format(((it / 100) / 10).roundToInt() * 10) }
+
+/**
+ * Auto logbook entries for every finished recording that has none yet. Runs at app start and when a
+ * recording stops, so a flight is in the logbook without opening Relive first (15 Dec flight had none).
+ */
+object Logbook {
+    suspend fun ensureAll(ctx: Context, flight: com.adityaapte.virtualcockpit.flightdata.FlightDataSource) = withContext(Dispatchers.IO) {
+        val live = flight.recorder.currentSession?.name
+        val list = runCatching { flight.recorder.sessions() }.getOrDefault(emptyList())
+        for (si in list) {
+            if (si.id == live || si.durationS == null || !readSummary(ctx, si.id).isNullOrEmpty()) continue
+            val sum = runCatching { summarise(loadFlight(ctx, si, useCache = true)) }.getOrNull() ?: continue
+            writeSummary(ctx, si.id, sum)
+        }
+    }
+}
+
+/** Recordings that are only a piece split off a flight (see the logbook list). */
+private fun fragmentIds(list: List<FlightRecorder.SessionInfo>, summaries: Map<String, String>): Set<String> {
+    fun startMs(si: FlightRecorder.SessionInfo) = runCatching { Instant.parse(si.startedUtc).toEpochMilli() }.getOrNull()
+    val starts = list.mapNotNull { si -> startMs(si)?.let { si.id to it } }
+    return list.filter { si ->
+        val sum = summaries[si.id].orEmpty()
+        val m = Regex("""^(\w{3,4}) → (\w{3,4})""").find(sum) ?: return@filter false
+        if (m.groupValues[1] != m.groupValues[2]) return@filter false
+        val air = Regex("""(\d+):(\d{2}) air""").find(sum)?.let { it.groupValues[1].toLong() * 60 + it.groupValues[2].toLong() } ?: 0L
+        if (air >= 5) return@filter false
+        val end = (startMs(si) ?: return@filter false) + (si.durationS ?: 0L) * 1000
+        starts.any { (id, st) -> id != si.id && st >= end - 60_000 && st - end < 30 * 60_000L }
+    }.map { it.id }.toSet()
+}
 
 /** A finished recording that is not a flight: under a minute, or "XXXX → XXXX · … · 0 NM" / no GPS positions. */
 private fun isJunkRecording(si: FlightRecorder.SessionInfo, summary: String): Boolean {

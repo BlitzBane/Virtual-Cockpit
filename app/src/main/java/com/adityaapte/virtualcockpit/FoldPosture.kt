@@ -65,3 +65,19 @@ internal fun Context.findActivity(): Activity? {
     }
     return null
 }
+
+/**
+ * Layout with tabletop debounce (15 Dec flight: tabletop flickered on and off near the hinge angle where
+ * the Fold switches between HALF_OPENED and FLAT). Entering or leaving TABLETOP waits until the posture has
+ * held for [holdMs]; other changes (fold/unfold, rotation) apply at once.
+ */
+@Composable
+fun stableFlyLayout(raw: FlyLayout, holdMs: Long = 900L): FlyLayout {
+    var shown by remember { mutableStateOf(raw) }
+    LaunchedEffect(raw) {
+        if (raw == shown) return@LaunchedEffect
+        if (raw == FlyLayout.TABLETOP || shown == FlyLayout.TABLETOP) kotlinx.coroutines.delay(holdMs)
+        shown = raw
+    }
+    return shown
+}

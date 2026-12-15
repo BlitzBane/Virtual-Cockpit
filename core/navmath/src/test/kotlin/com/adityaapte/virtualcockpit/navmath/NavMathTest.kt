@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -181,5 +182,25 @@ class SelectorTest {
         assertEquals(HeadingSource.MAG, s.select(HeadingMode.AUTO, true, true, 15.0))
         assertEquals(HeadingSource.TRACK, s.select(HeadingMode.AUTO, false, true, 0.0))
         assertEquals(HeadingSource.NONE, s.select(HeadingMode.MAG, false, true, 0.0))
+    }
+
+    @Test
+    fun altitudeHoldsGpsWhenLostInPressurisedCabin() {
+        val s = AltitudeSelector()
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 6470.0, 35000.0))
+        assertTrue(s.pressurised)
+        // GPS lost at FL350: hold the last GPS altitude, never the cabin barometer.
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 6470.0, null))
+        assertTrue(s.holding)
+        assertEquals(35000.0, s.lastGpsFt!!, 0.1)
+        // GPS back: live again.
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 6470.0, 34990.0))
+        assertFalse(s.holding)
+        // Forced BARO is the user's choice and is honoured.
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.BARO, 6470.0, null))
+        // On the ground the two agree again: no more hold, baro fallback as before.
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 50.0, 40.0))
+        assertFalse(s.pressurised)
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 50.0, null))
     }
 }

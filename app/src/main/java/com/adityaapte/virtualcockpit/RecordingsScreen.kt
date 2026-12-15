@@ -73,7 +73,7 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (nav.recording) {
-                    AvButton("STOP RECORDING", selected = true, color = Av.red) { flight.stopRecording("user") }
+                    AvButton("STOP RECORDING", selected = true, color = Av.red) { RecStop.press(ctx, flight) }
                 } else {
                     AvButton("START RECORDING", color = Av.red) { flight.startRecording("user") }
                 }

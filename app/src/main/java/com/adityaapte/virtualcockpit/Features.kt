@@ -49,7 +49,6 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     SOUND("Sound level (dB only, nothing recorded)", "Microphone", "Not shown"),
     ENGINE_TONE("Engine tone and relative N1", "Microphone", "Not shown"),
     CHIMES("Cabin chime log", "Microphone", "Not logged"),
-    CAMERA_HORIZON("Camera horizon (window view)", "Camera", "Not shown"),
     WIFI_PORTAL("In-flight Wi-Fi portal flight data", "Wi-Fi", "Phone GPS only"),
     WIFI_AIRLINE("Airline from Wi-Fi name", "Wi-Fi", "Not shown"),
     WINDS("Winds, OAT, TAS and Mach", "Flight Pack", "Not shown"),

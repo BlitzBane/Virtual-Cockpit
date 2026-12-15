@@ -108,6 +108,8 @@ data class NavData(
     // ---- Altitude / vertical speed actually displayed (derived) ----
     val altitudeMode: AltitudeMode = AltitudeMode.AUTO,
     val altitudeSource: AltitudeSource = AltitudeSource.NONE,
+    /** GPS lost in a pressurised cabin: the altitude is the last GPS value, held (shown amber). */
+    val altitudeHeld: Boolean = false,
     val indicatedAltitudeFt: Double? = null,
     val baroVsiFpm: Double? = null,
     val gpsVsiFpm: Double? = null,

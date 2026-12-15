@@ -73,20 +73,23 @@ private enum class FmsPage(val label: String) { PROC("PROC"), PROG("PROG"), VSD(
  */
 @Composable
 fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
-    var page by rememberSaveable { mutableStateOf(FmsPage.PROG) }
+    val off by Features.off.collectAsState()
+    val pages = FmsPage.entries.filter { p -> when (p) {
+        FmsPage.VSD -> AppFeature.TERRAIN.name !in off
+        FmsPage.AIR -> AppFeature.WINDS.name !in off
+        FmsPage.ATC -> AppFeature.FIR.name !in off || AppFeature.NAT_TRACKS.name !in off
+        FmsPage.PROC -> AppFeature.PROCEDURES.name !in off || AppFeature.TYPICAL_TRACKS.name !in off
+        else -> true
+    } }
+    // Opens on the FIRST tab shown (PROC), not PROG (Aditya, 15 Dec); a tab switched off falls back to the first.
+    var picked by rememberSaveable { mutableStateOf<FmsPage?>(null) }
+    val page = picked?.takeIf { it in pages } ?: pages.first()
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
     Column(modifier.fillMaxSize().background(Av.bg).padding(6.dp)) {
         val tabScroll = rememberScrollState()
         Row(Modifier.fillMaxWidth().fadingEdgesX(tabScroll).horizontalScroll(tabScroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val off by Features.off.collectAsState()
-            FmsPage.entries.filter { p -> when (p) {
-                FmsPage.VSD -> AppFeature.TERRAIN.name !in off
-                FmsPage.AIR -> AppFeature.WINDS.name !in off
-                FmsPage.ATC -> AppFeature.FIR.name !in off || AppFeature.NAT_TRACKS.name !in off
-                FmsPage.PROC -> AppFeature.PROCEDURES.name !in off || AppFeature.TYPICAL_TRACKS.name !in off
-                else -> true
-            } }.forEach { p -> AvChip(p.label, selected = page == p) { page = p } }
+            pages.forEach { p -> AvChip(p.label, selected = page == p) { picked = p } }
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             when (page) {

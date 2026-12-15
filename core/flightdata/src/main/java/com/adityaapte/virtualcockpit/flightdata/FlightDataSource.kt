@@ -173,6 +173,8 @@ class FlightDataSource(context: Context) {
     val uiShown: Boolean get() = uiVisible
     private var autoStarted = false
     private var lastFastMs = 0L
+    /** Last moment without a current GNSS fix (a slow spell only counts after GPS is back for a while). */
+    private var lastNoFixMs = 0L
     private var fastSinceMs = 0L
     private var demoStoppedMs = 0L
     private var recordStartedMs = 0L
@@ -512,7 +514,8 @@ class FlightDataSource(context: Context) {
         val altSource = altitudeSelector.select(n.altitudeMode, baroFt, gpsAltFt)
         val (indicatedFt, vsi) = when (altSource) {
             AltitudeSource.BARO -> baroFt to n.baroVsiFpm
-            AltitudeSource.GPS -> gpsAltFt to n.gpsVsiFpm
+            // GPS lost in a pressurised cabin: last GPS altitude held (VSI unknown), shown amber as GPS HOLD.
+            AltitudeSource.GPS -> if (altitudeSelector.holding) altitudeSelector.lastGpsFt to null else gpsAltFt to n.gpsVsiFpm
             AltitudeSource.NONE -> null to null
         }
 
@@ -532,7 +535,7 @@ class FlightDataSource(context: Context) {
         val gpsBank = gpsAtt.bankDeg(nowS)
         val gpsPitch = gpsAtt.pitchDeg(nowS)
         val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
-        val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off
+        val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off && !faceDown
         val attSource = when (n.attitudeMode) {
             AttitudeMode.GPS -> if (gpsAttOk) AttitudeSource.GPS else AttitudeSource.NONE
             AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
@@ -560,6 +563,7 @@ class FlightDataSource(context: Context) {
             recording = recorder.isRecording,
             gpsValid = gpsValid,
             altitudeSource = altSource,
+            altitudeHeld = altitudeSelector.holding,
             indicatedAltitudeFt = indicatedFt,
             vsiFpm = vsi,
             headingSource = hdgSource,
@@ -574,9 +578,14 @@ class FlightDataSource(context: Context) {
             while (isActive) {
                 delay(1000)
                 publish { it }
-                if (recorder.isRecording && autoStarted &&
-                    SystemClock.elapsedRealtime() - lastFastMs > AUTO_STOP_SLOW_MS
+                // Auto-stop only on evidence of being slow: CURRENT GNSS fixes below 30 kt for 15 min. Lost
+                // or poor GPS after take-off (cabin, phone face down) never ends the flight's recording
+                // (the 12 Dec outbound recording split 1.5 min after take-off).
+                val nowT = SystemClock.elapsedRealtime()
+                if (recorder.isRecording && autoStarted && nowT - lastGnssFixMs < GPS_STALE_MS &&
+                    nowT - lastFastMs > AUTO_STOP_SLOW_MS && nowT - lastNoFixMs > AUTO_STOP_SLOW_MS
                 ) stopRecording("auto_slow")
+                if (nowT - lastGnssFixMs >= GPS_STALE_MS) lastNoFixMs = nowT
                 updateKeepAlive()
             }
         }
@@ -617,8 +626,9 @@ class FlightDataSource(context: Context) {
                 // Auto-record needs a real take-off roll: >= 30 kt on every fix for 10 s, a decent
                 // speed estimate, and not within a minute of DEMO (one jittery fix used to start it).
                 val sAcc = if (Build.VERSION.SDK_INT >= 26 && loc.hasSpeedAccuracy()) loc.speedAccuracyMetersPerSecond.toDouble() else null
+                // Any fast fix keeps a running recording alive, whatever its accuracy.
+                if (spd >= AUTO_REC_MPS) lastFastMs = nowMs
                 if (spd >= AUTO_REC_MPS && (sAcc == null || sAcc < 3.0)) {
-                    lastFastMs = nowMs
                     if (fastSinceMs == 0L) fastSinceMs = nowMs
                     if (autoRecord && !recorder.isRecording && !_nav.value.isDemo && nowMs - fastSinceMs >= 10_000L &&
                         nowMs - demoStoppedMs > 60_000L) startRecording("auto")
@@ -826,13 +836,30 @@ class FlightDataSource(context: Context) {
                         else -> gyDev
                     }
                     val gz = event.values[2].toDouble()
-                    val newStyle = if (abs(gz) > abs(gy)) MountStyle.FLAT else MountStyle.UPRIGHT
-                    if (newStyle != mountStyle) {
-                        mountStyle = newStyle
+                    // Hysteresis (15 Dec flight: tabletop/mount flicker near 45 deg): the other style must
+                    // win clearly (1.4x) and keep winning for 1.5 s before the mount changes.
+                    val want = when {
+                        abs(gz) > abs(gy) * MOUNT_RATIO -> MountStyle.FLAT
+                        abs(gy) > abs(gz) * MOUNT_RATIO -> MountStyle.UPRIGHT
+                        else -> mountStyle
+                    }
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (want == mountStyle) mountCandidateSinceMs = 0L
+                    else if (mountCandidateSinceMs == 0L) mountCandidateSinceMs = nowMs
+                    else if (nowMs - mountCandidateSinceMs >= MOUNT_HOLD_MS) {
+                        mountStyle = want
+                        mountCandidateSinceMs = 0L
                         calibInv = null
                         headingSmoother.reset()
                     }
                 }
+                // Face down (screen towards the floor, gravity along -Z for 1 s): phone attitude is
+                // meaningless (showed 162-176 deg roll on 15 Dec), so sensor attitude is flagged invalid.
+                val gzRaw = event.values[2].toDouble()
+                val nowFd = SystemClock.elapsedRealtime()
+                if (gzRaw < -FACE_DOWN_G) { if (faceDownSinceMs == 0L) faceDownSinceMs = nowFd }
+                else if (gzRaw > -FACE_DOWN_G + 1.5) faceDownSinceMs = 0L
+                faceDown = faceDownSinceMs != 0L && nowFd - faceDownSinceMs >= 1000L
                 publish {
                     it.copy(
                         mountStyle = mountStyle,
@@ -846,6 +873,10 @@ class FlightDataSource(context: Context) {
         }
         sensorManager.registerListener(gravityListener, g, SensorManager.SENSOR_DELAY_UI)
     }
+
+    @Volatile private var faceDown = false
+    private var faceDownSinceMs = 0L
+    private var mountCandidateSinceMs = 0L
 
     private fun stopGravityAutoDetect() {
         gravityListener?.let { sensorManager.unregisterListener(it) }
@@ -1194,6 +1225,9 @@ class FlightDataSource(context: Context) {
         private const val KEY_MOUNT_MODE = "mount_mode"
         private const val KEY_ATT_MODE = "attitude_mode"
         private const val KEY_BODY_ANGLE = "airliner_body_angle_deg"
+        private const val MOUNT_RATIO = 1.4
+        private const val MOUNT_HOLD_MS = 1500L
+        private const val FACE_DOWN_G = 7.0
         private const val KEY_AUTO_REC = "auto_record"
         private const val KEY_REC_ACTIVE = "recording_active"
         private const val BG_ROUTE_KEEP_MS = 30 * 60_000L

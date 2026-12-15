@@ -309,7 +309,7 @@ private fun FlyScreen(
     val fold = rememberFoldingFeature()
     var tablePane by rememberSaveable { mutableStateOf(TablePane.CONTROLS) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = flyLayoutFor(fold, maxWidth, isCompactLandscape())
+        val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, isCompactLandscape()))
         // In tabletop the flat half is the level reference for attitude.
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -72,14 +73,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Swipeable panes without a tab row (Aditya, 10 Dec): drag sideways or tap a dot to change pane;
- * the pane name fades in over the content and out again. Only the selected pane is composed
- * (the map is heavy), so the swipe moves the current pane and springs the next one in.
+ * Pane switcher (Aditya, 15 Dec: swiping clashed with moving maps and slid panes over the PFD when
+ * unfolded). No swipe gestures at all: every finger gesture belongs to the pane (maps pan with one
+ * finger again). A small ☰ pill at the bottom shows the current pane; tapping it opens a menu of all
+ * panes (the usual "menu button + list" pattern), and the new pane cross-fades in place, clipped to
+ * its own half on the Fold. Only the selected pane is composed (the map is heavy).
  *
- * On [mapLike] panes (map, charts, taxi) ONE finger swipes panes from anywhere and TWO fingers
- * move / zoom / rotate the map (Aditya, 10 Dec): single-finger drags are taken before the map sees
- * them (it gets a cancel), a second finger landing before that leaves the whole gesture to the map,
- * and taps are never touched. On other panes the child goes first (chip rows and lists still scroll).
+ * [mapLike] and [blockOneFingerPan] are kept for callers but no longer change gestures.
  */
 @Composable
 fun <T> SwipePanes(
@@ -87,208 +87,80 @@ fun <T> SwipePanes(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    mapLike: (T) -> Boolean = { false },
-    /** Map-like panes where a one-finger VERTICAL drag is blocked too (the map). Elsewhere it goes to the
-     *  child, so lists and generated ILS pictures in CHARTS still scroll. */
-    blockOneFingerPan: (T) -> Boolean = { false },
+    @Suppress("UNUSED_PARAMETER") mapLike: (T) -> Boolean = { false },
+    @Suppress("UNUSED_PARAMETER") blockOneFingerPan: (T) -> Boolean = { false },
     content: @Composable (T) -> Unit,
 ) {
     val idx = panes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    val offset = remember { Animatable(0f) }
-    // Neighbouring panes are composed while a swipe is in progress, so the next page follows the
-    // finger instead of a black gap (Aditya, 10 Dec). Keyed by pane, so the page that lands keeps
-    // its state (the map is not rebuilt).
-    var neighbours by remember { androidx.compose.runtime.mutableStateOf(false) }
-    val nameAlpha = remember { Animatable(0f) }
-    val hintAlpha = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val hintPrefs = remember { ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE) }
-    val slop = LocalViewConfiguration.current.touchSlop
-    val idxNow by rememberUpdatedState(idx)
-    val panesNow by rememberUpdatedState(panes)
-    val onSelectNow by rememberUpdatedState(onSelect)
-    val mapLikeNow by rememberUpdatedState(mapLike)
-    val blockNow by rememberUpdatedState(blockOneFingerPan)
-    var lastHintMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    fun showHint() {
-        val now = System.currentTimeMillis()
-        if (now - lastHintMs < 30_000) return
-        lastHintMs = now
-        scope.launch {
-            hintAlpha.animateTo(1f, tween(180)); delay(1800); hintAlpha.animateTo(0f, tween(500))
-        }
-    }
-    // Page dots: shown on a pane change or any touch, faded out after a few seconds (Aditya, 10 Dec).
-    val dotsAlpha = remember { Animatable(1f) }
-    var pokes by remember { mutableIntStateOf(0) }
-    LaunchedEffect(idx, pokes) {
-        dotsAlpha.animateTo(1f, tween(150))
-        delay(2500)
-        dotsAlpha.animateTo(0f, tween(600))
-    }
-    // Name overlay only when the pane changes (not on first show).
-    var shownIdx by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(idx) {
-        if (shownIdx != -1 && shownIdx != idx) {
-            nameAlpha.snapTo(0f)
-            nameAlpha.animateTo(1f, tween(140))
-            delay(1100)
-            nameAlpha.animateTo(0f, tween(500))
-        }
-        shownIdx = idx
-        // First time a map-like pane is shown: say once how to move the map.
-        val key = panes.getOrNull(idx)?.first
-        if (key != null && mapLike(key) && !hintPrefs.getBoolean("hint_two_finger", false)) {
-            hintPrefs.edit().putBoolean("hint_two_finger", true).apply()
-            delay(900); showHint()
-        }
-    }
+    var menuOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val menu = remember { Animatable(0f) }
+    LaunchedEffect(menuOpen) { menu.animateTo(if (menuOpen) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val widthNow by rememberUpdatedState(widthPx)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        pokes++
-                        val key = panesNow.getOrNull(idxNow)?.first
-                        val onMap = key != null && mapLikeNow(key)
-                        // Map-like panes: claimed before the map sees the drag; elsewhere the child goes first.
-                        val pass = if (onMap) PointerEventPass.Initial else PointerEventPass.Main
-                        var dx = 0f; var dy = 0f
-                        var claimed = false      // map-like: one-finger drag taken from the map
-                        var dragging = false     // horizontal pane swipe in progress
-                        val id = down.id
-                        while (true) {
-                            val ev = awaitPointerEvent(pass)
-                            val ch = ev.changes.firstOrNull { it.id == id } ?: break
-                            if (!ch.pressed) break
-                            // The DOWN itself arrives again on the Main pass, already consumed by a tap
-                            // detector (PFD, list rows): that is not a child scroll, so skip it.
-                            if (!ch.previousPressed) continue
-                            if (!claimed && !dragging && ev.changes.count { it.pressed } > 1) return@awaitEachGesture   // 2 fingers: the map's
-                            val d = ch.positionChange()
-                            if (!claimed && !dragging) {
-                                if (!onMap && ch.isConsumed) return@awaitEachGesture   // a child scrolled
-                                dx += d.x; dy += d.y
-                                if (onMap) {
-                                    if (abs(dx) > slop || abs(dy) > slop) {
-                                        if (abs(dx) > abs(dy) * 1.2f) { claimed = true; dragging = true }
-                                        else if (key != null && blockNow(key)) { claimed = true; showHint() }
-                                        else return@awaitEachGesture          // vertical: the child scrolls
-                                    }
-                                } else {
-                                    if (abs(dy) > slop && abs(dy) > abs(dx)) return@awaitEachGesture   // vertical scroll
-                                    if (abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.6f) dragging = true
-                                }
-                                if (claimed) ev.changes.forEach { it.consume() }
-                            } else {
-                                ev.changes.forEach { it.consume() }
-                                if (dragging) {
-                                    neighbours = true
-                                    dx += d.x
-                                    val atEnd = (idxNow == 0 && dx > 0) || (idxNow == panesNow.lastIndex && dx < 0)
-                                    scope.launch { offset.snapTo(if (atEnd) dx * 0.25f else dx) }
-                                }
-                            }
-                        }
-                        if (!dragging) return@awaitEachGesture
-                        val w = widthNow
-                        val target = when {
-                            dx < -w * 0.16f && idxNow < panesNow.lastIndex -> idxNow + 1
-                            dx > w * 0.16f && idxNow > 0 -> idxNow - 1
-                            else -> idxNow
-                        }
-                        scope.launch {
-                            if (target == idxNow) {
-                                offset.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
-                            } else {
-                                val dir = if (target > idxNow) -1f else 1f
-                                offset.animateTo(dir * w, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
-                                // Same frame: the new pane becomes "selected" at offset 0, exactly where it already is.
-                                onSelectNow(panesNow[target].first)
-                                offset.snapTo(0f)
-                            }
-                            neighbours = false
-                        }
-                    }
-                }
-        ) {
-            val shown = if (neighbours) (idx - 1..idx + 1).filter { it in panes.indices } else listOf(idx)
-            shown.forEach { i ->
-                val k = panes[i].first
-                androidx.compose.runtime.key(k) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { translationX = offset.value + (i - idx) * widthPx }
-                    ) { content(k) }
-                }
-            }
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
+        androidx.compose.animation.Crossfade(targetState = panes.getOrNull(idx)?.first ?: selected, animationSpec = tween(160), label = "pane") { k ->
+            Box(Modifier.fillMaxSize()) { content(k) }
         }
 
-        // "2 fingers to move map": once on the first map-like pane, and when a one-finger drag there is blocked.
-        if (hintAlpha.value > 0.01f) {
+        // Scrim: a tap outside the menu closes it.
+        if (menu.value > 0.01f) {
             Box(
-                Modifier
-                    .align(Alignment.Center)
-                    .padding(top = maxHeight * 0.2f)
-                    .alpha(hintAlpha.value)
-                    .background(AvViz.glass70, RoundedCornerShape(14.dp))
-                    .border(1.dp, AvViz.hairline12, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text("2 fingers to move map · 1 finger to change page", color = AvViz.textGlass93, fontSize = AvType.lg, fontFamily = Av.mono)
-            }
-        }
-
-        // Pane name: small glass pill at the bottom, above the dots; fades in and out.
-        if (nameAlpha.value > 0.01f) {
-            Box(
+                Modifier.fillMaxSize().alpha(menu.value).background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menuOpen = false }
+            )
+            // Menu card: one large row per pane, above the pill; scrolls if the half is short.
+            Column(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 36.dp)
-                    .alpha(nameAlpha.value)
-                    .graphicsLayer { val s = 0.94f + 0.06f * nameAlpha.value; scaleX = s; scaleY = s }
-                    .background(AvViz.glass60, RoundedCornerShape(12.dp))
-                    .border(1.dp, AvViz.hairline12, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 38.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight - 56.dp)
+                    .graphicsLayer { alpha = menu.value; translationY = (1f - menu.value) * 40.dp.toPx() }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AvViz.glass90)
+                    .border(1.dp, AvViz.hairline15, RoundedCornerShape(16.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    panes.getOrNull(idx)?.second.orEmpty().toCharArray().joinToString("\u2009"),
-                    color = AvViz.textGlass93, fontSize = AvType.xl2, fontFamily = Av.mono, fontWeight = FontWeight.Medium,
-                    letterSpacing = 2.sp, maxLines = 1
-                )
+                panes.forEachIndexed { i, (key, label) ->
+                    val on = i == idx
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) Av.cyan.copy(alpha = 0.18f) else Color.Transparent)
+                            .semantics { contentDescription = "Show $label" }
+                            .clickable { menuOpen = false; onSelect(key) }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(label, color = if (on) Av.cyan else Av.text, fontSize = AvType.xl, fontFamily = Av.mono,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, letterSpacing = 1.sp, maxLines = 1)
+                    }
+                }
             }
         }
 
-        // Page dots, tappable even while faded out (a tap on a hidden dot still changes pane).
+        // The ☰ pill: current pane name, always visible, small enough to sit in the footer gap.
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
-                .alpha(dotsAlpha.value)
-                .padding(bottom = 4.dp)
-                .background(AvViz.glass40, RoundedCornerShape(12.dp))
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(bottom = 3.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (menuOpen) Av.cyan.copy(alpha = 0.25f) else AvViz.glass70)
+                .border(1.dp, AvViz.hairline15, RoundedCornerShape(14.dp))
+                .semantics { contentDescription = "Panes menu" }
+                .clickable { menuOpen = !menuOpen }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            panes.forEachIndexed { i, (key, label) ->
-                val on = i == idx
-                val w by animateDpAsState(if (on) 16.dp else 6.dp, spring(dampingRatio = 0.6f), label = "dot")
-                Box(
-                    Modifier
-                        .size(width = 22.dp, height = 26.dp)
-                        .semantics { contentDescription = "Show $label" }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pokes++; onSelect(key) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(Modifier.width(w).height(6.dp).clip(CircleShape).background(if (on) Av.text else AvViz.textGhost30))
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                repeat(3) { Box(Modifier.width(12.dp).height(1.6.dp).background(Av.text)) }
             }
+            Text(panes.getOrNull(idx)?.second.orEmpty(), color = Av.text, fontSize = AvType.md, fontFamily = Av.mono,
+                fontWeight = FontWeight.Medium, letterSpacing = 1.sp, maxLines = 1)
+            Text(if (menuOpen) "▾" else "▴", color = Av.dim, fontSize = AvType.md)
         }
     }
 }
@@ -326,6 +198,8 @@ fun PfdControlsSheet(
     onLock: () -> Unit,
     onNerds: (() -> Unit)?,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cabS by CabinSensors.state.collectAsState()
     val shown = remember { Animatable(0f) }
     LaunchedEffect(visible) { shown.animateTo(if (visible) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) }
     if (!visible && shown.value < 0.01f) return
@@ -386,8 +260,9 @@ fun PfdControlsSheet(
                 } to Av.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
                 add(Triple("LEVEL", "SET ZERO" to Av.green, { flight.levelNow(); onDismiss() }))
                 add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) Av.red else Av.dim),
-                    { if (nav.recording) flight.stopRecording("user") else flight.startRecording("user") }))
+                    { RecStop.press(ctx, flight) }))
                 add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
+                if (cabS.soundOn) add(Triple("MICROPHONE", "● ON · STOP" to Av.red, { CabinSensors.setSound(ctx, false) }))
                 add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
                     { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
                 if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))

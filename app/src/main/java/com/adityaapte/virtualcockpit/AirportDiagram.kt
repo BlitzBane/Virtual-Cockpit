@@ -154,8 +154,14 @@ fun AirportDiagram(
     val la = nav?.lat; val lo = nav?.lon
     val here = if (la != null && lo != null && nav?.gpsValid == true) proj.toXYFast(la, lo) else null
     val onField = here != null && hypot(here.first, here.second) < 6000.0
-    val moving = (nav?.groundSpeedKt ?: 0.0) > 3.0 && nav?.validTrackDeg != null
     hereNow = here
+    // 1 Hz GPS drawn at display rate (Aditya, 15 Dec: "very jerky"): position and track are dead-reckoned
+    // between fixes and blended into each new fix (NavSmoother), redrawn ~30 times a second.
+    val smoother = remember { NavSmoother() }
+    val tick = rememberFrameTick(active = nav?.gpsValid == true, minFrameMs = 33L)
+    // Track-up needs a direction even when slow or not following: last valid track, else the heading.
+    var lastUp by remember { mutableStateOf<Double?>(null) }
+    nav?.validTrackDeg?.let { lastUp = it }
     val hasTaxiNames = ground?.features?.any { (it.kind == "taxiway" || it.kind == "taxilane") && !it.ref.isNullOrBlank() } == true
 
     Column(modifier.fillMaxSize().background(pal.bg)) {
@@ -175,11 +181,17 @@ fun AirportDiagram(
         }) {
             val fitPpm = model.fitPpm(size.width, size.height, 58 * density)
             val ppm = fitPpm * zoom
-            val centre = if (follow && here != null) here else frozen ?: model.centre
-            val rot = if (follow && moving && trackUp) -(nav?.validTrackDeg ?: 0.0) else 0.0
-            val pivot = Offset(size.width / 2, size.height * (if (follow && moving && trackUp) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
+            tick.value // redraw at display rate while GPS is valid
+            val sn = nav?.let { if (it.gpsValid) smoother.sample(it) else it }
+            val sla = sn?.lat; val slo = sn?.lon
+            val hereS = if (sla != null && slo != null && sn.gpsValid) proj.toXYFast(sla, slo) else null
+            val moving = (sn?.groundSpeedKt ?: 0.0) > 3.0 && sn?.validTrackDeg != null
+            val upDeg = if (moving) sn?.validTrackDeg else (lastUp ?: sn?.displayHeadingMagDeg?.let { it + (sn.declinationDeg ?: 0.0) })
+            val centre = if (follow && hereS != null) hereS else frozen ?: model.centre
+            val rot = if (trackUp && upDeg != null) -upDeg else 0.0
+            val pivot = Offset(size.width / 2, size.height * (if (follow && trackUp && upDeg != null) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
-            drawDiagram(model, view, pal, txt, magVar, aip, here, nav?.validTrackDeg, moving)
+            drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving)
         }
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(

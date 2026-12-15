@@ -37,7 +37,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class NerdPage(val label: String) { SKY("SKY"), CABIN("CABIN"), SOUND("SOUND"), WIFI("WI-FI"), HORIZON("HORIZON"), EVENTS("EVENTS"), GNSS("GNSS RAW"), CONTROLS("CONTROLS") }
+private enum class NerdPage(val label: String) { SKY("SKY"), CABIN("CABIN"), SOUND("SOUND"), WIFI("WI-FI"), EVENTS("EVENTS"), GNSS("GNSS RAW"), CONTROLS("CONTROLS") }
 
 val constellationName = mapOf(1 to "GPS", 2 to "SBAS", 3 to "GLONASS", 4 to "QZSS", 5 to "BEIDOU", 6 to "GALILEO", 7 to "NavIC")
 private val constellationColor get() = mapOf(1 to Av.green, 2 to AvViz.seriesYellow, 3 to AvViz.seriesRed, 4 to AvViz.seriesViolet,
@@ -66,7 +66,6 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
     val pages = NerdPage.entries.filter { p -> when (p) {
         NerdPage.SOUND -> on(AppFeature.SOUND) || on(AppFeature.ENGINE_TONE) || on(AppFeature.CHIMES)
         NerdPage.WIFI -> (AppFeature.WIFI_PORTAL.name !in off) || (AppFeature.WIFI_AIRLINE.name !in off)
-        NerdPage.HORIZON -> on(AppFeature.CAMERA_HORIZON)
         else -> true
     } }
     val cur = if (page in pages) page else NerdPage.SKY
@@ -83,7 +82,6 @@ fun NerdsPane(nav: NavData, flight: FlightDataSource, modifier: Modifier = Modif
                     NerdPage.CABIN -> CabinPage(nav)
                     NerdPage.SOUND -> SoundPage()
                     NerdPage.WIFI -> WifiPage()
-                    NerdPage.HORIZON -> HorizonPage()
                     NerdPage.EVENTS -> EventsPage()
                     NerdPage.CONTROLS -> FeatureControlPanel(LocalContext.current, ch)
                     NerdPage.GNSS -> Unit
@@ -218,8 +216,8 @@ private fun SoundPage() {
     val ctx = LocalContext.current
     val cs by CabinSensors.state.collectAsState()
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) CabinSensors.setSound(ctx, true) }
-    // Privacy: the microphone only runs while this page is on screen.
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { CabinSensors.setSound(ctx, false) } }
+    // The microphone keeps running when you leave this page (Aditya, 15 Dec), shown as MIC on the PFD
+    // status line and in the PFD controls sheet (tap to stop). It stops when the app leaves the screen.
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AvChip(if (cs.soundOn) "STOP MIC" else "START MIC", selected = cs.soundOn) {
             if (cs.soundOn) CabinSensors.setSound(ctx, false) else mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -229,7 +227,7 @@ private fun SoundPage() {
             if (cs.toneRefHz != null) AvChip("CLEAR REF") { CabinSensors.setToneReference(clear = true) }
         }
     }
-    L(if (cs.soundOn) "Microphone on while this page is open; nothing is recorded or stored. It stops when you leave the page." else
+    L(if (cs.soundOn) "Microphone on (MIC on the PFD status line) until you stop it or the app leaves the screen. Nothing is recorded or stored." else
         "Microphone off.", Av.dim, 10)
     if (featureOn(AppFeature.SOUND)) cs.soundDb?.let { L("Cabin ≈ ${it.roundToInt()} dB (uncalibrated)", Av.text, 13) }
     if (featureOn(AppFeature.ENGINE_TONE)) {
@@ -270,37 +268,6 @@ private fun WifiPage() {
         if (d.minutesToGo != null || d.distToGoNm != null) L("To go: ${d.distToGoNm?.roundToInt()?.let { "$it NM" } ?: "--"}  ${d.minutesToGo?.roundToInt()?.let { "$it min" } ?: ""}", Av.text, 11)
     }
     L("Reads only the flight data an airline portal shows every passenger for free. No login, no paid access, nothing bypassed. When the phone's GPS drops, dead reckoning re-anchors on this position.", Av.dim, 9)
-}
-
-@Composable
-private fun HorizonPage() {
-    val ctx = LocalContext.current
-    val h by CameraHorizon.state.collectAsState()
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) CameraHorizon.start(ctx) }
-    DisposableEffect(Unit) { onDispose { CameraHorizon.stop() } }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        AvChip(if (h.running) "STOP CAMERA" else "START CAMERA", selected = h.running) {
-            if (h.running) CameraHorizon.stop()
-            else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) CameraHorizon.start(ctx)
-            else perm.launch(Manifest.permission.CAMERA)
-        }
-    }
-    h.error?.let { L(it, Av.amber, 11) }
-    h.grid?.let { g ->
-        Canvas(Modifier.fillMaxWidth().widthIn(max = 420.dp).aspectRatio(CameraHorizon.GW / CameraHorizon.GH.toFloat())) {
-            val cw = size.width / CameraHorizon.GW; val chh = size.height / CameraHorizon.GH
-            for (y in 0 until CameraHorizon.GH) for (x in 0 until CameraHorizon.GW) {
-                val v = g[y * CameraHorizon.GW + x]
-                drawRect(Color(v, v, v), Offset(x * cw, y * chh), androidx.compose.ui.geometry.Size(cw + 1, chh + 1))
-            }
-            h.line?.let { (a, b) ->
-                drawLine(AvViz.seriesYellow, Offset(0f, (a * chh + chh / 2).toFloat()), Offset(size.width, ((a + b * CameraHorizon.GW) * chh + chh / 2).toFloat()), strokeWidth = 4f)
-            }
-        }
-    }
-    if (h.running) L("Horizon tilt ${h.tiltDeg?.let { "%+.1f°".format(it) } ?: "--"}   height ${h.offsetDeg?.let { "%+.1f°".format(it) } ?: "--"}   confidence ${(h.confidence * 100).roundToInt()} %",
-        if (h.confidence > 0.5) Av.green else Av.dim, 12)
-    L("Hold the phone against a side window, camera facing out, screen upright. Tilt follows pitch, height follows bank. Frames are analysed in memory and dropped; nothing is saved.", Av.dim, 9)
 }
 
 @Composable

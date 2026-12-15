@@ -351,6 +351,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         append(if (nav.gpsValid) "● GPS" else if (dr != null) "● ${cab.drSource ?: "DR"} %d:%02d".format(dr / 60, dr % 60) else "● NO GPS")
         if (nav.gpsValid && hz != null && hz > 0.05) append(" %.0f Hz".format(hz))
         if (cab.interference != null) append(" · ⚠ GNSS")
+        if (cab.soundOn) append(" · MIC")
         if (nav.isDemo) append(" · DEMO")
     }
     val nfnW = 96 * u
@@ -424,9 +425,10 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     }
     val srcGps = src == AltitudeSource.GPS
     // Fallback: a forced source (GPS or BARO) has no value, so the other one is shown, in amber.
-    val fallback = (nav.altitudeMode == AltitudeMode.GPS && src == AltitudeSource.BARO) ||
+    // GPS lost in a pressurised cabin: last GPS altitude held, amber (never the cabin barometer).
+    val fallback = nav.altitudeHeld || (nav.altitudeMode == AltitudeMode.GPS && src == AltitudeSource.BARO) ||
         (nav.altitudeMode == AltitudeMode.BARO && src == AltitudeSource.GPS)
-    val shownLabel = if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
+    val shownLabel = if (nav.altitudeHeld) "GPS HOLD" else if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
     drawRoundRect(if (fallback) P.srcBgFallback else if (srcGps) P.srcBgGps else P.srcBgNeutral, Offset(ax, ty - 25 * u), Size(aw, 19 * u),
         androidx.compose.ui.geometry.CornerRadius(3 * u))
     drawRoundRect(if (fallback) Amber else if (srcGps) Green else if (src == AltitudeSource.NONE) Red else P.scaleLabel,

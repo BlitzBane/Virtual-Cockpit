@@ -295,7 +295,30 @@ sealed class ChartItem(val label: String) {
 @Composable
 fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adityaapte.virtualcockpit.flightdata.NavData? = null, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    var apt by remember(airports) { mutableStateOf(airports.lastOrNull()) }
+    // The airport the phone is at (within 3 NM, below 60 kt), from the airport database: any airport
+    // worldwide, not only the route's (Aditya, 15 Dec: "identify the airport the phone is at").
+    var here by remember { mutableStateOf<String?>(null) }
+    val la = nav?.lat; val lo = nav?.lon
+    val cell = if (la != null && lo != null) "${(la * 50).toInt()}_${(lo * 50).toInt()}" else null
+    val slow = (nav?.groundSpeedKt ?: 0.0) < 60.0
+    LaunchedEffect(cell, slow) {
+        if (la == null || lo == null || !slow) { if (!slow) here = null; return@LaunchedEffect }
+        here = runCatching {
+            AirportRepository.get(ctx).nearestAirports(la, lo, count = 1, radiusDeg = 0.1,
+                types = setOf("large_airport", "medium_airport", "small_airport"))
+                .firstOrNull { it.second < 3.0 }?.first?.icao
+        }.getOrNull()
+    }
+    val shown = (listOfNotNull(here) + airports).distinct()
+    // Auto pick until the user taps an airport: where we are; else, airborne, the nearer route airport
+    // while within 40 NM of the departure, then the destination.
+    val autoApt = here ?: run {
+        val dep = nav?.directTo?.from?.takeIf { it.ident != "POS" }
+        if (dep != null && la != null && lo != null && dep.ident in airports &&
+            com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, dep.lat, dep.lon) < 40.0) dep.ident else airports.lastOrNull()
+    }
+    var userApt by remember(airports) { mutableStateOf<String?>(null) }
+    val apt = userApt?.takeIf { it in shown } ?: autoApt
     var items by remember { mutableStateOf<List<ChartItem>>(emptyList()) }
     var aip by remember { mutableStateOf<AipRecord?>(null) }
     var ground by remember { mutableStateOf<GroundData?>(null) }
@@ -334,7 +357,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
             Modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            airports.forEach { a -> AvChip(a, selected = a == apt, color = Av.green) { apt = a } }
+            shown.forEach { a -> AvChip(a, selected = a == apt, color = Av.green) { userApt = a } }
             items.forEach { it0 ->
                 AvChip(it0.label.take(24), selected = it0 == sel, color = if (it0 is ChartItem.Pdf) Av.text else Av.cyan) { sel = it0 }
             }

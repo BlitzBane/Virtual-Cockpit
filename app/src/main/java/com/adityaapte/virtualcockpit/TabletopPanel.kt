@@ -43,6 +43,7 @@ fun TabletopControls(
     onLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier
             .fillMaxSize()
@@ -105,7 +106,7 @@ fun TabletopControls(
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigKey("LEVEL", Modifier.weight(1f), Av.green) { flight.levelNow() }
             BigKey(if (nav.recording) "● REC\nSTOP" else "REC", Modifier.weight(1f), Av.red) {
-                if (nav.recording) flight.stopRecording("user") else flight.startRecording("user")
+                RecStop.press(ctx, flight)
             }
             BigKey("LOCK", Modifier.weight(1f), Av.amber, onLock)
         }

@@ -19,7 +19,32 @@ class AltitudeSelector(
     var current: AltitudeSource = AltitudeSource.NONE
         private set
 
+    /**
+     * Pressurised cabin seen: GPS and barometer disagreed by more than [switchToGpsFt]. While set, a GPS
+     * dropout never falls back to the barometer (it reads cabin altitude: 6,470 ft at FL350 on the
+     * 15 Dec flight). Cleared when both agree again (unpressurised, on the ground).
+     */
+    var pressurised = false
+        private set
+
+    /** Last GPS altitude seen, shown (as a hold) while GPS is lost in a pressurised cabin. */
+    var lastGpsFt: Double? = null
+        private set
+
+    /** True when [select] returned GPS for a held last value, not a live one. */
+    var holding = false
+        private set
+
     fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?): AltitudeSource {
+        if (gpsFt != null) {
+            lastGpsFt = gpsFt
+            if (baroFt != null) {
+                val d = kotlin.math.abs(baroFt - gpsFt)
+                if (d > switchToGpsFt) pressurised = true else if (d < switchToBaroFt) pressurised = false
+            }
+        }
+        holding = gpsFt == null && pressurised && lastGpsFt != null && mode != AltitudeMode.BARO
+        if (holding) { current = AltitudeSource.GPS; return current }
         current = when (mode) {
             // A forced source that has no value falls back to the other one rather than showing
             // nothing; the display marks the fallback in amber (source differs from the mode).

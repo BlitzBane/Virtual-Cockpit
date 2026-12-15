@@ -190,7 +190,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
 
     val fold = rememberFoldingFeature()
     BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
-        val layout = flyLayoutFor(fold, maxWidth, compactLand)
+        val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
         SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
