@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +65,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val route = rememberRouteController(flight, nav)
     val navUi = route.navUi(nav)
     LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
-    val deck = remember { DeckController() }
+    val deck = remember { DeckController().also { c ->
+        com.adityaapte.virtualcockpit.TestHooks.deck?.let { n -> DeckMode.entries.firstOrNull { it.name == n } }?.let { c.selectDeck(it) }
+    } }
     val s = deck.state
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
     var spotCam by remember {
@@ -192,7 +195,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val fold = rememberFoldingFeature()
     BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
         val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
-        SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
+        SideEffect {
+            dual = layout == FlyLayout.SIDE_BY_SIDE
+            if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "glass layout=$layout w=$maxWidth h=$maxHeight compactLand=$compactLand lens=${s.lens} deck=${s.deck}/${s.rightDeck}")
+        }
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             // Compact landscape puts the command pill on the right edge as a rail: keep the decks out from under it
@@ -343,7 +349,9 @@ private fun DualDeck(
             return@BoxWithConstraints
         }
         Row(Modifier.fillMaxSize()) {
-            left(Modifier.weight(frac.value).fillMaxHeight())
+            left(Modifier.weight(frac.value).fillMaxHeight().onGloballyPositioned {
+                if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "dual left ${it.size} hinge=${hinge?.bounds}")
+            })
             Box(
                 Modifier.width(gutter + 12.dp).fillMaxHeight()
                     .pointerInput(wPx) {
@@ -360,7 +368,9 @@ private fun DualDeck(
                     .semantics { contentDescription = "Deck split: drag to resize, tap to swap, double-tap to centre" },
                 contentAlignment = Alignment.Center
             ) { Box(Modifier.size(5.dp, 56.dp).background(G.t.inkFaint, GlassShapes.pill)) }
-            right(Modifier.weight(1f - frac.value).fillMaxHeight())
+            right(Modifier.weight(1f - frac.value).fillMaxHeight().onGloballyPositioned {
+                if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "dual right ${it.size}")
+            })
         }
     }
 }
