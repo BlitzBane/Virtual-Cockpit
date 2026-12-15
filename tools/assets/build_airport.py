@@ -543,20 +543,24 @@ SPECS = [
               "Inner-corner roof overhangs of the two adjoining modules overlap by 3 x 3 m."},
     {"name": "terminal_pier_end", "build": terminal_pier_end, "tags": ["terminal", "modular", "pier", "end_cap"],
      "notes": "Semicircular pier/end cap, radius 15 m to the wall line. Open joint at x=-7.5 (glTF) matches the terminal_straight section."},
-    {"name": "jetbridge_rotunda", "build": jetbridge_rotunda, "tags": ["jetbridge", "gate"],
-     "notes": "Fixed rotunda on a column, floor at y=4.0. Terminal stub faces +Z(glTF). Attach jetbridge_tunnel_a rear at (0, 4.0, -2.9) glTF; "
-              "the rotunda drum (r=2.4) yaws about the column at (0, *, -0.5).",
+    {"name": "jetbridge_rotunda", "yaw180": True, "build": jetbridge_rotunda, "tags": ["jetbridge", "gate"],
+     "notes": "Fixed rotunda on a column, floor at y=4.0. Terminal stub faces -Z (towards the terminal), bridge exits +Z. Snap jetbridge_tunnel_a's rear_floor_center attach point "
+              "to attach_points_m.tunnel_a_rear. Single static mesh: to aim the bridge, yaw the whole rotunda about the vertical "
+              "axis through attach_points_m.pivot.",
      "extra": {"attach_points_m": {"tunnel_a_rear": [0, 4.0, -2.9], "pivot": [0, 0, -0.5]}}},
-    {"name": "jetbridge_tunnel_a", "build": jetbridge_tunnel_a, "anchor": "rear_floor_center", "tags": ["jetbridge", "telescopic", "segment"],
-     "notes": "Outer telescopic tunnel 14.0 m long, 3.0 x 3.0 m section, open ends. Origin = rear floor centre; extends along -Z.",
+    {"name": "jetbridge_tunnel_a", "yaw180": True, "build": jetbridge_tunnel_a, "anchor": "rear_floor_center", "tags": ["jetbridge", "telescopic", "segment"],
+     "notes": "Outer telescopic tunnel 14.0 m long, 3.0 x 3.0 m section, open ends. The rear (terminal-side) floor centre is "
+              "attach_points_m.rear_floor_center (= design_origin_m, at the -Z end); the tunnel runs from there along +Z towards the aircraft.",
      "extra": {"segment_length_m": 14.0, "section_m": [3.0, 3.0]}},
-    {"name": "jetbridge_tunnel_b", "build": jetbridge_tunnel_b, "anchor": "rear_floor_center", "tags": ["jetbridge", "telescopic", "segment"],
+    {"name": "jetbridge_tunnel_b", "yaw180": True, "build": jetbridge_tunnel_b, "anchor": "rear_floor_center", "tags": ["jetbridge", "telescopic", "segment"],
      "notes": "Inner telescopic tunnel 14.0 m long, 2.6 x 2.7 m section; slides inside tunnel_a. Mount at +0.15 m above tunnel_a's floor, "
               "same axis. Extension = overlap 1..13 m, giving 15-27 m total tunnel length before the cab.",
      "extra": {"segment_length_m": 14.0, "section_m": [2.6, 2.7], "mount_offset_in_tunnel_a_m": [0, 0.15, 0], "min_overlap_m": 1.0}},
     {"name": "jetbridge_cab", "build": jetbridge_cab, "tags": ["jetbridge", "cab", "drive_unit"],
-     "notes": "Aircraft-end cab with bellows canopy and wheeled drive column. Cab floor at y=4.2; rear (tunnel) face centre at (0, 4.2, 2.0) glTF; "
-              "bellows face -Z. Renderer may raise/lower the cab group to match tunnel pitch.",
+     "notes": "Aircraft-end cab with bellows canopy and wheeled drive column. Cab floor at y=4.2. The bellows (aircraft end) face +Z; "
+              "the tunnel face is at attach_points_m.tunnel_b_front. Single static mesh: the renderer may raise/lower or pitch the "
+              "whole cab to match the tunnel.",
+     "yaw180": True,
      "extra": {"attach_points_m": {"tunnel_b_front": [0, 4.2, 2.0]}}},
     {"name": "hangar_small", "build": hangar_small, "tags": ["hangar", "ga"],
      "notes": "24 x 20 m GA/maintenance hangar, 10-degree gable, 20 m sliding door on +Z(glTF)."},

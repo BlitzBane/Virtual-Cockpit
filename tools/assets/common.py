@@ -8,6 +8,7 @@ CC0 1.0 - see assets/kit/LICENSE.
 """
 import json
 import math
+import re
 import os
 import sys
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ ATLAS_DIR = os.path.join(KIT, "atlas")
 ATLAS = 2048
 ROUGHNESS = 0.85
 SMOOTH_ANGLE = math.radians(50)
+NIGHT_WINDOW = (1.0, 0.78, 0.48)  # warm interior light colour baked into the night atlas
 CATEGORIES = ("airport", "airside", "city", "nature")
 
 
@@ -86,6 +88,12 @@ class Canvas:
         self.a[..., :3] = color
         self.a[..., 3] = alpha
         self.ppm = ppm  # pixels per metre (x and y)
+        self.lit = None  # optional night-light mask (h, w) in [0, 1]; set by painters such as atlas.glass()
+
+    def light(self, ys, xs, value):
+        if self.lit is None:
+            self.lit = np.zeros((self.h, self.w), np.float32)
+        self.lit[np.ix_(ys, xs)] = value
 
     def _idx(self, x0, y0, x1, y1, wrap):
         xs = np.arange(int(round(x0)), int(round(x1)))
@@ -103,6 +111,8 @@ class Canvas:
             return
         if color is not None:
             self.a[np.ix_(ys, xs, [0, 1, 2])] = np.asarray(color, np.float32)
+            if self.lit is not None:
+                self.lit[np.ix_(ys, xs)] = 0.0  # opaque paint (frames, mullions) is never lit
         if mul is not None:
             self.a[np.ix_(ys, xs, [0, 1, 2])] *= mul
         if alpha is not None:
@@ -129,7 +139,17 @@ class Canvas:
 
     def clamp(self):
         np.clip(self.a, 0, 1, out=self.a)
-        return self.a
+        out = self.a.view(LitArray)
+        out.lit = self.lit
+        return out
+
+
+class LitArray(np.ndarray):
+    """ndarray that carries a canvas's night-light mask into Atlas.add()."""
+    lit = None
+
+    def __array_finalize__(self, obj):
+        self.lit = getattr(obj, "lit", None)
 
 
 # ============================================================== atlas
@@ -144,8 +164,18 @@ class Atlas:
         self.img[..., 3] = 1.0
         self.regions = {}
         self.x = self.y = self.row_h = 0
+        # night atlas: same UV layout, black except lit windows and light lenses
+        self.night = np.zeros((ATLAS, ATLAS, 4), np.float32)
+        self.night[..., 3] = 1.0
+
+    @staticmethod
+    def _pad(arr, pad, pad_mode):
+        if pad_mode == "transparent":
+            return np.pad(arr, ((pad, pad), (pad, pad), (0, 0)), mode="constant")
+        return np.pad(arr, ((pad, pad), (pad, pad), (0, 0)), mode=pad_mode)
 
     def add(self, name, arr, kind="fit", pad=8, tile_m=None, pad_mode="wrap", **meta):
+        lit = getattr(arr, "lit", None)
         arr = np.clip(np.asarray(arr, np.float32), 0, 1)
         h, w = arr.shape[:2]
         W, H = w + 2 * pad, h + 2 * pad
@@ -154,10 +184,23 @@ class Atlas:
         if self.y + H > ATLAS:
             raise RuntimeError("atlas %s overflow at region %s" % (self.cat, name))
         if pad_mode == "transparent":
-            padded = np.pad(arr, ((pad, pad), (pad, pad), (0, 0)), mode="constant")
+            padded = self._pad(arr, pad, "transparent")
         else:
-            padded = np.pad(arr, ((pad, pad), (pad, pad), (0, 0)), mode=pad_mode)
+            padded = self._pad(arr, pad, pad_mode)
         self.img[self.y:self.y + H, self.x:self.x + W] = padded
+        night = None
+        if meta.get("emissive"):
+            night = arr.copy()
+            meta["night"] = "emissive"
+        elif lit is not None and lit.max() > 0:
+            night = np.zeros_like(arr)
+            night[..., :3] = np.asarray(NIGHT_WINDOW, np.float32) * lit[..., None]
+            night[..., 3] = 1
+            meta["night"] = "lit_windows"
+        if night is not None:
+            npad = self._pad(night, pad, "edge" if pad_mode == "transparent" else pad_mode)
+            npad[..., 3] = 1
+            self.night[self.y:self.y + H, self.x:self.x + W] = npad
         r = {"px": [self.x + pad, self.y + pad, w, h], "kind": kind, "pad_px": pad}
         if tile_m:
             r["tile_m"] = [float(tile_m[0]), float(tile_m[1])]
@@ -204,23 +247,37 @@ class Atlas:
             },
             "padding_note": "Each region is surrounded by pad_px pixels of wrapped (tile) or edge-extended content to limit mip bleeding.",
             "regions": regs,
+            "night_image": (self.cat + "_night.png") if self.has_night() else None,
+            "night_note": ("Optional night/emissive atlas with the same UV layout as the day atlas: black except lit "
+                           "windows and light lenses. Add it on top of the lit day colour at night: "
+                           "rgb = day * ambient + night * night_intensity.") if self.has_night() else None,
+            "emissive_regions": sorted(k for k, r in self.regions.items() if r.get("night") == "emissive"),
+            "lit_window_regions": sorted(k for k, r in self.regions.items() if r.get("night") == "lit_windows"),
         }
+
+    def has_night(self):
+        return any(r.get("night") for r in self.regions.values())
 
     def save(self):
         os.makedirs(ATLAS_DIR, exist_ok=True)
         png = os.path.join(ATLAS_DIR, self.cat + ".png")
         save_png(self.img, png)
+        npng = os.path.join(ATLAS_DIR, self.cat + "_night.png")
+        if self.has_night():
+            save_png(self.night, npng, alpha=False)
+        elif os.path.exists(npng):
+            os.remove(npng)
         with open(os.path.join(ATLAS_DIR, self.cat + ".json"), "w") as f:
             json.dump(self.json(), f, indent=1, sort_keys=True)
         return png
 
 
-def save_png(arr, path):
+def save_png(arr, path, alpha=True):
     h, w = arr.shape[:2]
     name = "__tmp_save"
     if name in bpy.data.images:
         bpy.data.images.remove(bpy.data.images[name])
-    img = bpy.data.images.new(name, w, h, alpha=True)
+    img = bpy.data.images.new(name, w, h, alpha=alpha)
     img.pixels.foreach_set(np.ascontiguousarray(np.clip(arr[::-1], 0, 1)).ravel())
     img.filepath_raw = path
     img.file_format = "PNG"
@@ -673,7 +730,7 @@ def export_glb(objs, path, cat):
         export_texcoords=True, export_normals=True, export_tangents=False, export_materials="EXPORT",
         export_image_format="AUTO", export_animations=False, export_cameras=False, export_lights=False,
         export_extras=False, export_skins=False, export_morph=False)
-    glbutil.externalize_and_normalize(path, cat, ROUGHNESS)
+    glbutil.flatten_single(path, cat, ROUGHNESS, name=os.path.splitext(os.path.basename(path))[0])
     return glbutil.glb_stats(path)
 
 
@@ -695,67 +752,83 @@ def footprint(st):
     return {"x": round(hi[0] - lo[0], 3), "z": round(hi[2] - lo[2], 3), "height": round(hi[1] - lo[1], 3)}
 
 
+def recenter_offset(path):
+    """Offset that puts the footprint (x/z bbox) centre on the origin and the lowest point on y=0."""
+    _, lo, hi = glbutil.single_info(path)
+    return [round(-(lo[0] + hi[0]) / 2, 4) + 0.0, round(-lo[1], 4) + 0.0, round(-(lo[2] + hi[2]) / 2, 4) + 0.0]
+
+
+def apply_offset(path, cat, off):
+    if any(abs(v) > 1e-6 for v in off):
+        glbutil.translate_single(path, cat, ROUGHNESS, off)
+    return glbutil.glb_stats(path)
+
+
 def run_assets(cat, specs):
-    """specs: list of dicts {name, build(R, lod)->parts, tags, anchor, notes, emissive, type}.
-    Builds lod0/lod1, checks budgets (refuses over-budget), returns manifest entries."""
+    """specs: list of dicts {name, build(R, lod)->parts, tags, anchor, notes, type, forward, extra}.
+    Builds lod0/lod1 as single-mesh GLBs, re-centres both with the LOD0 offset (footprint centre on the
+    origin, min y = 0), checks budgets (refuses over-budget) and returns manifest entries."""
     R = load_regions(cat)
     entries = []
     for sp in specs:
-        e = {"name": sp["name"], "category": cat, "type": sp.get("type", "model"), "anchor": sp.get("anchor", "ground_center"),
-             "forward": sp.get("forward"), "emissive": bool(sp.get("emissive", False)), "tags": sp.get("tags", []),
-             "files": {}, "tris": {}}
+        e = {"id": sp["name"], "name": sp["name"], "category": cat, "type": sp.get("type", "model"),
+             "anchor": "ground_center", "front": "+Z", "tags": sp.get("tags", [])}
+        off = None
+        tris = {}
         for lod in ("lod0", "lod1"):
             parts = sp["build"](R, 0 if lod == "lod0" else 1)
             path, st = build_asset(cat, sp["name"], parts, lod)
-            e["files"][lod] = os.path.relpath(path, KIT)
-            e["tris"][lod] = st["tris"]
-            if lod == "lod0":
-                e["footprint_m"] = footprint(st)
-                e["nodes"] = st["nodes"]
+            if sp.get("yaw180"):
+                glbutil.yaw180_single(path, cat, ROUGHNESS)
+            if off is None:
+                off = recenter_offset(path)
+            st = apply_offset(path, cat, off)
+            tris[lod] = st["tris"]
+            e[lod] = {"path": os.path.relpath(path, KIT)}
+        e["_offset"] = off
         cap = 300 if e["type"] == "tree" else 1500
-        if e["tris"]["lod0"] > cap or e["tris"]["lod1"] > 0.25 * e["tris"]["lod0"]:
-            raise SystemExit("BUDGET FAIL %s: %s (cap %d, lod1 <= %.0f)" % (sp["name"], e["tris"], cap, 0.25 * e["tris"]["lod0"]))
+        if tris["lod0"] > cap or tris["lod1"] > 0.25 * tris["lod0"]:
+            raise SystemExit("BUDGET FAIL %s: %s (cap %d, lod1 <= %.0f)" % (sp["name"], tris, cap, 0.25 * tris["lod0"]))
+        legacy = sp.get("anchor", "ground_center")
+        if any(abs(v) > 1e-3 for v in off):
+            e["design_origin_m"] = off
+        if legacy != "ground_center":
+            e["design_anchor"] = legacy
+            e.setdefault("attach_points_m", {})[legacy] = off
         if sp.get("notes"):
             e["notes"] = sp["notes"]
+            if "design_origin_m" in e and re.search(r"[xyz] ?= ?[-+]|\(-?\d", sp["notes"]):
+                e["notes"] += " Coordinates quoted in these notes are relative to the design origin (design_origin_m)."
         if sp.get("extra"):
-            e.update(sp["extra"])
-        if e["forward"] is None:
-            e.pop("forward")
+            ex = json.loads(json.dumps(sp["extra"]))
+            sg = -1 if sp.get("yaw180") else 1
+            for k, p in ex.get("attach_points_m", {}).items():
+                q = [sg * p[0], p[1], sg * p[2]]
+                ex["attach_points_m"][k] = [round(q[i] + off[i], 4) + 0.0 for i in range(3)]
+            e.setdefault("attach_points_m", {}).update(ex.pop("attach_points_m", {}))
+            e.update(ex)
+        if not e.get("attach_points_m"):
+            e.pop("attach_points_m", None)
         entries.append(e)
-        print("  built %-24s lod0=%5d lod1=%4d  footprint=%s" % (sp["name"], e["tris"]["lod0"], e["tris"]["lod1"], e["footprint_m"]))
+        print("  built %-24s lod0=%5d lod1=%4d  offset=%s" % (sp["name"], tris["lod0"], tris["lod1"], off))
     return entries
 
 
 def update_manifest(cat, entries):
+    """Merge this category's entries, then re-measure every file (tris, bytes, bounds, emissive regions)."""
+    import kitmanifest
     path = os.path.join(KIT, "manifest.json")
-    man = {"assets": []}
+    man = {"assets": [], "facade_sets": []}
     if os.path.exists(path):
         with open(path) as f:
             man = json.load(f)
-    man["assets"] = [a for a in man.get("assets", []) if a["category"] != cat] + entries
-    order = {c: i for i, c in enumerate(CATEGORIES)}
-    man["assets"].sort(key=lambda a: (order[a["category"]], a["name"]))
-    man.update({
-        "kit": "Virtual Cockpit synthetic-vision scenery kit",
-        "version": 1,
-        "license": "CC0-1.0 (see LICENSE)",
-        "generator": "tools/assets (Blender 4.2.3 LTS)",
-        "units": "metres",
-        "up_axis": "+Y (glTF)",
-        "forward_axis": "+Z (glTF) for directional assets (vehicles face +Z, lamps emit toward +Z)",
-        "anchor_definitions": {
-            "ground_center": "origin at the centre of the footprint bounding box, y=0 is the ground",
-            "rear_floor_center": "origin at the centre of the rear (terminal-side) floor edge; piece extends along -Z",
-            "roof_base_center": "origin at the centre of the roof footprint, y=0 is the wall top the roof sits on",
-            "mast_base": "origin at the foot of the mast on the ground (y=0); the asset's footprint extends to one side (windsock)",
-        },
-        "materials": {
-            "kit_<category>": "baseColorTexture = category atlas, metallic 0, roughness %.2f, single-sided" % ROUGHNESS,
-            "kit_<category>_emissive": "same + emissiveTexture = atlas, emissiveFactor 1 (light fixtures only)",
-            "kit_<category>_cutout": "same + alphaMode MASK (cutoff 0.5), double-sided (palm fronds, impostors)",
-        },
-        "lod_rules": {"lod0_max_tris": 1500, "tree_lod0_max_tris": 300, "lod1_max_fraction_of_lod0": 0.25},
-    })
+    clean = []
+    for e in entries:
+        e = {k: v for k, v in e.items() if not k.startswith("_")}
+        clean.append(e)
+    man["assets"] = [a for a in man.get("assets", []) if a["category"] != cat and "lod0" in a] + [e for e in clean if e["type"] != "facade_set"]
+    man["facade_sets"] = [a for a in man.get("facade_sets", []) if a["category"] != cat] + [e for e in clean if e["type"] == "facade_set"]
     with open(path, "w") as f:
         json.dump(man, f, indent=1)
+    kitmanifest.finalize(KIT)
     return path

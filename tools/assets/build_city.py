@@ -113,7 +113,8 @@ def hip(R, lod):
     return [("roof_hip", mb, (0, 0, 0))]
 
 
-ROOF_NOTE = ("Anchor roof_base_center: y=0 is the top of the walls. Scale X/Z non-uniformly to the building's oriented bounding "
+ROOF_NOTE = ("Origin at the footprint centre with min y = 0 (eave underside). The wall-top plane the roof sits on is at "
+             "y = design_origin_m[1]: place the roof so that plane meets the top of the walls. Scale X/Z non-uniformly to the building's oriented bounding "
              "rectangle (designed footprint %s). For irregular footprints the renderer should fall back to a procedural flat roof.")
 SPECS = [
     {"name": "roof_flat_parapet", "build": flat_parapet, "anchor": "roof_base_center", "type": "roof",
@@ -136,15 +137,15 @@ def facade_entries():
                      ("industrial", ["warehouse", "corrugated"]), ("highrise", ["curtain_wall", "tower"])):
         up, gr = "facade_" + fs, "facade_%s_ground" % fs
         out.append({
-            "name": "facade_" + fs, "category": CAT, "type": "facade_set", "anchor": "n/a (texture)", "emissive": False,
-            "tags": ["facade", "wall_tile", "seamless"] + tags, "files": {}, "tris": {},
+            "id": "facade_" + fs, "name": "facade_" + fs, "category": CAT, "type": "facade_set",
+            "tags": ["facade", "wall_tile", "seamless"] + tags,
             "atlas": "atlas/city.png",
             "regions": {"upper": up, "ground": gr},
             "tile_m": {"upper": R[up]["tile_m"], "ground": R[gr]["tile_m"]},
             "uv": {"upper": None, "ground": None},
             "notes": "Skin extruded footprints: ground tile once at the base (height %.2f m), then repeat the upper tile every %.2f m. "
                      "Both tiles repeat horizontally every %.2f / %.2f m. In the shader: uv = rect.xy + fract(vec2(s/tile_w, h/tile_h)) * rect.wh "
-                     "using the region rect from atlas/city.json." % (R[gr]["tile_m"][1], R[up]["tile_m"][1], R[up]["tile_m"][0], R[gr]["tile_m"][0]),
+                     "using the region rect from atlas/city.json. At night add the same rect from atlas/city_night.png (lit windows)." % (R[gr]["tile_m"][1], R[up]["tile_m"][1], R[up]["tile_m"][0], R[gr]["tile_m"][0]),
         })
         out[-1].pop("uv")
     return out

@@ -1,5 +1,6 @@
 {
  "category": "city",
+ "emissive_regions": [],
  "image": "city.png",
  "kinds": {
   "fit": "image stretched over one face/part",
@@ -7,6 +8,16 @@
   "swatch": "flat colour; meshes sample the centre",
   "tile": "seamless in u and v; tile_m = [metres per tile horizontally, vertically]. Sample with uv = rect.xy + fract(p / tile_m) * rect.wh"
  },
+ "lit_window_regions": [
+  "facade_commercial",
+  "facade_commercial_ground",
+  "facade_highrise",
+  "facade_highrise_ground",
+  "facade_residential",
+  "facade_residential_ground"
+ ],
+ "night_image": "city_night.png",
+ "night_note": "Optional night/emissive atlas with the same UV layout as the day atlas: black except lit windows and light lenses. Add it on top of the lit day colour at night: rgb = day * ambient + night * night_intensity.",
  "padding_note": "Each region is surrounded by pad_px pixels of wrapped (tile) or edge-extended content to limit mip bleeding.",
  "regions": {
   "ac_fan": {
@@ -128,6 +139,7 @@
    "bay_width_m": 1.6,
    "floor_height_m": 4.0,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     1104,
@@ -152,6 +164,7 @@
    "bay_width_m": 2.0,
    "floor_height_m": 5.0,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     16,
@@ -176,6 +189,7 @@
    "bay_width_m": 1.5,
    "floor_height_m": 3.75,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     16,
@@ -200,6 +214,7 @@
    "bay_width_m": 1.5,
    "floor_height_m": 6.0,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     560,
@@ -272,6 +287,7 @@
    "bay_width_m": 3.0,
    "floor_height_m": 3.0,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     16,
@@ -296,6 +312,7 @@
    "bay_width_m": 3.0,
    "floor_height_m": 3.5,
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 16,
    "px": [
     560,

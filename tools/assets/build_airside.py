@@ -330,7 +330,7 @@ def stairs_truck(R, lod):
     return [("stairs_truck", mb, (0, 0, 0))]
 
 
-LAMP = "Lamp faces use kit_airside_emissive (atlas lens regions)."
+LAMP = "Lamp lenses sample emissive atlas regions (see emissive_regions); they are lit in airside_night.png."
 SPECS = [
     {"name": "runway_edge_light", "build": runway_edge_light, "emissive": True, "tags": ["light", "runway", "elevated", "omni"],
      "notes": "Elevated runway edge light, 0.35 m. White lens; renderer may tint yellow in the caution zone. " + LAMP},
@@ -343,9 +343,9 @@ SPECS = [
      "notes": "Single PAPI light housing unit (two lamps) on frangible legs; place 4 units abeam the touchdown zone. Lens texture is white - "
               "the renderer chooses red/white per unit from the viewing angle vs the unit's setting angle. " + LAMP},
     {"name": "windsock", "build": windsock, "anchor": "mast_base", "tags": ["windsock", "wind"],
-     "notes": "6 m mast. Node 'windsock_sock' pivots at (0, 6.0, 0) glTF; its axis points +X. Rotate the node about Y to the downwind "
-              "heading and optionally scale its X by wind strength.",
-     "extra": {"animated_nodes": {"windsock_sock": {"pivot_m": [0, 6.0, 0], "axis": "+X", "rotate_about": "Y"}}}},
+     "notes": "6 m mast with the sock streaming along +X. Single static mesh: to show wind direction, yaw the whole asset about the "
+              "vertical mast axis through attach_points_m.mast_base (= design_origin_m) so +X points downwind.",
+     "extra": {"attach_points_m": {"mast_base": [0, 0, 0], "sock_pivot": [0, 6.0, 0]}}},
     {"name": "ils_localizer_array", "build": ils_localizer_array, "tags": ["ils", "localizer", "navaid", "antenna"],
      "notes": "14-element log-periodic localizer array (24.7 m span) across X; booms point +Z towards the approach. The mast line is at "
               "z=-0.8 m (glTF). Place beyond the stop end of the runway, centred on the extended centreline."},

@@ -1,5 +1,11 @@
 {
  "category": "airside",
+ "emissive_regions": [
+  "lens_green",
+  "lens_red",
+  "lens_white",
+  "lens_yellow"
+ ],
  "image": "airside.png",
  "kinds": {
   "fit": "image stretched over one face/part",
@@ -7,6 +13,9 @@
   "swatch": "flat colour; meshes sample the centre",
   "tile": "seamless in u and v; tile_m = [metres per tile horizontally, vertically]. Sample with uv = rect.xy + fract(p / tile_m) * rect.wh"
  },
+ "lit_window_regions": [],
+ "night_image": "airside_night.png",
+ "night_note": "Optional night/emissive atlas with the same UV layout as the day atlas: black except lit windows and light lenses. Add it on top of the lit day colour at night: rgb = day * ambient + night * night_intensity.",
  "padding_note": "Each region is surrounded by pad_px pixels of wrapped (tile) or edge-extended content to limit mip bleeding.",
  "regions": {
   "amber": {
@@ -222,6 +231,7 @@
   "lens_green": {
    "emissive": true,
    "kind": "fit",
+   "night": "emissive",
    "pad_px": 4,
    "px": [
     972,
@@ -239,6 +249,7 @@
   "lens_red": {
    "emissive": true,
    "kind": "fit",
+   "night": "emissive",
    "pad_px": 4,
    "px": [
     1044,
@@ -256,6 +267,7 @@
   "lens_white": {
    "emissive": true,
    "kind": "fit",
+   "night": "emissive",
    "pad_px": 4,
    "px": [
     900,
@@ -273,6 +285,7 @@
   "lens_yellow": {
    "emissive": true,
    "kind": "fit",
+   "night": "emissive",
    "pad_px": 4,
    "px": [
     1116,

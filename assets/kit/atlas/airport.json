@@ -1,5 +1,8 @@
 {
  "category": "airport",
+ "emissive_regions": [
+  "lamp_red"
+ ],
  "image": "airport.png",
  "kinds": {
   "fit": "image stretched over one face/part",
@@ -7,6 +10,15 @@
   "swatch": "flat colour; meshes sample the centre",
   "tile": "seamless in u and v; tile_m = [metres per tile horizontally, vertically]. Sample with uv = rect.xy + fract(p / tile_m) * rect.wh"
  },
+ "lit_window_regions": [
+  "glass_curtain",
+  "jetbridge_side",
+  "office_windows",
+  "terminal_landside",
+  "terminal_lower"
+ ],
+ "night_image": "airport_night.png",
+ "night_note": "Optional night/emissive atlas with the same UV layout as the day atlas: black except lit windows and light lenses. Add it on top of the lit day colour at night: rgb = day * ambient + night * night_intensity.",
  "padding_note": "Each region is surrounded by pad_px pixels of wrapped (tile) or edge-extended content to limit mip bleeding.",
  "regions": {
   "bellows": {
@@ -233,6 +245,7 @@
   },
   "glass_curtain": {
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 12,
    "px": [
     12,
@@ -295,6 +308,7 @@
   },
   "jetbridge_side": {
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 8,
    "px": [
     280,
@@ -316,6 +330,7 @@
   "lamp_red": {
    "emissive": true,
    "kind": "fit",
+   "night": "emissive",
    "pad_px": 4,
    "px": [
     1216,
@@ -332,6 +347,7 @@
   },
   "office_windows": {
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 8,
    "px": [
     680,
@@ -617,6 +633,7 @@
   },
   "terminal_landside": {
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 12,
    "px": [
     956,
@@ -637,6 +654,7 @@
   },
   "terminal_lower": {
    "kind": "tile",
+   "night": "lit_windows",
    "pad_px": 12,
    "px": [
     420,

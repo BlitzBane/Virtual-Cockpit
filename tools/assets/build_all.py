@@ -33,15 +33,15 @@ def main():
     for mod in (build_airport, build_airside, build_city, build_nature):
         print("=== building", mod.CAT)
         mod.main()
+    if "--previews" in args:
+        import render_previews
+        sys.argv = [sys.argv[0], "--"] + [a for a in args if a != "--previews"]
+        render_previews.main()
     print("=== validating")
     validate.main(list(CATEGORIES))
     if validate.errors:
         print("BUILD FAILED: %d validation error(s)" % len(validate.errors))
         sys.exit(1)
-    if "--previews" in args:
-        import render_previews
-        sys.argv = [sys.argv[0], "--"] + [a for a in args if a != "--previews"]
-        render_previews.main()
     print("BUILD OK in %.0f s" % (time.time() - t0))
     sys.exit(0)
 

@@ -54,6 +54,8 @@ def tint_backfaces():
         bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if bsdf is None or not bsdf.inputs["Base Color"].is_linked:
             continue
+        if bsdf.inputs["Alpha"].is_linked:  # alpha-masked, double-sided (palm fronds, impostors)
+            continue
         src = bsdf.inputs["Base Color"].links[0].from_socket
         geo = nt.nodes.new("ShaderNodeNewGeometry")
         mix = nt.nodes.new("ShaderNodeMix")
@@ -151,7 +153,7 @@ def compose(tiles, out_full, out_half, cols=4):
     os.makedirs(os.path.dirname(out_half), exist_ok=True)
     save_png(sheet, out_full)
     h = sheet.reshape(rows * TILE // 2, 2, cols * TILE // 2, 2, 4).mean(axis=(1, 3))
-    save_png(h, out_half)
+    save_png(h, out_half, alpha=False)
 
 
 def facade_building(R, mats, name, wall, ground, floors, w=18.0, d=12.0):
@@ -196,21 +198,19 @@ def main():
     for cat in cats:
         tiles = []
         for a in [a for a in man["assets"] if a["category"] == cat]:
-            if not a.get("files"):
-                continue
             sc = setup_scene(samples)
-            o0 = import_glb(os.path.join(KIT, a["files"]["lod0"]), (0, 0, 0))
+            o0 = import_glb(os.path.join(KIT, a["lod0"]["path"]), (0, 0, 0))
             lo, hi = bbox(o0)
             dx = (hi.x - lo.x) * 1.25 + 1.0
-            o1 = import_glb(os.path.join(KIT, a["files"]["lod1"]), (dx, 0, 0))
+            o1 = import_glb(os.path.join(KIT, a["lod1"]["path"]), (dx, 0, 0))
             objs = o0 + o1
-            label = "%s  LOD0 %d / LOD1 %d" % (a["name"], a["tris"]["lod0"], a["tris"]["lod1"])
-            if "impostor" in a["files"]:
-                oi = import_glb(os.path.join(KIT, a["files"]["impostor"]), (2 * dx, 0, 0))
+            label = "%s  LOD0 %d / LOD1 %d" % (a["id"], a["lod0"]["tris"], a["lod1"]["tris"])
+            if "impostor" in a:
+                oi = import_glb(os.path.join(KIT, a["impostor"]["path"]), (2 * dx, 0, 0))
                 objs += oi
-                label += " / imp %d" % a["tris"]["impostor"]
+                label += " / imp %d" % a["impostor"]["tris"]
             tint_backfaces()
-            p = os.path.join(tmp, "%s_%s.png" % (cat, a["name"]))
+            p = os.path.join(tmp, "%s_%s.png" % (cat, a["id"]))
             frame_and_render(objs, label, p, sc)
             tiles.append(p)
         if cat == "city":
@@ -220,7 +220,8 @@ def main():
                 sc = setup_scene(samples)
                 mats = make_materials("city")
                 ob, H = facade_building(R, mats, fs, "facade_" + fs, "facade_%s_ground" % fs, floors)
-                rf = import_glb(os.path.join(KIT, "city", roof + "_lod0.glb"), (0, 0, H))
+                ra = next(x for x in man["assets"] if x["id"] == roof)
+                rf = import_glb(os.path.join(KIT, ra["lod0"]["path"]), (0, 0, H - ra.get("design_origin_m", [0, 0, 0])[1]))
                 for o in rf:
                     if o.parent is None:
                         o.scale = (18 / 12, 12 / 8, 1) if roof == "roof_gable" else (18 / 10, 12 / 10, 1)

@@ -14,7 +14,7 @@ from mathutils import Vector  # noqa: E402
 
 from atlas import IMPOSTORS, build_atlas  # noqa: E402
 from common import (MAT_CUTOUT, MB, S, T, Tex, _uv, build_asset, load_png, make_materials, reset_scene,  # noqa: E402
-                    run_assets, to_object, update_manifest)
+                    run_assets, to_object, update_manifest, KIT)
 
 CAT = "nature"
 TMP = "/tmp/vc_kit_impostors"
@@ -200,7 +200,7 @@ def impostor_mesh(R, name, size):
 
 SPECS = [
     {"name": "tree_palm", "build": palm, "type": "tree", "tags": ["tree", "palm", "tropical", "coastal"],
-     "notes": "Coconut-style palm ~8.5 m with curved trunk; fronds use kit_nature_cutout (alpha MASK, double-sided)."},
+     "notes": "Coconut-style palm ~8.5 m with curved trunk; fronds are alpha-tested, so the whole mesh uses alphaMode MASK (cutoff 0.5) and is double-sided."},
     {"name": "tree_broadleaf", "build": broadleaf, "type": "tree", "tags": ["tree", "broadleaf", "deciduous", "rain_tree"],
      "notes": "Broadleaf shade tree ~9.5 m (rain tree / banyan-like canopy)."},
     {"name": "tree_conifer", "build": conifer, "type": "tree", "tags": ["tree", "conifer", "pine", "hill_station"],
@@ -229,10 +229,11 @@ def main():
     R = load_regions(CAT)
     for e in entries:
         nm = e["name"].replace("tree_", "")
+        # the impostor image is rendered centred on the tree's x-centre, which run_assets moved to the origin,
+        # so the quads are built around the origin and need no extra offset
         path, st = build_asset(CAT, e["name"], impostor_mesh(R, nm, sizes[nm]), "impostor")
-        e["files"]["impostor"] = os.path.relpath(path, os.path.join(os.path.dirname(path), ".."))
-        e["tris"]["impostor"] = st["tris"]
-        e["impostor"] = {"type": "crossed_quads", "atlas_region": "impostor_" + nm, "size_m": round(sizes[nm], 3),
+        e["impostor"] = {"path": os.path.relpath(path, KIT), "type": "crossed_quads", "atlas_region": "impostor_" + nm,
+                         "size_m": round(sizes[nm], 3),
                          "note": "Use beyond LOD1 distance. Square quads, bottom edge on the ground; alpha MASK cutoff 0.5."}
     update_manifest(CAT, entries)
 

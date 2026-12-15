@@ -13,8 +13,28 @@ from common import Atlas, Canvas, pnoise
 # ---------------------------------------------------------------- shared painters
 
 
+NIGHT = {"lit": False}  # set per category: glazing becomes lit windows in the night atlas
+
+
+def light_glass(c, x0, y0, x1, y1, seed, bay_m=1.5, p_on=0.62):
+    """Night atlas: split a glazed rectangle into bays and switch each bay on/off pseudo-randomly."""
+    rng = np.random.default_rng(seed + 7919)
+    p = c.ppm
+    nb = max(1, int(round((x1 - x0) / bay_m)))
+    bw = (x1 - x0) / nb
+    for i in range(nb):
+        if rng.random() > p_on:
+            continue
+        level = 0.55 + 0.45 * rng.random()
+        ys, xs = c._idx((x0 + i * bw) * p, c.h - y1 * p, (x0 + (i + 1) * bw) * p, c.h - y0 * p, True)
+        if len(xs) and len(ys):
+            c.light(ys, xs, level)
+
+
 def glass(c, x0, y0, x1, y1, lo=(0.14, 0.2, 0.25), hi=(0.48, 0.58, 0.66), seed=5, streak=True):
     c.vgrad_m(x0, y0, x1, y1, lo, hi)
+    if NIGHT["lit"]:
+        light_glass(c, x0, y0, x1, y1, seed)
     p = c.ppm
     ys, xs = c._idx(x0 * p, c.h - y1 * p, x1 * p, c.h - y0 * p, True)
     if len(xs) and len(ys) and streak:
@@ -609,6 +629,7 @@ BUILDERS = {"airport": airport, "airside": airside, "city": city, "nature": natu
 
 
 def build_atlas(cat):
+    NIGHT["lit"] = cat in ("airport", "city")
     A = BUILDERS[cat]()
     A.save()
     return A

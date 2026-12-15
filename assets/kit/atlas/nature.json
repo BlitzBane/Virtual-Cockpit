@@ -1,5 +1,6 @@
 {
  "category": "nature",
+ "emissive_regions": [],
  "image": "nature.png",
  "kinds": {
   "fit": "image stretched over one face/part",
@@ -7,6 +8,9 @@
   "swatch": "flat colour; meshes sample the centre",
   "tile": "seamless in u and v; tile_m = [metres per tile horizontally, vertically]. Sample with uv = rect.xy + fract(p / tile_m) * rect.wh"
  },
+ "lit_window_regions": [],
+ "night_image": null,
+ "night_note": null,
  "padding_note": "Each region is surrounded by pad_px pixels of wrapped (tile) or edge-extended content to limit mip bleeding.",
  "regions": {
   "bark_brown": {
