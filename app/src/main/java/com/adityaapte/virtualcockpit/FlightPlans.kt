@@ -92,10 +92,21 @@ object FlightPlanStore {
                 val merged = old.copy(seat = p.seat ?: old.seat, passenger = p.passenger ?: old.passenger)
                 write(ctx, list.map { if (it.id == old.id) merged else it }); return merged
             }
-        write(ctx, listOf(p) + list); p
+        write(ctx, listOf(p) + list)
+        FlightPackDownloader.requestAuto(ctx, p.id)
+        p
     }
 
-    fun update(ctx: Context, p: FlightPlan) = synchronized(lock) { write(ctx, all(ctx).map { if (it.id == p.id) p else it }) }
+    fun update(ctx: Context, p: FlightPlan) {
+        val old = synchronized(lock) {
+            val o = get(ctx, p.id)
+            write(ctx, all(ctx).map { if (it.id == p.id) p else it })
+            o
+        }
+        // New airports or flight on a plan: its pack starts by itself, whether or not its card is selected.
+        if (old == null || old.from.ident != p.from.ident || old.to.ident != p.to.ident || old.flight != p.flight)
+            FlightPackDownloader.requestAuto(ctx, p.id)
+    }
     fun delete(ctx: Context, id: String) = synchronized(lock) {
         get(ctx, id)?.let { log(ctx, "delete $id ${it.from.ident}-${it.to.ident} ${it.flight.orEmpty()}") }
         WeatherStore.deletePlan(ctx, id)
@@ -215,6 +226,42 @@ object FlightPackDownloader {
     private val autoStarted = HashSet<String>()
     /** True the first time it is asked for [planId] in this app run (the automatic pack start runs once). */
     @Synchronized fun autoStartOnce(planId: String): Boolean = autoStarted.add(planId)
+
+    fun packKey(p: FlightPlan) = "${p.id}|${p.from.ident}|${p.to.ident}|${p.flight}"
+
+    /**
+     * Background auto-start of a new or changed plan's pack, on Wi-Fi only, without its card being selected
+     * (VOMM-VOCB sat at PACK 4/10 for ~10 min until the card was tapped, Fold test build 250: the start lived in
+     * the selected card's UI). Off Wi-Fi it waits and re-checks every minute.
+     */
+    private val pending = LinkedHashSet<String>()
+    private var watcher: Job? = null
+    fun requestAuto(ctx: Context, planId: String) {
+        val app = ctx.applicationContext
+        synchronized(pending) {
+            pending += planId
+            if (watcher?.isActive == true) return
+            watcher = scope.launch {
+                while (true) {
+                    tryPending(app)
+                    if (synchronized(pending) { pending.isEmpty() }) break
+                    delay(60_000)
+                }
+            }
+        }
+    }
+
+    private fun tryPending(ctx: Context) {
+        if (!unmeteredNetwork(ctx)) return
+        for (id in synchronized(pending) { pending.toList() }) {
+            synchronized(pending) { pending -= id }
+            val p = FlightPlanStore.get(ctx, id) ?: continue
+            if (isRunning(id)) continue
+            val st = status(ctx, p)
+            if (st.done >= st.steps.size) continue
+            if (autoStartOnce(packKey(p))) start(ctx, p)
+        }
+    }
 
     /** What is already on the phone for this plan, without downloading anything. */
     fun status(ctx: Context, p: FlightPlan): PackState = PackState(p.id, steps(ctx, p).map { s ->

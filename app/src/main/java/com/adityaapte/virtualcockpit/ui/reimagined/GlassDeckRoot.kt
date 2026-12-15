@@ -252,6 +252,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     onRec = { open(ActiveSheet.Recorder) }, onDrawer = { deck.toggleDrawer() },
                     onLock = { deck.lock() }, onDemo = { if (navUi.isDemo) flight.stopDemo() else flight.startDemo() },
                     onSettings = { open(ActiveSheet.Settings) },
+                    rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE) s.rightDeck else null,
+                    onRightDeck = { deck.selectRightDeck(it) },
                     modifier = if (vertical) Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
                     else Modifier.align(Alignment.BottomCenter).padding(bottom = GlassTouch.edgeInset)
                 )
