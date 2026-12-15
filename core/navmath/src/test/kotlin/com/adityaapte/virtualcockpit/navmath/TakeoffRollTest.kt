@@ -19,16 +19,22 @@ class TakeoffRollTest {
     @Test fun startedMidFlightIsNeverARoll() {
         val t = TakeoffRollTracker()
         assertFalse(t.update(0.0, 450.0, 0.0, 35_000.0))
+        // Low and level at speed without having been slow first (DEMO, app opened in a climb-out) either.
+        val u = TakeoffRollTracker()
+        assertFalse(u.update(0.0, 250.0, 0.0, 9_840.0))
+        assertFalse(u.update(60.0, 250.0, 0.0, 9_840.0))
     }
 
     @Test fun longFastRunWithoutClimbStopsBeingARoll() {
         val t = TakeoffRollTracker()
+        t.update(-1.0, 5.0, 0.0, 3000.0)
         assertTrue(t.update(0.0, 100.0, 0.0, 3000.0))
         assertFalse(t.update(121.0, 100.0, 0.0, 3000.0))
     }
 
     @Test fun landingThenSlowResets() {
         val t = TakeoffRollTracker()
+        t.update(-1.0, 0.0, 0.0, 50.0)
         t.update(0.0, 150.0, 2000.0, 1000.0)
         assertFalse(t.update(10.0, 140.0, -700.0, 100.0))
         assertFalse(t.update(60.0, 10.0, 0.0, 50.0))

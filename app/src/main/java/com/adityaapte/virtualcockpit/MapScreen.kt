@@ -489,7 +489,13 @@ fun MapScreen(
             // the magenta line and the airport name were hidden under the diagram): below the basemap's first
             // label layer, or below the first of our overlay lines if one comes earlier.
             val overlayIds = setOf(DIRECT_TO_LAYER_ID, TRAIL_LAYER_ID, "fir_line", "fir_label", ROUTE_FIX_LAYER_ID)
-            val geoBelow = style.layers.firstOrNull { it is SymbolLayer || it.id in overlayIds }?.id ?: below
+            // With several basemap packs (world + a detailed region) each pack has its own fills, lines and labels:
+            // go above the LAST basemap fill/line, so no pack's landuse paints over the diagram.
+            val all = style.layers
+            val ours = { id: String -> id in overlayIds || id.startsWith("ground_") || id.startsWith("airport_") || id.startsWith("aircraft") }
+            val firstOurs = all.indexOfFirst { ours(it.id) }.let { if (it < 0) all.size else it }
+            val lastGeo = (0 until firstOurs).lastOrNull { all[it] !is SymbolLayer } ?: -1
+            val geoBelow = all.getOrNull(lastGeo + 1)?.id ?: below
             style.addLayerBelow(FillLayer("ground_apron", "ground_src").withProperties(fillColor("#3a414c"), fillOpacity(0.95f))
                 .withFilter(Expression.all(isPoly, kindIn("apron", "runway", "taxiway", "helipad"))).also { it.minZoom = 11f }, geoBelow)
             style.addLayerBelow(FillLayer("ground_bldg", "ground_src").withProperties(fillColor("#2d4a6e"), fillOpacity(0.95f))
