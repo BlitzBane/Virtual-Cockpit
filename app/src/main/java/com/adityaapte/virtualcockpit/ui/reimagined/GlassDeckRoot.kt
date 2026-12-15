@@ -108,7 +108,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val debouncer = remember { PhaseDebouncer() }
     var phase by remember { mutableStateOf<FlightPhase?>(null) }
     var wasAirborne by remember { mutableStateOf(false) }
-    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne, navUi.takeoffRoll, navUi.indicatedAltitudeFt))
+    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne, navUi.takeoffRoll, navUi.indicatedAltitudeFt, navUi.landingRoll))
     val nearNow by rememberUpdatedState(nearRouteAirport)
     val toNow by rememberUpdatedState(to?.ident)
     var dual by remember { mutableStateOf(false) }

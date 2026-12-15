@@ -15,7 +15,16 @@ adb logcat -c
 size() { adb shell wm size "$1"; adb shell wm density 420; sleep 2; }
 launch() { adb shell am force-stop $PKG; sleep 1; adb shell am start -n $ACT "$@" >/dev/null; }
 shot() { sleep "${2:-12}"; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
-gfx() { adb shell dumpsys gfxinfo $PKG reset >/dev/null; sleep 10; echo "== gfx $1"; adb shell dumpsys gfxinfo $PKG | grep -E "Total frames|Janky|90th|95th" ; }
+gfx() {
+  adb shell dumpsys gfxinfo $PKG reset >/dev/null; sleep 10; echo "== gfx $1"
+  adb shell dumpsys gfxinfo $PKG framestats > /tmp/fs.txt
+  grep -E "Total frames|Janky|90th|95th" /tmp/fs.txt
+  # Mean ms per stage from framestats: input+anim+composition/layout (UI), draw record, sync, GPU.
+  awk -F, '/^Flags,/{for(i=1;i<=NF;i++)h[$i]=i; next} h["Flags"] && $1=="0" && NF>10 {
+     n++; ui+=($h["DrawStart"]-$h["HandleInputStart"]); dr+=($h["SyncQueued"]-$h["DrawStart"]);
+     sy+=($h["IssueDrawCommandsStart"]-$h["SyncStart"]); gp+=($h["FrameCompleted"]-$h["IssueDrawCommandsStart"]) }
+     END { if(n) printf "stages(ms) n=%d ui=%.1f draw=%.1f sync=%.1f gpu=%.1f\n", n, ui/n/1e6, dr/n/1e6, sy/n/1e6, gp/n/1e6 }' /tmp/fs.txt
+}
 
 # Galaxy Z Fold-like logical sizes at 420 dpi: cover ~411 dp wide, inner ~841x700 dp.
 COVER=1080x2424; COVERL=2424x1080; OPEN=2208x1840; OPENP=1840x2208

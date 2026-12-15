@@ -48,3 +48,30 @@ class TakeoffRollTest {
         assertFalse(t.update(30.0, 135.0, 0.0, 1500.0))
     }
 }
+
+class LandingRollTest {
+    @Test fun touchdownThenBrakingIsALandingRoll() {
+        val t = LandingRollTracker()
+        var s = 0.0
+        repeat(30) { assertFalse(t.update(s, 140.0, -700.0, 1500.0 - s * 40)); s += 1 }
+        // Touchdown: level, braking 4 kt/s.
+        var gs = 135.0
+        var on = false
+        repeat(20) { on = t.update(s, gs, 0.0, 50.0) || on; gs -= 4; s += 1 }
+        assertTrue(on)
+        assertFalse(t.update(s, 20.0, 0.0, 50.0))
+    }
+
+    @Test fun levelOffOnApproachIsNotALanding() {
+        val t = LandingRollTracker()
+        var s = 0.0
+        repeat(20) { t.update(s, 180.0, -1000.0, 3500.0 - s * 50); s += 1 }
+        repeat(30) { assertFalse(t.update(s, 175.0, 0.0, 2500.0)); s += 1 }
+    }
+
+    @Test fun goAroundResets() {
+        val t = LandingRollTracker()
+        t.update(0.0, 140.0, -700.0, 500.0)
+        assertFalse(t.update(1.0, 140.0, 1500.0, 520.0))
+    }
+}

@@ -112,6 +112,8 @@ data class NavData(
     val altitudeHeld: Boolean = false,
     /** Fast on the ground before the first climb (TakeoffRollTracker). */
     val takeoffRoll: Boolean = false,
+    /** Level and braking hard after a descent (LandingRollTracker). */
+    val landingRoll: Boolean = false,
     val indicatedAltitudeFt: Double? = null,
     val baroVsiFpm: Double? = null,
     val gpsVsiFpm: Double? = null,

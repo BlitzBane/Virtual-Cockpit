@@ -81,7 +81,7 @@ object GroundStore {
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
         val d = 0.04
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
-        val base = "[out:json][timeout:90];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
+        val base = "[out:json][timeout:30];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
             "node[\"aeroway\"~\"gate|parking_position|holding_position|windsock|navigationaid\"]($bbox);"
         // Plus every building inside the aerodrome boundary, for the 3D airport (heights when mapped).
         // If a server rejects that part (HTTP 400), the plain aeroway query is used.
@@ -91,13 +91,15 @@ object GroundStore {
         // The main Overpass server often answers 429/502/504 when busy: retry with backoff and
         // alternate between public instances (same OSM data).
         var last: Exception? = null
-        for (attempt in 0 until 6) {
+        // One short try per public instance (a slow one held the pack at "Fetching from OpenStreetMap…" for
+        // minutes, Fold test build 237); the pack step itself retries the round with backoff.
+        for (attempt in 0 until SERVERS.size) {
             val server = SERVERS[attempt % SERVERS.size]
             val conn = (URL(server).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 20000
-                readTimeout = 90000
+                connectTimeout = 10000
+                readTimeout = 40000
                 setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             }
@@ -120,7 +122,7 @@ object GroundStore {
             } catch (e: org.json.JSONException) {
                 last = java.io.IOException("Overpass sent a broken answer")
             } finally { conn.disconnect() }
-            Thread.sleep(listOf(2, 4, 8, 15, 30, 0)[attempt] * 1000L)
+            if (attempt < SERVERS.size - 1) Thread.sleep(2000L)
         }
         throw last ?: java.io.IOException("Overpass unreachable")
     }
@@ -191,6 +193,7 @@ object GroundStore {
  */
 @Composable
 fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>, modifier: Modifier = Modifier) {
+    Recomp.hit("taxi")
     val ctx = LocalContext.current
     val la = nav.lat
     val lo = nav.lon

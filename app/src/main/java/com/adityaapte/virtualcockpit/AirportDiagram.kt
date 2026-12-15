@@ -121,6 +121,7 @@ fun AirportDiagram(
     startNight: Boolean = AvThemeState.mode != AvThemeMode.DAYLIGHT,
     startFollow: Boolean = false,
 ) {
+    Recomp.hit("diagram")
     // Re-seeds when the app theme changes; DAY/NIGHT chip still overrides locally.
     var night by remember(AvThemeState.mode) { mutableStateOf(startNight) }
     var zoom by remember { mutableStateOf(if (startFollow) 2.5f else 1f) }
@@ -398,14 +399,22 @@ private fun DrawScope.drawDiagram(
     m.strips.forEach { s ->
         listOf(Triple(s.desA, s.a, s.trueBrgA) to s.elevA, Triple(s.desB, s.b, s.trueBrgA + 180) to s.elevB).forEach { (e, elev) ->
             val (des, end, brg) = e
-            val gap = 34.0 * dens / ppm
-            val lp = v.pt(end.first - gap * sin(Math.toRadians(brg)), end.second - gap * cos(Math.toRadians(brg)))
+            // Every runway end gets its own label, on the extended centreline just beyond its threshold: further
+            // out if the near spot is taken, and drawn anyway at the nearest spot rather than dropped (CHARTS showed
+            // "30" beside the 25 threshold while 07/25 had no labels at all, Fold test build 237).
             val big = paintFor(true, 15 * dens, pal.text)
             val small = paintFor(false, 10.5f * dens, pal.dim)
             val mag = magVar?.let { "%03.0f°".format(wrap360(trueToMagnetic(brg, it))) }
             val w = max(big.measureText(des), small.measureText(mag ?: "")) / 2 + 4
-            val r = doubleArrayOf((lp.x - w).toDouble(), (lp.y - 16 * dens).toDouble(), (lp.x + w).toDouble(), (lp.y + 14 * dens).toDouble())
-            if (free(r)) {
+            fun spot(gapDp: Double): Pair<Offset, DoubleArray> {
+                val gap = gapDp * dens / ppm
+                val p = v.pt(end.first - gap * sin(Math.toRadians(brg)), end.second - gap * cos(Math.toRadians(brg)))
+                return p to doubleArrayOf((p.x - w).toDouble(), (p.y - 16 * dens).toDouble(), (p.x + w).toDouble(), (p.y + 14 * dens).toDouble())
+            }
+            val tries = listOf(34.0, 52.0, 72.0, 96.0).map { spot(it) }
+            val chosen = tries.firstOrNull { free(it.second) } ?: tries.first().also { placed += it.second }
+            val lp = chosen.first
+            run {
                 nc.drawText(des, lp.x, lp.y, big)
                 mag?.let { nc.drawText(it, lp.x, lp.y + 11.5f * dens, small) }
                 elev?.let { nc.drawText("${it.roundToInt()}", lp.x, lp.y - 16 * dens, paintFor(false, 9.5f * dens, pal.dim)) }
