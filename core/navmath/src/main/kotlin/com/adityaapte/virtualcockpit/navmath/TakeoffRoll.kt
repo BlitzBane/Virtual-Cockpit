@@ -5,7 +5,8 @@ package com.adityaapte.virtualcockpit.navmath
  * Phase labels used GS alone, so a roll above 60 kt read CRUISE (build 227, ground demo).
  * - Below [slowKt] (taxi, parked, landed) the state resets.
  * - From [rollKt] the roll starts; a climb above [climbFpm] or [maxRollS] seconds ends it.
- * - Above [highFt] indicated (app started mid-flight) it is never a roll.
+ * - Only after the aircraft was seen slow in this run: an app (or DEMO) started at speed is never on a roll
+ *   (build 231 showed TAKEOFF at 250 kt, 9,840 ft). Above [highFt] it is never a roll either.
  */
 class TakeoffRollTracker(
     private val slowKt: Double = 30.0,
@@ -15,11 +16,13 @@ class TakeoffRollTracker(
     private val highFt: Double = 15_000.0,
 ) {
     private var climbed = false
+    private var seenSlow = false
     private var fastSinceS: Double? = null
 
     fun update(tS: Double, gsKt: Double?, vsFpm: Double?, altFt: Double?): Boolean {
         if (gsKt == null) return false
-        if (gsKt < slowKt) { climbed = false; fastSinceS = null; return false }
+        if (gsKt < slowKt) { climbed = false; fastSinceS = null; seenSlow = true; return false }
+        if (!seenSlow) return false
         if (gsKt < rollKt) return false
         val since = fastSinceS ?: tS.also { fastSinceS = it }
         if ((vsFpm ?: 0.0) > climbFpm || (altFt ?: 0.0) > highFt) climbed = true
