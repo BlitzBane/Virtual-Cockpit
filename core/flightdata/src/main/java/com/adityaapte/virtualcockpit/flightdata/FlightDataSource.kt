@@ -504,7 +504,8 @@ class FlightDataSource(context: Context) {
         val now = SystemClock.elapsedRealtime()
         // Only a satellite (GNSS) fix counts as GPS. A network/fused fix indoors still moves the map
         // position, but never shows as "GPS 3D", never feeds altitude, speed or track.
-        val gpsValid = (n.provider == "gps" || n.provider == "demo") && n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
+        val gpsValid = (n.provider == "gps" || (n.provider == "demo" && demoJob?.isActive == true)) &&
+            n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
 
         val gpsAltFt = if (gpsValid && (n.verticalAccuracyM ?: 0.0) <= MAX_GPS_VACC_M) {
             n.mslAltitudeM?.let { it * M_TO_FT }
@@ -1144,7 +1145,8 @@ class FlightDataSource(context: Context) {
                     }
                 }
                 publish {
-                    it.copy(
+                    // A sample racing stopDemo() must not bring the demo back (phase stayed CRUISE, build 246).
+                    if (!isActive) it else it.copy(
                         isDemo = true,
                         sensorPitchDeg = pitch,
                         sensorRollDeg = bank,
@@ -1228,7 +1230,8 @@ class FlightDataSource(context: Context) {
                     }
                 }
                 publish {
-                    it.copy(
+                    // A sample racing stopDemo() must not bring the demo back (phase stayed CRUISE, build 246).
+                    if (!isActive) it else it.copy(
                         isDemo = true,
                         sensorPitchDeg = pitch,
                         sensorRollDeg = 0.0,
@@ -1262,8 +1265,11 @@ class FlightDataSource(context: Context) {
         demoStoppedMs = SystemClock.elapsedRealtime()
         demoJob?.cancel()
         demoJob = null
+        // Drop the simulated fix: its speed (still "current" for GPS_STALE_MS) re-classified the phase as
+        // CRUISE right after the reset, and it was then held with no real fix (Fold test, build 246).
+        publish { it.copy(isDemo = false, provider = null, fixTimeMs = null, speedMps = null, trackDeg = null, mslAltitudeM = null) }
         resetDerived()
-        publish { it.copy(isDemo = false) }
+        publish { it }
         if (uiVisible || recorder.isRecording) start()
         updateKeepAlive()
     }
