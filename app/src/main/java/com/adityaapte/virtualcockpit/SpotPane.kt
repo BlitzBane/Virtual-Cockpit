@@ -129,7 +129,9 @@ fun SpotPane(
                 status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; groundDrawn = renderer.groundDrawn
                 if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
-            delay(33)
+            // 30 fps while the camera is being moved, 20 fps otherwise (the smoother interpolates between fixes):
+            // a third less GPU when it shares the screen with CHARTS or the map (Fold, build 240: CHARTS janky).
+            delay(if (android.os.SystemClock.uptimeMillis() - renderer.lastGestureMs < 8000) 33 else 50)
         }
     }
 

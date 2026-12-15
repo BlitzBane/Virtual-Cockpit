@@ -112,8 +112,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var towerAt: DoubleArray? = null   // world lat, lon, alt of the tower camera
     private var towerLow = false               // tower placed for an aircraft near the ground
 
-    fun orbitBy(dxDeg: Double, dyDeg: Double) { yawOff = (yawOff + dxDeg) % 360.0; pitchOff = (pitchOff + dyDeg).coerceIn(-10.0, 89.0) }
-    fun zoomBy(f: Double) { zoom = (zoom / f).coerceIn(0.25, 12.0) }
+    /** Last camera gesture (orbit / zoom / reset), for the pane's frame pacing. */
+    @Volatile var lastGestureMs = 0L
+        private set
+    fun orbitBy(dxDeg: Double, dyDeg: Double) { lastGestureMs = android.os.SystemClock.uptimeMillis(); yawOff = (yawOff + dxDeg) % 360.0; pitchOff = (pitchOff + dyDeg).coerceIn(-10.0, 89.0) }
+    fun zoomBy(f: Double) { lastGestureMs = android.os.SystemClock.uptimeMillis(); zoom = (zoom / f).coerceIn(0.25, 12.0) }
     fun resetView() { yawOff = 0.0; pitchOff = 12.0; zoom = 1.0; towerAt = null }
     /** Current zoom (for the 1× detent snap). */
     val zoomLevel: Double get() = zoom
@@ -575,7 +578,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             // Colour from the aircraft's own eye (about 4 m above its reference point), not the camera: the chase
             // camera sits well above the glide path and saw all white (Fold test, build 232).
             // Normal blending by day: additive red over sunlit concrete saturated to white (build 236 read all white).
-            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), nightK), vp, fov, additive = nightK > 0.5f)
+            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), eye, nightK), vp, fov, additive = nightK > 0.5f)
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
@@ -1020,8 +1023,10 @@ uniform mat4 uMVP; uniform mat4 uModel;
 out vec3 vCol; out vec3 vN; out vec3 vW;
 void main() { vCol = aCol; vN = mat3(uModel) * aNrm; vW = (uModel * vec4(aPos, 1.0)).xyz; gl_Position = uMVP * vec4(aPos, 1.0); }"""
         // Blinn-Phong with a hemisphere sky/ground ambient, Fresnel-ish rim and a metallic highlight.
+        // highp: vW and uEye are tens of km from the grid origin; in mediump (fp16 on Adreno) their difference was
+        // noise, so the view-dependent fill/rim went black-centred with hot edges at night (Fold, builds 232-240).
         private const val PLANE_FS = """#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vCol; in vec3 vN; in vec3 vW;
 uniform vec3 uSun; uniform float uLight; uniform vec3 uEye; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uHor;
 uniform float uFlood;

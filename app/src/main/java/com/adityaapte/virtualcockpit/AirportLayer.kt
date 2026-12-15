@@ -135,8 +135,8 @@ class AirportLayer(private val ctx: Context) {
         kit.drawProps(props, vp, eye, fogM, fogCol, light, sun, sunCol, nightK)
     }
 
-    /** PAPI lamp sprites for this frame (colour from the camera's angle). */
-    fun papiLights(eye: DoubleArray, nightK: Float): FloatArray = kit.papiLights(props, eye, nightK)
+    /** PAPI lamp sprites for this frame: colour from the pilot's eye, size from the camera's distance. */
+    fun papiLights(pilotEye: DoubleArray, camEye: DoubleArray, nightK: Float): FloatArray = kit.papiLights(props, pilotEye, camEye, nightK)
 
     fun release() { worker.shutdownNow() }
 

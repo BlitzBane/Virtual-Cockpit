@@ -186,13 +186,15 @@ class SceneryKit(private val ctx: Context) {
      * PAPI lamps as light sprites, red or white per unit from the camera's elevation angle over the unit
      * against its setting angle (the real optics: white above, red below). Only from in front of the unit.
      */
-    fun papiLights(props: List<AirportMesh.Prop>, eye: DoubleArray, nightK: Float): FloatArray {
+    fun papiLights(props: List<AirportMesh.Prop>, eye: DoubleArray, cam: DoubleArray, nightK: Float): FloatArray {
         val out = ArrayList<Float>()
         for (p in props) {
             val white = AirportMesh.papiWhite(p, eye[0], eye[1], eye[2]) ?: continue
+            // Real PAPI lamps read from miles out: at least ~1 % of the camera distance (about 10 px), else 2.5 m.
+            val dc = sqrt((cam[0] - p.x) * (cam[0] - p.x) + (cam[1] - p.y) * (cam[1] - p.y) + (cam[2] - p.z) * (cam[2] - p.z))
             out += (p.x + p.fx * 0.6).toFloat(); out += (p.y + 0.5).toFloat(); out += (p.z + p.fz * 0.6).toFloat()
             out += 1f; out += if (white) 1f else 0.1f; out += if (white) 0.95f else 0.06f
-            out += 1f; out += 2.2f + 2.0f * nightK
+            out += 1f; out += maxOf(2.5, dc * 0.01).toFloat() + 2.0f * nightK
         }
         return out.toFloatArray()
     }
