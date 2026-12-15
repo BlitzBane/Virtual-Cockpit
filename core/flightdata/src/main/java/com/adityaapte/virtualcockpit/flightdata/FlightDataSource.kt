@@ -557,6 +557,11 @@ class FlightDataSource(context: Context) {
             AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
         }
 
+        val landingRoll = landingTracker.update(nowS, gsKt, vsi, indicatedFt)
+        val dest = n.directTo.to
+        val approaching = dest != null && n.lat != null && n.lon != null && gpsValid && (vsi ?: 0.0) < -500.0 &&
+            (gsKt ?: 0.0) > 80.0 && com.adityaapte.virtualcockpit.navmath.distanceNm(n.lat, n.lon, dest.lat, dest.lon) < 60.0
+        phaseMachine.update(nowS, gsKt, vsi, indicatedFt, approaching, landingRoll)
         return n.copy(
             pitchDeg = pitch,
             rollDeg = roll,
@@ -571,7 +576,8 @@ class FlightDataSource(context: Context) {
             altitudeSource = altSource,
             altitudeHeld = altitudeSelector.holding,
             takeoffRoll = rollTracker.update(nowS, gsKt, vsi, indicatedFt),
-            landingRoll = landingTracker.update(nowS, gsKt, vsi, indicatedFt),
+            landingRoll = landingRoll,
+            phase = phaseMachine.phase,
             indicatedAltitudeFt = indicatedFt,
             vsiFpm = vsi,
             headingSource = hdgSource,
@@ -606,10 +612,11 @@ class FlightDataSource(context: Context) {
     private val phaseDetector = com.adityaapte.virtualcockpit.navmath.FlightPhaseDetector()
     private val rollTracker = com.adityaapte.virtualcockpit.navmath.TakeoffRollTracker()
     private val landingTracker = com.adityaapte.virtualcockpit.navmath.LandingRollTracker()
+    private val phaseMachine = com.adityaapte.virtualcockpit.navmath.PhaseMachine()
 
     /** DEMO values must not leak into real flight state (altitude hold, cabin latch, phase trackers) or back. */
     private fun resetDerived() {
-        altitudeSelector.reset(); rollTracker.reset(); landingTracker.reset()
+        altitudeSelector.reset(); rollTracker.reset(); landingTracker.reset(); phaseMachine.reset()
     }
 
     private fun onLocation(loc: Location, fromGnss: Boolean) {

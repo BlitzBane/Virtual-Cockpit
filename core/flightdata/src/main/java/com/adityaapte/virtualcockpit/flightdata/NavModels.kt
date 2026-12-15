@@ -114,6 +114,8 @@ data class NavData(
     val takeoffRoll: Boolean = false,
     /** Level and braking hard after a descent (LandingRollTracker). */
     val landingRoll: Boolean = false,
+    /** Flight phase from [com.adityaapte.virtualcockpit.navmath.PhaseMachine] (null before the first sample). */
+    val phase: com.adityaapte.virtualcockpit.navmath.Phase? = null,
     val indicatedAltitudeFt: Double? = null,
     val baroVsiFpm: Double? = null,
     val gpsVsiFpm: Double? = null,

@@ -195,7 +195,9 @@ fun AirportDiagram(
             val pivot = Offset(size.width / 2, size.height * (if (follow && trackUp && upDeg != null) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
             val t0 = System.nanoTime()
-            drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving, geoCache)
+            android.os.Trace.beginSection("VC:diagram")
+            try { drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving, geoCache) }
+            finally { android.os.Trace.endSection() }
             if (BuildConfig.DEBUG) geoCache.stat(System.nanoTime() - t0)
         }
         // One short line (attribution + not for navigation); the rest only on demand.
@@ -328,9 +330,15 @@ private fun DrawScope.drawDiagram(
     }
     val dens = density
 
+    // Perfetto sections (atrace app tag): where a CHARTS frame spends its time (Fold test, builds 225-244).
+    android.os.Trace.beginSection("VC:diag.cache")
     // 1-3. Aprons, buildings, taxiways, OSM runways: from the bitmap cache (see DiagramGeoCache).
     geo.draw(this, m, pal, v)
+    android.os.Trace.endSection()
+    android.os.Trace.beginSection("VC:diag.strips")
     m.strips.forEach { s -> drawStrip(s, v, pal, ppm) }
+    android.os.Trace.endSection()
+    android.os.Trace.beginSection("VC:diag.holds+navaids")
 
     // 4. Holding points: red bar across the taxiway, ICAO pattern A (solid + dashed).
     // Only once a taxiway is a few dp wide on screen: zoomed out (a whole big airport such as KJFK, with
@@ -378,6 +386,8 @@ private fun DrawScope.drawDiagram(
         }
     }
 
+    android.os.Trace.endSection()
+    android.os.Trace.beginSection("VC:diag.labels")
     // ---- Labels, highest priority first, never overlapping ----
     // Runway pavement counts as occupied, so no label is printed on a runway.
     m.strips.forEach { s ->
@@ -396,6 +406,7 @@ private fun DrawScope.drawDiagram(
         placed += doubleArrayOf(o.x - r, o.y - r, o.x + r, o.y + r)
     }
     // Runway ends: designator + magnetic heading outside each end, upright.
+    val leader = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
     m.strips.forEach { s ->
         listOf(Triple(s.desA, s.a, s.trueBrgA) to s.elevA, Triple(s.desB, s.b, s.trueBrgA + 180) to s.elevB).forEach { (e, elev) ->
             val (des, end, brg) = e
@@ -414,6 +425,20 @@ private fun DrawScope.drawDiagram(
             val tries = listOf(34.0, 52.0, 72.0, 96.0).map { spot(it) }
             val chosen = tries.firstOrNull { free(it.second) } ?: tries.first().also { placed += it.second }
             val lp = chosen.first
+            // Leader line from the threshold to its label, so a label pushed out (or crowded by a crossing
+            // runway's end) is never read against the wrong runway ("30 299°" by the 25 end, build 244).
+            run {
+                val pe = v.pt(end)
+                val dx = lp.x - pe.x; val dy = (lp.y - 6 * dens) - pe.y
+                val d = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                val stop = 18 * dens
+                if (d > stop + 4 * dens) {
+                    val k = (d - stop) / d
+                    leader.color = pal.dim.toArgb()
+                    leader.strokeWidth = 1.2f * dens
+                    nc.drawLine(pe.x, pe.y, pe.x + dx * k, pe.y + dy * k, leader)
+                }
+            }
             run {
                 nc.drawText(des, lp.x, lp.y, big)
                 mag?.let { nc.drawText(it, lp.x, lp.y + 11.5f * dens, small) }
@@ -501,6 +526,7 @@ private fun DrawScope.drawDiagram(
         }?.let { d -> val o = base + d; nc.drawText(label, o.x, o.y, pp) }
     }
 
+    android.os.Trace.endSection()
     // Own-ship.
     if (here != null) {
         val o = v.pt(here)
