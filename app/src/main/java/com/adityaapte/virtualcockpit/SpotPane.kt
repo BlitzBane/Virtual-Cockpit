@@ -92,6 +92,7 @@ fun SpotPane(
     LaunchedEffect(light) { renderer.light = light }
     var status by remember { mutableStateOf("") }
     var imagery by remember { mutableStateOf(false) }
+    var airports3d by remember { mutableStateOf(false) }
     val navNow by rememberUpdatedState(nav)
     var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -125,7 +126,7 @@ fun SpotPane(
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
-                status = renderer.status; imagery = renderer.imagery; groundDrawn = renderer.groundDrawn
+                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; groundDrawn = renderer.groundDrawn
                 if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             delay(33)
@@ -291,6 +292,7 @@ fun SpotPane(
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
+            (if (airports3d) "Airports: © OpenStreetMap contributors (ODbL) · " else "") +
             "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
             color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
             maxLines = 2,

@@ -55,6 +55,8 @@ class AeroFeature(
     val name: String? = null,
     /** Pavement width in metres from the OSM width tag, when mapped. */
     val widthM: Double? = null,
+    /** Building height in metres from the OSM height / building:levels tags, when mapped. */
+    val heightM: Double? = null,
 )
 
 class GroundData(val icao: String, val lat: Double, val lon: Double, val features: List<AeroFeature>)
@@ -79,8 +81,13 @@ object GroundStore {
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
         val d = 0.04
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
-        val q = "[out:json][timeout:90];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
-            "node[\"aeroway\"~\"gate|parking_position|holding_position|windsock|navigationaid\"]($bbox););out geom;"
+        val base = "[out:json][timeout:90];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
+            "node[\"aeroway\"~\"gate|parking_position|holding_position|windsock|navigationaid\"]($bbox);"
+        // Plus every building inside the aerodrome boundary, for the 3D airport (heights when mapped).
+        // If a server rejects that part (HTTP 400), the plain aeroway query is used.
+        val full = base + "(way[\"aeroway\"=\"aerodrome\"]($bbox);relation[\"aeroway\"=\"aerodrome\"]($bbox);)->.ad;" +
+            ".ad map_to_area->.aa;way[\"building\"](area.aa););out geom;"
+        var q = full
         // The main Overpass server often answers 429/502/504 when busy: retry with backoff and
         // alternate between public instances (same OSM data).
         var last: Exception? = null
@@ -105,6 +112,7 @@ object GroundStore {
                     file(ctx, icao).writeText(wrapped.toString())
                     return
                 }
+                if (code == 400 && q == full) { q = "$base);out geom;"; continue }
                 if (code != 429 && code !in 500..599) error("Overpass HTTP $code")
                 last = java.io.IOException("Overpass HTTP $code")
             } catch (e: java.io.IOException) {
@@ -117,6 +125,20 @@ object GroundStore {
         throw last ?: java.io.IOException("Overpass unreachable")
     }
 
+    /** ICAO codes of saved airports whose reference point is within [radiusKm] of a point (header read only). */
+    fun savedNear(ctx: Context, lat: Double, lon: Double, radiusKm: Double): List<String> {
+        val files = File(ctx.filesDir, "ground").listFiles { f -> f.name.endsWith(".json") } ?: return emptyList()
+        val re = Regex(""""lat":(-?[0-9.eE+-]+),"lon":(-?[0-9.eE+-]+)""")
+        return files.mapNotNull { f ->
+            runCatching {
+                val head = f.bufferedReader().use { r -> CharArray(512).let { b -> String(b, 0, maxOf(0, r.read(b))) } }
+                val ll = re.find(head)?.let { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }
+                    ?: JSONObject(f.readText()).let { it.getDouble("lat") to it.getDouble("lon") }
+                f.nameWithoutExtension.takeIf { com.adityaapte.virtualcockpit.navmath.distanceNm(lat, lon, ll.first, ll.second) * 1.852 <= radiusKm }
+            }.getOrNull()
+        }
+    }
+
     fun load(ctx: Context, icao: String): GroundData? = runCatching {
         val root = JSONObject(file(ctx, icao).readText())
         val els = root.getJSONObject("osm").getJSONArray("elements")
@@ -124,12 +146,15 @@ object GroundStore {
         for (i in 0 until els.length()) {
             val e = els.getJSONObject(i)
             val tags = e.optJSONObject("tags") ?: continue
-            val kind = tags.optString("aeroway").ifBlank { if (tags.optString("building") == "terminal") "terminal" else "" }
+            val bld = tags.optString("building")
+            val kind = tags.optString("aeroway").ifBlank { if (bld == "terminal") "terminal" else if (bld.isNotBlank() && bld != "no") "building" else "" }
             if (kind.isBlank()) continue
             val name = tags.optString("name").ifBlank { null }
             val ref = tags.optString("ref").ifBlank { null } ?: if (kind == "runway" || kind == "taxiway") null else name
             val width = tags.optString("width").replace(",", ".").let { Regex("""[0-9]+(\.[0-9]+)?""").find(it)?.value?.toDoubleOrNull() }
                 ?.let { w -> if (tags.optString("width").contains("ft", true)) w * 0.3048 else w }?.takeIf { it in 3.0..120.0 }
+            val heightM = (Regex("""[0-9]+(\.[0-9]+)?""").find(tags.optString("height"))?.value?.toDoubleOrNull()
+                ?: tags.optString("building:levels").toDoubleOrNull()?.let { it * 3.5 })?.takeIf { it in 2.0..300.0 }
             fun geom(g: JSONArray) = (0 until g.length()).map { g.getJSONObject(it).let { p -> p.getDouble("lat") to p.getDouble("lon") } }
             when (e.optString("type")) {
                 "node" -> out += AeroFeature(kind, ref, false, listOf(e.getDouble("lat") to e.getDouble("lon")), name, width)
@@ -137,7 +162,7 @@ object GroundStore {
                     val g: JSONArray = e.optJSONArray("geometry") ?: continue
                     val pts = geom(g)
                     if (pts.size < 2) continue
-                    out += AeroFeature(kind, ref, pts.first() == pts.last(), pts, name, width)
+                    out += AeroFeature(kind, ref, pts.first() == pts.last(), pts, name, width, heightM)
                 }
                 "relation" -> {
                     // Multipolygon aprons and terminals: each closed outer ring becomes an area.
@@ -146,7 +171,7 @@ object GroundStore {
                         val m = mem.getJSONObject(k)
                         if (m.optString("role") != "outer") continue
                         val pts = geom(m.optJSONArray("geometry") ?: continue)
-                        if (pts.size >= 4 && pts.first() == pts.last()) out += AeroFeature(kind, ref, true, pts, name, width)
+                        if (pts.size >= 4 && pts.first() == pts.last()) out += AeroFeature(kind, ref, true, pts, name, width, heightM)
                     }
                 }
             }

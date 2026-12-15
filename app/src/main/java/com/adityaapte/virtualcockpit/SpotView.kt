@@ -138,6 +138,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     /** True while satellite imagery is drawn (for the attribution line). */
     @Volatile var imagery = false
         private set
+    /** Synthetic-vision airports from saved OpenStreetMap layouts (SVT phase 1). */
+    private val airport = AirportLayer(ctx)
+    /** True while 3D airports are drawn (for the attribution line). */
+    @Volatile var airports3d = false
+        private set
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
     @Volatile private var ready: TerrainMesh? = null
@@ -341,6 +346,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progSky = program(SKY_VS, SKY_FS)
         progPts = program(PTS_VS, PTS_FS)
         progShadow = program(SHADOW_VS, SHADOW_FS)
+        airport.glInit()
         ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
@@ -530,6 +536,39 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        }
+
+        // Pass 1b: synthetic-vision airports. A near-range depth pass of the terrain first (colour off), so
+        // pavement sits on the ground with fine depth precision and hills still hide what is behind them.
+        val aptOn = m != null && tCount > 0 && Features.isOn(AppFeature.AIRPORT_3D)
+        if (aptOn) airport.update(m!!, m.lat0, m.lon0, m.spanDeg / 2) { la, lo -> m.groundM(la, lo) }
+        airports3d = aptOn && airport.hasGeometry
+        val eyeAgl = (camAlt - (eyeGround ?: g ?: 0.0)).coerceAtLeast(1.0)
+        if (airports3d && eyeAgl < 15_000) {
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+            Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, (eyeAgl * 0.25).coerceIn(0.5, 2000.0).toFloat(), 60_000f)
+            Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+            GLES30.glColorMask(false, false, false, false)
+            GLES30.glUseProgram(progTerrain)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progTerrain, "uVP"), 1, false, vp, 0)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progTerrain, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, VS * 4, 0)
+            GLES30.glDisableVertexAttribArray(1)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+            GLES30.glColorMask(true, true, true, true)
+            val sElA = Math.toRadians(max(night, 8.0)); val sAzA = Math.toRadians(p.sunAzDeg)
+            val sunA = floatArrayOf((cos(sElA) * sin(sAzA)).toFloat(), sin(sElA).toFloat(), (-cos(sElA) * cos(sAzA)).toFloat())
+            val nightK = (1.0 - ((night + 4) / 12).coerceIn(0.0, 1.0)).toFloat()
+            airport.draw(vp, eye, fogM.toFloat(), horizon, dayLight(night), sunA, sunColour(night), nightK)
+            val al = airport.lights
+            if (nightK > 0.05f && al.isNotEmpty()) {
+                val lit = al.copyOf()
+                for (i in 6 until lit.size step 8) lit[i] = nightK
+                drawPoints(lit, vp, fov, additive = true)
+            }
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close).
@@ -886,7 +925,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         return doubleArrayOf(o[0].toDouble(), o[1].toDouble(), o[2].toDouble())
     }
 
-    fun release() { worker.shutdownNow(); detailWorker.shutdownNow() }
+    fun release() { worker.shutdownNow(); detailWorker.shutdownNow(); airport.release() }
 
     private fun fb(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
     private fun ib(a: IntArray): IntBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(a); position(0) }

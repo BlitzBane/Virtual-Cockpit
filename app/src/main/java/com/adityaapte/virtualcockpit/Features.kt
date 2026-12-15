@@ -64,6 +64,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
     LIVEATC("LiveATC button", "Internet", "Not shown"),
     SPOT_VIEW("3D spot view of the aircraft over terrain", "Display", "Not shown"),
+    AIRPORT_3D("3D airports in the 3D view (runway markings, taxiways, buildings, lights) from saved OpenStreetMap layouts", "Flight Pack", "Terrain only"),
     SATELLITE("Satellite imagery in the 3D view and Flight Pack (Sentinel-2, about 0.3 MB per degree square)", "Flight Pack", "Terrain colours"),
 }
 
