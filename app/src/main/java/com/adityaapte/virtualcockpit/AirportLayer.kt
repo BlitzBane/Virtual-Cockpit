@@ -15,6 +15,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * pavement with ICAO markings painted by the shader, extruded terminals / hangars / buildings, and
  * runway and taxiway lights at night. No new downloads; airports without saved data simply show none.
  */
+/**
+ * Aircraft reference height (m) on the 3 deg path to the drawn PAPI lined up with a lat/lon, from the last airport
+ * build; used by the APPROACH DEMO so it flies the PAPI box itself (build 253 read 3.39 deg at 960 m).
+ */
+object AirportGlide {
+    @Volatile var ref: ((Double, Double) -> Double?)? = null
+}
+
 class AirportLayer(private val ctx: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
@@ -27,13 +35,6 @@ class AirportLayer(private val ctx: Context) {
     private var prog = 0
     /** The bundled CC0 scenery kit: facade textures for walls, models for towers, windsocks and PAPIs. */
     private val kit = SceneryKit(ctx)
-    companion object {
-        /**
-         * Aircraft reference height (m) on the 3 deg path to the drawn PAPI lined up with a lat/lon, from the last
-         * airport build; used by the APPROACH DEMO so it flies the PAPI box itself (build 253 read 3.39 deg at 960 m).
-         */
-        @Volatile var glideRef: ((Double, Double) -> Double?)? = null
-    }
     @Volatile private var kitDecoded: SceneryKit.Decoded? = null
     private var kitRequested = false
     private var props: List<AirportMesh.Prop> = emptyList()
@@ -76,7 +77,7 @@ class AirportLayer(private val ctx: Context) {
                 airports = ids.sorted()
                 val built = AirportMesh.build(parts, lat0, lon0, ground)
                 val papis = built.props.filter { it.papiDeg > 0 }
-                glideRef = if (papis.isEmpty()) null else { la, lo ->
+                AirportGlide.ref = if (papis.isEmpty()) null else { la, lo ->
                     val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)
                     AirportMesh.glideRefAltM(papis, x, z)
                 }
