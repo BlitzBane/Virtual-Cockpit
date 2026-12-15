@@ -120,14 +120,22 @@ fun rememberFrameTick(active: Boolean, minFrameMs: Long = 16L): State<Long> {
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
         val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-        var last = 0L
+        var lastSlot = -1L
         while (true) {
-            withFrameNanos { }
-            val now = SystemClock.elapsedRealtime()
+            val frameNs = withFrameNanos { it }
             // Battery saver: half rate.
             val step = if (pm.isPowerSaveMode) minFrameMs * 2 else minFrameMs
-            if (now - last >= step) { last = now; tick.longValue = now }
+            // Ticks fall on shared frame-clock slots, so every 30 Hz redraw (diagram, HUD, map camera) lands in
+            // the SAME vsync. Fold trace build 248: separate timers drew 47 UI frames/s for nominal 30 Hz content.
+            val slot = UiClock.slot(frameNs, step)
+            if (slot != lastSlot) { lastSlot = slot; tick.longValue = SystemClock.elapsedRealtime() }
         }
     }
     return tick
+}
+
+/** Shared redraw clock: slots are 1/hz of a second of frame time, so 30 Hz and 15 Hz slots share boundaries. */
+object UiClock {
+    fun hz(ms: Long): Long = when (ms) { 16L -> 60L; 33L -> 30L; 66L -> 15L; else -> (1000L / ms.coerceAtLeast(1L)).coerceAtLeast(1L) }
+    fun slot(frameNs: Long, ms: Long): Long = frameNs * hz(ms) / 1_000_000_000L
 }
