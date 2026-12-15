@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.adityaapte.virtualcockpit.navForUi
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,7 +62,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     remember { NightDimmer.load(ctx); true }
-    val nav by flight.nav.collectAsState()
+    val nav by flight.navForUi()
     val route = rememberRouteController(flight, nav)
     val navUi = route.navUi(nav)
     LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
