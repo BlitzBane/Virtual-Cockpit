@@ -2,6 +2,9 @@ package com.adityaapte.virtualcockpit
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.transform
 
 /**
  * Debug-build-only launch extras for the CI emulator smoke test (tools/smoke). Release builds ignore them.
@@ -59,4 +62,18 @@ object Recomp {
             counts.clear(); last = now
         }
     }
+}
+
+/**
+ * The nav state for the UI, at most every [periodMs] (latest value, no added delay). The source publishes on every
+ * sensor and GPS event (12-30+ a second), and each publish recomposed the whole screen: on CHARTS composition cost
+ * more than drawing (smoke build 239: ui 9.3 ms vs draw 5.7 ms a frame). Motion stays smooth because the moving
+ * displays interpolate per frame (NavSmoother).
+ */
+@androidx.compose.runtime.Composable
+fun com.adityaapte.virtualcockpit.flightdata.FlightDataSource.navForUi(periodMs: Long = 66L): androidx.compose.runtime.State<com.adityaapte.virtualcockpit.flightdata.NavData> {
+    val flow = androidx.compose.runtime.remember(this) {
+        nav.conflate().transform { emit(it); kotlinx.coroutines.delay(periodMs) }
+    }
+    return flow.collectAsState(initial = nav.value)
 }

@@ -79,7 +79,7 @@ fun AppRoot(
     Recomp.hit("approot")
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
-    val nav by flight.nav.collectAsState()
+    val nav by flight.navForUi()
 
     var section by rememberSaveable { mutableStateOf(Section.FLY) }
     var coverPane by rememberSaveable { mutableStateOf(TestHooks.pane?.let { n -> CoverPane.entries.firstOrNull { it.name == n } } ?: CoverPane.PFD) }
