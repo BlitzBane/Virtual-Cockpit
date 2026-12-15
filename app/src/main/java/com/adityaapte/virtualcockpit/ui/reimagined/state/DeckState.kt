@@ -65,8 +65,18 @@ class DeckController(initial: DeckUiState = DeckUiState()) {
         private set
 
     fun selectLens(l: Lens) { if (!state.locked) state = state.copy(lens = l, drawerOpen = false, sheet = ActiveSheet.None) }
-    fun selectDeck(d: DeckMode) { if (!state.locked) state = state.copy(lens = Lens.FLY, deck = d) }
-    fun selectRightDeck(d: DeckMode) { if (!state.locked) state = state.copy(rightDeck = d) }
+    // Picking what the other half already shows swaps the halves, so the unfolded deck never shows the same
+    // pane twice (tapping MAP set both halves to MAP, Fold test build 250).
+    fun selectDeck(d: DeckMode) {
+        if (state.locked) return
+        state = if (d == state.rightDeck && d != state.deck) state.copy(lens = Lens.FLY, deck = d, rightDeck = state.deck)
+        else state.copy(lens = Lens.FLY, deck = d)
+    }
+    fun selectRightDeck(d: DeckMode) {
+        if (state.locked) return
+        state = if (d == state.deck && d != state.rightDeck) state.copy(lens = Lens.FLY, rightDeck = d, deck = state.rightDeck)
+        else state.copy(lens = Lens.FLY, rightDeck = d)
+    }
     fun swapDecks() { state = state.copy(deck = state.rightDeck, rightDeck = state.deck) }
     fun open(sheet: ActiveSheet, detent: SheetDetent = sheet.defaultDetent()) {
         if (state.locked) return

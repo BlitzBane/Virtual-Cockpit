@@ -459,10 +459,11 @@ private fun SelectedFlight(
         // itself once, on an unmetered network (Wi-Fi) only, when nothing of the pack is on the phone yet.
         // Keyed on the airports, not only the plan id: a plan made in steps (From first, To later) started its
         // pack for the first airport only and then sat at 4/10 (Fold test, build 233).
-        val packKey = "${p.id}|${p.from.ident}|${p.to.ident}|${p.flight}"
+        val packKey = FlightPackDownloader.packKey(p)
         LaunchedEffect(packKey, pack.running) {
-            if (pack.done < pack.steps.size && pack.failed == 0 && !pack.running &&
-                FlightPackDownloader.autoStartOnce(packKey) && unmeteredNetwork(ctx))
+            // Wi-Fi is checked before the one-time key is used up (off Wi-Fi it used to be spent for good).
+            if (pack.done < pack.steps.size && pack.failed == 0 && !pack.running && unmeteredNetwork(ctx) &&
+                FlightPackDownloader.autoStartOnce(packKey))
                 FlightPackDownloader.start(ctx, p)
         }
         pack.steps.forEach { s ->

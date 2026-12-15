@@ -56,6 +56,9 @@ fun CommandPill(
     onDemo: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Unfolded dual deck: the right half's pane, picked from the same ☰ menu. Null = one deck. */
+    rightDeck: DeckMode? = null,
+    onRightDeck: (DeckMode) -> Unit = {},
 ) {
     val t = G.t
     var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -94,7 +97,6 @@ fun CommandPill(
             Lens.entries.forEach { l ->
                 Seg(l.label, l == lens, Modifier.width(GlassTouch.pillLensWidth)) { touch(); onLens(l) }
             }
-            if (lens == Lens.FLY) DeckMode.entries.forEach { d -> Seg(d.label, d == deck, Modifier.widthIn(min = 52.dp)) { touch(); onDeck(d) } }
         } else {
             // Cover screen / narrow (TAXI and ⋯ used to fall off the bar): one lens button and one deck
             // button, each opening a short list.
@@ -104,10 +106,22 @@ fun CommandPill(
                     Lens.entries.forEach { l -> DropdownMenuItem(text = { Text(l.label) }, onClick = { lensMenu = false; onLens(l) }) }
                 }
             }
-            if (lens == Lens.FLY) Box {
-                Seg(deck.label + " ▾", true, Modifier.widthIn(min = 64.dp)) { touch(); deckMenu = true }
-                DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false }) {
-                    DeckMode.entries.forEach { d -> DropdownMenuItem(text = { Text(d.label) }, onClick = { deckMenu = false; onDeck(d) }) }
+        }
+        // One pane menu in every layout, like the standard shell's ☰ pill (Aditya's item 8: menu navigation,
+        // no swipes). Unfolded it lists both halves.
+        if (lens == Lens.FLY) Box {
+            val label = "☰ " + deck.label + (rightDeck?.let { " | " + it.label } ?: "") + " ▾"
+            Seg(label, true, Modifier.widthIn(min = 72.dp)) { touch(); deckMenu = true }
+            DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false }) {
+                if (rightDeck != null) DropdownMenuItem(text = { Text("LEFT PANE", style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
+                DeckMode.entries.forEach { d ->
+                    DropdownMenuItem(text = { Text((if (d == deck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onDeck(d) })
+                }
+                if (rightDeck != null) {
+                    DropdownMenuItem(text = { Text("RIGHT PANE", style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
+                    DeckMode.entries.forEach { d ->
+                        DropdownMenuItem(text = { Text((if (d == rightDeck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onRightDeck(d) })
+                    }
                 }
             }
         }
@@ -120,11 +134,8 @@ fun CommandPill(
             onDragStart = { dx = 0f; dy = 0f; touch() },
             onDrag = { ch, d -> ch.consume(); dx += d.x; dy += d.y },
             onDragEnd = {
+                // Swipe up opens the drawer. Sideways swipes no longer change the pane (menu only, item 8).
                 if (dy < -60f && abs(dy) > abs(dx)) onDrawer()
-                else if (lens == Lens.FLY && abs(dx) > 80f) {
-                    val all = DeckMode.entries
-                    onDeck(all[(all.indexOf(deck) + (if (dx < 0) 1 else -1) + all.size) % all.size])
-                }
             }
         )
     }

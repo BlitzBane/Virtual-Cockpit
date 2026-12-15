@@ -52,4 +52,14 @@ class DeckStateTest {
         val hud = DeckController(DeckUiState(deck = DeckMode.HUD))
         hud.onPhaseEdge(FlightPhase.PREFLIGHT, FlightPhase.TAXI, true, false, false); assertEquals(DeckMode.HUD, hud.state.deck)
     }
+
+    @Test fun pickingTheOtherHalfsPaneSwapsInsteadOfDuplicating() {
+        val c = DeckController()  // HUD | MAP
+        c.selectDeck(DeckMode.MAP)
+        assertEquals(DeckMode.MAP, c.state.deck); assertEquals(DeckMode.HUD, c.state.rightDeck)
+        c.selectRightDeck(DeckMode.MAP)
+        assertEquals(DeckMode.HUD, c.state.deck); assertEquals(DeckMode.MAP, c.state.rightDeck)
+        c.selectRightDeck(DeckMode.TAXI)
+        assertEquals(DeckMode.HUD, c.state.deck); assertEquals(DeckMode.TAXI, c.state.rightDeck)
+    }
 }
