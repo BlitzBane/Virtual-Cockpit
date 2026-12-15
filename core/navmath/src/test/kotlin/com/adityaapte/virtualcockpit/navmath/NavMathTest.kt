@@ -203,4 +203,18 @@ class SelectorTest {
         assertFalse(s.pressurised)
         assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 50.0, null))
     }
+
+    @Test
+    fun resetAfterDemoHoldsNothing() {
+        val s = AltitudeSelector()
+        // DEMO at 2,000 ft against a real bench barometer latches the cabin rule.
+        s.select(AltitudeMode.AUTO, 30.0, 2000.0)
+        assertTrue(s.pressurised)
+        s.reset()
+        // Demo stopped, no fix indoors: nothing to show (the HUD showed ALT 500 GPS here, build 240).
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 30.0, null))
+        assertFalse(s.holding)
+        s.reset()
+        assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.AUTO, null, null))
+    }
 }

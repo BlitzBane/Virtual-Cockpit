@@ -35,6 +35,13 @@ class AltitudeSelector(
     var holding = false
         private set
 
+    /**
+     * Forgets the cabin latch and the held GPS value. Called when DEMO starts or stops: demo altitudes
+     * against the real barometer set the latch, and the last demo altitude was then "held" with no fix
+     * (HUD showed ALT 500 GPS on the bench, Fold test build 240).
+     */
+    fun reset() { pressurised = false; lastGpsFt = null; holding = false; current = AltitudeSource.NONE }
+
     fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?): AltitudeSource {
         if (gpsFt != null) {
             lastGpsFt = gpsFt

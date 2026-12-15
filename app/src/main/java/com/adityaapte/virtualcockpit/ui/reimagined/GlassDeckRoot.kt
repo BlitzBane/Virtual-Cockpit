@@ -113,6 +113,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val nearNow by rememberUpdatedState(nearRouteAirport)
     val toNow by rememberUpdatedState(to?.ident)
     var dual by remember { mutableStateOf(false) }
+    var chartsAutoFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
             val edge = debouncer.feed(phaseOf(inputs), android.os.SystemClock.elapsedRealtime())
@@ -123,8 +124,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 if (next == FlightPhase.PREFLIGHT) wasAirborne = false
                 // Legacy GROUND needed a saved taxi map near a route airport: keep that gate.
                 val gated = next != FlightPhase.TAXI || nearNow
-                val charts = toNow?.let { ChartStore.list(ctx, it).isNotEmpty() } == true
+                // The ILS chart opens by itself once per destination (it reopened on every DEMO approach, build 240).
+                val charts = toNow?.let { it != chartsAutoFor && ChartStore.list(ctx, it).isNotEmpty() } == true
                 if (gated) deck.onPhaseEdge(prev, next, autoSwitchPanes(ctx), charts, dual)
+                if (next == FlightPhase.APPROACH && deck.state.sheet is ActiveSheet.Charts) chartsAutoFor = toNow
             }
             delay(1_000)
         }
@@ -281,6 +284,13 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 else -> GlassSheet(
                     title = sheet.title, detent = s.detent, onDetent = { deck.setDetent(it) },
                     onDismiss = { deck.dismissSheet() }, rail = dual,
+                    // Sheets stop short of the Command Pill, so the nav is never covered (build 240: the
+                    // auto-opened ILS chart hid it). Vertical pill in compact landscape: keep its column free.
+                    modifier = when {
+                        !hasPermission || s.locked -> Modifier
+                        compactLand -> Modifier.padding(end = GlassTouch.pillHeight + GlassTouch.edgeInset + 8.dp)
+                        else -> Modifier.padding(bottom = GlassTouch.pillHeight + GlassTouch.edgeInset + 8.dp)
+                    },
                 ) {
                     val m = Modifier.fillMaxSize()
                     when (sheet) {

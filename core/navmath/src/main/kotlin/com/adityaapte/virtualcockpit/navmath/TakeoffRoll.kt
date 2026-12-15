@@ -19,6 +19,8 @@ class TakeoffRollTracker(
     private var seenSlow = false
     private var fastSinceS: Double? = null
 
+    fun reset() { climbed = false; seenSlow = false; fastSinceS = null }
+
     fun update(tS: Double, gsKt: Double?, vsFpm: Double?, altFt: Double?): Boolean {
         if (gsKt == null) return false
         if (gsKt < slowKt) { climbed = false; fastSinceS = null; seenSlow = true; return false }
@@ -42,22 +44,33 @@ class LandingRollTracker(
     private val slowKt: Double = 30.0,
     private val maxKt: Double = 200.0,
     private val decelKtS: Double = 2.5,
+    /** A roll ends when the altitude rises this far above the touchdown altitude (DEMO loop jump, go-around). */
+    private val riseFt: Double = 300.0,
 ) {
     private var descended = false
     private var rolling = false
+    private var rollAltFt: Double? = null
     private val hist = ArrayDeque<Pair<Double, Double>>()
+
+    fun reset() { descended = false; rolling = false; rollAltFt = null; hist.clear() }
 
     fun update(tS: Double, gsKt: Double?, vsFpm: Double?, altFt: Double?): Boolean {
         if (gsKt == null) return rolling
         hist.addLast(tS to gsKt)
         while (hist.size > 2 && tS - hist.first().first > 3.0) hist.removeFirst()
         val vs = vsFpm ?: 0.0
-        if (gsKt < slowKt) { descended = false; rolling = false; return false }
-        if (vs > 500.0) { descended = false; rolling = false; return false }
+        if (gsKt < slowKt) { reset(); return false }
+        if (vs > 500.0) { descended = false; rolling = false; rollAltFt = null; return false }
+        // The DEMO loop jumps from the rollout back to 2,000 ft and LANDED lingered ~20 s (Fold test build 240):
+        // a climb away from the touchdown altitude, or speed above the roll limit, ends the roll at once.
+        val ra = rollAltFt
+        if (rolling && ((altFt != null && ra != null && altFt > ra + riseFt) || gsKt > maxKt)) {
+            descended = false; rolling = false; rollAltFt = null; return false
+        }
         if (vs < -300.0 && (altFt ?: Double.MAX_VALUE) < lowFt) descended = true
         if (!rolling && descended && vs > -150.0 && gsKt <= maxKt) {
             val (t0, g0) = hist.first()
-            if (tS - t0 >= 2.5 && (g0 - gsKt) / (tS - t0) > decelKtS) rolling = true
+            if (tS - t0 >= 2.5 && (g0 - gsKt) / (tS - t0) > decelKtS) { rolling = true; rollAltFt = altFt }
         }
         return rolling
     }

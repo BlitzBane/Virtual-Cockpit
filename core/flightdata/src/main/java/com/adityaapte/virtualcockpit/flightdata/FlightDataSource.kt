@@ -607,6 +607,11 @@ class FlightDataSource(context: Context) {
     private val rollTracker = com.adityaapte.virtualcockpit.navmath.TakeoffRollTracker()
     private val landingTracker = com.adityaapte.virtualcockpit.navmath.LandingRollTracker()
 
+    /** DEMO values must not leak into real flight state (altitude hold, cabin latch, phase trackers) or back. */
+    private fun resetDerived() {
+        altitudeSelector.reset(); rollTracker.reset(); landingTracker.reset()
+    }
+
     private fun onLocation(loc: Location, fromGnss: Boolean) {
         val nowMs = SystemClock.elapsedRealtime()
         if (fromGnss) {
@@ -1069,6 +1074,7 @@ class FlightDataSource(context: Context) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
+        resetDerived()
         val gs = 250 * 0.514444
         val g = 9.80665
         fun rateFor(bankDeg: Double) = Math.toDegrees(g * kotlin.math.tan(Math.toRadians(bankDeg)) / gs)
@@ -1169,6 +1175,7 @@ class FlightDataSource(context: Context) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
+        resetDerived()
         mainHandler.postDelayed({ updateKeepAlive() }, 1500)
         val kt = 0.514444
         val cycle = 155.0
@@ -1248,6 +1255,7 @@ class FlightDataSource(context: Context) {
         demoStoppedMs = SystemClock.elapsedRealtime()
         demoJob?.cancel()
         demoJob = null
+        resetDerived()
         publish { it.copy(isDemo = false) }
         if (uiVisible || recorder.isRecording) start()
         updateKeepAlive()

@@ -65,6 +65,7 @@ fun OpticalHudOverlay(
     val attOk = nav.attitudeSource != AttitudeSource.NONE && nav.pitchDeg != null && nav.rollDeg != null
     val hdgOk = nav.headingSource != HeadingSource.NONE && nav.displayHeadingMagDeg != null
     val altOk = nav.altitudeSource != AltitudeSource.NONE && nav.indicatedAltitudeFt != null
+    val held = altOk && nav.altitudeHeld
     val gs = nav.groundSpeedKt
     val numStyle = GlassType.numeral.copy(color = ink)
     val microStyle = GlassType.microNumeral.copy(color = t.inkDim)
@@ -123,7 +124,7 @@ fun OpticalHudOverlay(
             } else flag(this, Offset(c.x, hy + 20f), "HDG", t.alert, tm)
             // ── Ribbons ──
             ribbon(this, Offset(w * 0.08f, c.y), h * 0.5f, gs, 10.0, ink, tm, microStyle)
-            if (altOk) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, ink, tm, microStyle)
+            if (altOk) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, if (held) t.caution else ink, tm, microStyle)
             else flag(this, Offset(w * 0.88f, c.y), "ALT", t.alert, tm)
             // ── VSI needle (right of alt) ──
             nav.vsiFpm?.let { vs ->
@@ -135,16 +136,17 @@ fun OpticalHudOverlay(
         }
         // Readout drums with tap targets (48 dp+)
         Readout(HudFormat.spd(gs), "GS KT", Modifier.align(Alignment.CenterStart).padding(start = 8.dp), numStyle)
-        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", "ALT · ${nav.qnhHpa.roundToInt()}",
+        // A held GPS altitude (no fix in a pressurised cabin) is amber and tagged HOLD, never shown as live.
+        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", if (held) "ALT HOLD" else "ALT · ${nav.qnhHpa.roundToInt()}",
             Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onAltTap)
-                .semantics { contentDescription = "Altitude, set QNH" }, if (altOk) numStyle else numStyle.copy(color = t.alert))
+                .semantics { contentDescription = "Altitude, set QNH" }, when { !altOk -> numStyle.copy(color = t.alert); held -> numStyle.copy(color = t.caution); else -> numStyle })
         Readout(if (hdgOk) HudFormat.hdg(nav.displayHeadingMagDeg) else "✕", if (nav.headingSource == HeadingSource.TRACK) "TRK" else "HDG",
             Modifier.align(Alignment.TopCenter).padding(top = 46.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onHeadingTap)
                 .semantics { contentDescription = "Heading, open FMS" }, if (hdgOk) numStyle else numStyle.copy(color = t.alert))
         if (!declutter) Text(
-            "ATT ${nav.attitudeSource.name} · ALT ${nav.altitudeSource.name} · HDG ${nav.headingSource.name} · VS ${HudFormat.vs(nav.vsiFpm)}",
+            "ATT ${nav.attitudeSource.name} · ALT ${if (held) "GPS HOLD" else nav.altitudeSource.name} · HDG ${nav.headingSource.name} · VS ${HudFormat.vs(nav.vsiFpm)}",
             style = GlassType.capsule, color = t.inkDim,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
                 .glass(GlassShapes.chip, GlassElevation.E1).heightIn(min = 32.dp)

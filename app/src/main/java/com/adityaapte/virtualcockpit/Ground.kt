@@ -70,6 +70,10 @@ object GroundStore {
         "https://overpass.private.coffee/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
     )
+    private const val DEADLINE_S = 50L
+    private val DEADLINE = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "overpass-deadline").apply { isDaemon = true }
+    }
     private fun file(ctx: Context, icao: String) = File(File(ctx.filesDir, "ground").apply { mkdirs() }, "${icao.uppercase()}.json")
 
     fun has(ctx: Context, icao: String) = file(ctx, icao).isFile
@@ -96,6 +100,9 @@ object GroundStore {
                 setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             }
+            // readTimeout is per read: a server that trickles bytes kept the VOMD step at "Fetching from
+            // OpenStreetMap…" for good (Fold test build 240). A hard deadline per server ends it.
+            val kill = DEADLINE.schedule({ conn.disconnect() }, DEADLINE_S, java.util.concurrent.TimeUnit.SECONDS)
             try {
                 conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
                 val code = conn.responseCode
@@ -113,7 +120,7 @@ object GroundStore {
                 last = e
             } catch (e: org.json.JSONException) {
                 last = java.io.IOException("Overpass sent a broken answer")
-            } finally { conn.disconnect() }
+            } finally { kill.cancel(false); conn.disconnect() }
             if (attempt < SERVERS.size - 1) Thread.sleep(2000L)
         }
         throw last ?: java.io.IOException("Overpass unreachable")
