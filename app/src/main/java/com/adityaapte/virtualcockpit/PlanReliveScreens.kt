@@ -455,6 +455,12 @@ private fun SelectedFlight(
         }, color = if (navOn) Av.amber else Av.dim, fontSize = AvType.base)
 
         Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
+        // A new plan used to sit at "PACK 1/11" until the button was tapped (Fold test, build 225): start it by
+        // itself once, on an unmetered network (Wi-Fi) only, when nothing of the pack is on the phone yet.
+        LaunchedEffect(p.id) {
+            if (pack.done <= 1 && !pack.running && FlightPackDownloader.autoStartOnce(p.id) && unmeteredNetwork(ctx))
+                FlightPackDownloader.start(ctx, p)
+        }
         pack.steps.forEach { s ->
             val (mark, col) = when (s.st) {
                 FlightPackDownloader.St.DONE -> "✓" to Av.green
@@ -608,3 +614,11 @@ private fun Label(t: String) =
 
 @Composable
 private fun Card(content: @Composable () -> Unit) = AvCard { content() }
+
+/** True on Wi-Fi or Ethernet (not a phone data plan): automatic downloads only then. */
+internal fun unmeteredNetwork(ctx: android.content.Context): Boolean = runCatching {
+    val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+}.getOrDefault(false)

@@ -86,7 +86,7 @@ fun OpticalHudOverlay(
                             val half = if (deg % 10 == 0) w * 0.08f else w * 0.04f
                             drawLine(ink.copy(alpha = 0.6f), Offset(c.x - half, y), Offset(c.x - half * 0.35f, y), stroke * 0.8f)
                             drawLine(ink.copy(alpha = 0.6f), Offset(c.x + half * 0.35f, y), Offset(c.x + half, y), stroke * 0.8f)
-                            if (deg % 10 == 0) drawText(tm, "${kotlin.math.abs(deg)}", Offset(c.x + half + 6f, y - 14f), microStyle)
+                            if (deg % 10 == 0) hudText(tm, "${kotlin.math.abs(deg)}", Offset(c.x + half + 6f, y - 14f), microStyle)
                         }
                     }
                 }
@@ -116,7 +116,7 @@ fun OpticalHudOverlay(
                     drawLine(ink.copy(alpha = 0.7f), Offset(x, hy), Offset(x, hy + if (major) 14f else 7f), stroke)
                     if (((d % 30) + 30) % 30 == 0.0) {
                         val v = (((d.roundToInt() % 360) + 360) % 360) / 10
-                        drawText(tm, when (v) { 0 -> "N"; 9 -> "E"; 18 -> "S"; 27 -> "W"; else -> v.toString() }, Offset(x - 8f, hy + 16f), microStyle)
+                        hudText(tm, when (v) { 0 -> "N"; 9 -> "E"; 18 -> "S"; 27 -> "W"; else -> v.toString() }, Offset(x - 8f, hy + 16f), microStyle)
                     }
                     d += 5
                 }
@@ -168,7 +168,7 @@ private fun flag(s: DrawScope, at: Offset, text: String, color: Color, tm: andro
     val r = 14.dp.toPx()
     drawLine(color, Offset(at.x - r, at.y - r), Offset(at.x + r, at.y + r), 3.dp.toPx())
     drawLine(color, Offset(at.x + r, at.y - r), Offset(at.x - r, at.y + r), 3.dp.toPx())
-    drawText(tm, text, Offset(at.x - r, at.y + r + 4f), GlassType.capsule.copy(color = color))
+    hudText(tm, text, Offset(at.x - r, at.y + r + 4f), GlassType.capsule.copy(color = color))
 }
 
 private fun ribbon(s: DrawScope, center: Offset, height: Float, value: Double?, step: Double, ink: Color,
@@ -181,8 +181,20 @@ private fun ribbon(s: DrawScope, center: Offset, height: Float, value: Double?, 
         val y = center.y - ((m - v).toFloat() * pxPer)
         if (kotlin.math.abs(y - center.y) > 28f) {
             drawLine(ink.copy(alpha = 0.55f), Offset(center.x - 6f, y), Offset(center.x + 6f, y), 1.dp.toPx())
-            if (((m / step).roundToInt()) % 2 == 0) drawText(tm, m.roundToInt().toString(), Offset(center.x + 10f, y - 14f), style)
+            if (((m / step).roundToInt()) % 2 == 0) hudText(tm, m.roundToInt().toString(), Offset(center.x + 10f, y - 14f), style)
         }
         m += step
     }
+}
+
+/**
+ * Draws text measured without constraints. The measurer overload of drawText derives
+ * maxWidth/maxHeight from (canvas size - topLeft), which goes negative when a label sits
+ * past the edge inside a rotate/translate and throws "maxWidth must be >= minWidth".
+ */
+private fun DrawScope.hudText(
+    tm: androidx.compose.ui.text.TextMeasurer, text: String, topLeft: Offset, style: TextStyle,
+) {
+    if (!topLeft.x.isFinite() || !topLeft.y.isFinite()) return
+    drawText(tm.measure(text, style, softWrap = false, maxLines = 1), topLeft = topLeft)
 }

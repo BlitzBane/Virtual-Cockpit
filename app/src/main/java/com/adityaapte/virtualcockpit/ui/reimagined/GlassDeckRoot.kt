@@ -195,6 +195,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
         LaunchedEffect(layout) { flight.setTabletop(layout == FlyLayout.TABLETOP) }
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Compact landscape puts the command pill on the right edge as a rail: keep the decks out from under it
+            // (it covered the HUD ALT tape and readout on the cover screen, Fold test build 225).
+            val railPad = if (compactLand && hasPermission && !s.locked) GlassTouch.pillLensWidth + 16.dp else 0.dp
+            Box(Modifier.fillMaxSize().padding(end = railPad)) {
             if (!hasPermission) {
                 PermissionGate(onRequestPermission)
             } else when (s.lens) {
@@ -230,6 +234,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     }
                     else -> world(s.deck, Modifier.fillMaxSize())
                 }
+            }
             }
 
             // ── Pill ──

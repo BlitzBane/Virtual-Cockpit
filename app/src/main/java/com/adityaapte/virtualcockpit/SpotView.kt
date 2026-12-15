@@ -110,6 +110,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var pitchOff = 12.0
     private var zoom = 1.0
     private var towerAt: DoubleArray? = null   // world lat, lon, alt of the tower camera
+    private var towerLow = false               // tower placed for an aircraft near the ground
 
     fun orbitBy(dxDeg: Double, dyDeg: Double) { yawOff = (yawOff + dxDeg) % 360.0; pitchOff = (pitchOff + dyDeg).coerceIn(-10.0, 89.0) }
     fun zoomBy(f: Double) { zoom = (zoom / f).coerceIn(0.25, 12.0) }
@@ -428,10 +429,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             }
             SpotView.Cam.TOWER -> {
                 var t = towerAt
-                if (t == null || com.adityaapte.virtualcockpit.navmath.distanceNm(t[0], t[1], p.lat, p.lon) > 15.0) {
-                    // Spotter position 2.5 km to the right of the track, slightly ahead, below the aircraft.
-                    val g = com.adityaapte.virtualcockpit.navmath.destinationPoint(p.lat, p.lon, hdg + 60, 2500.0)
-                    t = doubleArrayOf(g.lat, g.lon, max(30.0, p.altM - 400.0)); towerAt = t
+                // Near the ground (Fold test, build 225: stripes and a dark silhouette on the ground) the old spotter
+                // stood 2.5 km away at 30 m above sea level, i.e. at ground level: a 2 deg lens skimming the terrain.
+                // Low: a tower-like spot 400 m to the side, 35 m above its own ground. High: the 2.5 km spotter,
+                // heights now above the ground rather than above sea level.
+                val gPlane = m?.groundM(p.lat, p.lon)
+                val low = gPlane == null || p.altM - gPlane < 300.0
+                val maxNm = if (low) 1.0 else 15.0
+                if (t == null || towerLow != low || com.adityaapte.virtualcockpit.navmath.distanceNm(t[0], t[1], p.lat, p.lon) > maxNm) {
+                    val g = com.adityaapte.virtualcockpit.navmath.destinationPoint(p.lat, p.lon, hdg + 60, if (low) 400.0 else 2500.0)
+                    val gSpot = m?.groundM(g.lat, g.lon) ?: gPlane ?: (p.altM - 30.0)
+                    val alt = if (low) gSpot + 35.0 else max(gSpot + 30.0, p.altM - 400.0)
+                    t = doubleArrayOf(g.lat, g.lon, alt); towerAt = t; towerLow = low
                 }
                 eye[0] = (t[1] - lon0) * mPerDegLon(lat0); eye[1] = t[2]; eye[2] = -(t[0] - lat0) * mPerDegLat
                 val dist = sqrt((eye[0] - ax) * (eye[0] - ax) + (eye[1] - ay) * (eye[1] - ay) + (eye[2] - az) * (eye[2] - az))

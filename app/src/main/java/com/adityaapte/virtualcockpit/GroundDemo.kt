@@ -1,0 +1,56 @@
+package com.adityaapte.virtualcockpit
+
+import android.content.Context
+import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.NavData
+import com.adityaapte.virtualcockpit.navmath.destinationPoint
+import com.adityaapte.virtualcockpit.navmath.distanceNm
+import com.adityaapte.virtualcockpit.navmath.initialBearingDeg
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Starts the ground demo (taxi, take-off roll, climb) at the departure airport of the active route, else at the
+ * airport nearest the last position. The runway comes from the saved OpenStreetMap ground data (exact
+ * centreline), else from the airport database (reference point and runway heading, so the roll may run beside
+ * the real runway). Field elevation comes from the terrain tiles when they are on the phone.
+ * Returns a short description for a toast, or null when no airport was found.
+ */
+object GroundDemo {
+    suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData): String? = withContext(Dispatchers.IO) {
+        val repo = AirportRepository.get(ctx)
+        val icao = nav.directTo.from?.ident?.takeIf { it != "POS" }
+            ?: FlightPlanStore.all(ctx).firstOrNull { it.to.ident == nav.directTo.to?.ident }?.from?.ident
+            ?: run {
+                val la = nav.lat; val lo = nav.lon
+                if (la == null || lo == null) null
+                else repo.nearestAirports(la, lo, count = 1, radiusDeg = 1.0).firstOrNull()?.first?.icao
+            }
+            ?: return@withContext null
+
+        // 1. OSM runway centreline from the Flight Pack: longest one, start at its first point.
+        val osm = runCatching { GroundStore.load(ctx, icao) }.getOrNull()?.features
+            ?.filter { it.kind == "runway" && !it.closed && it.pts.size >= 2 }
+            ?.maxByOrNull { distanceNm(it.pts.first().first, it.pts.first().second, it.pts.last().first, it.pts.last().second) }
+        var start: Pair<Double, Double>? = null
+        var hdg = 0.0
+        var src = ""
+        if (osm != null) {
+            val a = osm.pts.first(); val b = osm.pts.last()
+            start = a; hdg = initialBearingDeg(a.first, a.second, b.first, b.second)
+            src = "runway ${osm.ref ?: ""}".trim()
+        } else {
+            val d = repo.getDetailsByIcao(icao) ?: return@withContext null
+            val rwy = d.runways.firstOrNull { it.closed != 1 && it.le_heading_degT != null }
+            hdg = rwy?.le_heading_degT ?: 0.0
+            val halfM = (rwy?.length_ft ?: 6000) * 0.3048 / 2
+            val p = destinationPoint(d.airport.lat, d.airport.lon, hdg + 180.0, halfM)
+            start = p.lat to p.lon
+            src = rwy?.le_ident?.let { "runway $it (approx.)" } ?: "airport reference point"
+        }
+        val s = start ?: return@withContext null
+        val elevM = runCatching { DemTiles.elevationsFt(ctx, listOf(s))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
+        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg) }
+        "GROUND DEMO · $icao $src"
+    }
+}

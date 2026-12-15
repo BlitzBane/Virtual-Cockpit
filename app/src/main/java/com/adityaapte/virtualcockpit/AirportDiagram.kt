@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -246,6 +247,21 @@ private class DiagramModel(
 
     val centre get() = ((bounds[0] + bounds[2]) / 2) to ((bounds[1] + bounds[3]) / 2)
 
+    // Per-frame cost (Fold test, build 225: TAXI 27% / CHARTS 32% janky frames at 30 Hz): every frame rebuilt
+    // thousands of screen-space paths, searched every taxiway segment for each holding point and re-sorted the
+    // taxiways. Geometry is now built once in metres (y flipped) and drawn under one canvas transform; the
+    // per-feature searches are done once per airport.
+    private fun metrePath(pts: List<Pair<Double, Double>>, close: Boolean) = Path().apply {
+        pts.forEachIndexed { i, p -> if (i == 0) moveTo(p.first.toFloat(), -p.second.toFloat()) else lineTo(p.first.toFloat(), -p.second.toFloat()) }
+        if (close) close()
+    }
+    val apronPaths by lazy { aprons.map { metrePath(it, true) } }
+    val buildingPaths by lazy { buildings.map { metrePath(it.first, true) } }
+    val taxiPaths by lazy { taxiways.map { metrePath(it.first, false) } }
+    val osmRunwayPaths by lazy { osmRunways.map { metrePath(it.first, false) } }
+    val taxiByLen by lazy { taxiways.map { it to polylineLength(it.first) }.sortedByDescending { it.second } }
+    val holdBearings by lazy { val lines = taxiways.map { it.first }; holds.map { (p, _) -> nearestSegmentBearing(p.first, p.second, lines) } }
+
     /** Pixels per metre that fit the runways in the view with [marginPx] free on every side for labels. */
     fun fitPpm(w: Float, h: Float, marginPx: Float): Float {
         val spanX = max(bounds[2] - bounds[0], 400.0)
@@ -296,11 +312,11 @@ private fun DrawScope.drawDiagram(
         pts.forEachIndexed { i, p -> val o = v.pt(p); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
         if (close) close()
     }
-    val placed = ArrayList<DoubleArray>()
+    val placed = LabelGrid(48f * density)
     fun free(r: DoubleArray): Boolean {
         // Whole label inside the view (nothing clipped at the edges), and on nothing already placed.
         if (r[0] < 2 || r[1] < 2 || r[2] > size.width - 2 || r[3] > size.height - 2) return false
-        if (placed.any { rectsOverlap(it, r) }) return false
+        if (placed.overlaps(r)) return false
         placed += r; return true
     }
     val nc = drawContext.canvas.nativeCanvas
@@ -309,40 +325,45 @@ private fun DrawScope.drawDiagram(
     }
     val dens = density
 
-    // 1. Aprons, then buildings.
-    m.aprons.forEach { drawPath(path(it, true), pal.apron) }
-    m.buildings.forEach { (pts, _) ->
-        val p = path(pts, true)
-        drawPath(p, pal.building)
-        drawPath(p, pal.buildingEdge, style = Stroke(1f))
-    }
-
-    // 2. Taxiway pavement, then centrelines.
-    m.taxiways.forEach { (pts, _, w) ->
-        drawPath(path(pts, false), pal.taxiway, style = Stroke(max(w * ppm, 2.0).toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-    m.taxiways.forEach { (pts, _, w) ->
-        if (w * ppm >= 5) drawPath(path(pts, false), pal.taxiLine, style = Stroke(max(1.2f, (0.15 * ppm).toFloat().coerceAtMost(2.5f)), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-
-    // 3. Runways.
-    m.osmRunways.forEach { (pts, w) ->
-        drawPath(path(pts, false), pal.runway, style = Stroke(max(w * ppm, 3.0).toFloat(), cap = StrokeCap.Butt))
+    // 1-3. Aprons, buildings, taxiways, OSM runways: cached metre paths under one transform.
+    // Stroke widths are in metres here, so screen minimums are divided by ppm.
+    val px = (1.0 / ppm).toFloat()
+    withTransform({
+        translate(v.pivot.x, v.pivot.y)
+        rotate(Math.toDegrees(v.rotRad).toFloat(), Offset.Zero)
+        scale(ppm.toFloat(), ppm.toFloat(), Offset.Zero)
+        translate(-v.centre.first.toFloat(), v.centre.second.toFloat())
+    }) {
+        m.apronPaths.forEach { drawPath(it, pal.apron) }
+        m.buildingPaths.forEach { p ->
+            drawPath(p, pal.building)
+            drawPath(p, pal.buildingEdge, style = Stroke(px))
+        }
+        m.taxiPaths.forEachIndexed { i, p ->
+            val w = m.taxiways[i].third
+            drawPath(p, pal.taxiway, style = Stroke(max(w, 2.0 / ppm).toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        m.taxiPaths.forEachIndexed { i, p ->
+            val w = m.taxiways[i].third
+            if (w * ppm >= 5) drawPath(p, pal.taxiLine, style = Stroke(max(1.2f, (0.15 * ppm).toFloat().coerceAtMost(2.5f)) * px, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        m.osmRunwayPaths.forEachIndexed { i, p ->
+            drawPath(p, pal.runway, style = Stroke(max(m.osmRunways[i].second, 3.0 / ppm).toFloat(), cap = StrokeCap.Butt))
+        }
     }
     m.strips.forEach { s -> drawStrip(s, v, pal, ppm) }
 
     // 4. Holding points: red bar across the taxiway, ICAO pattern A (solid + dashed).
     // Only once a taxiway is a few dp wide on screen: zoomed out (a whole big airport such as KJFK, with
     // hundreds of holding points) fixed-size bars covered the diagram in red.
-    val taxiLines = m.taxiways.map { it.first }
     // 4 dp hid them on the S23 FE two zoom steps in (taxiway ~11 px at density ~3): 2.5 dp.
     val showHolds = 23.0 * ppm >= 2.5 * dens
     val drawnHolds = ArrayList<Offset>()
-    if (showHolds) m.holds.forEach { (p, _) ->
-        val (brg, d) = nearestSegmentBearing(p.first, p.second, taxiLines) ?: return@forEach
-        if (d > 40) return@forEach
+    if (showHolds) m.holds.forEachIndexed { i, (p, _) ->
+        val (brg, d) = m.holdBearings[i] ?: return@forEachIndexed
+        if (d > 40) return@forEachIndexed
         val c = v.pt(p)
-        if (drawnHolds.any { (it - c).getDistance() < 10f * dens }) return@forEach
+        if (drawnHolds.any { (it - c).getDistance() < 10f * dens }) return@forEachIndexed
         drawnHolds += c
         val half = max(23.0 * ppm / 2 + 2 * dens, 5.0 * dens) / ppm
         val across = Math.toRadians(brg + 90)
@@ -431,9 +452,10 @@ private fun DrawScope.drawDiagram(
     if (ppm > 0.12) {
         val sign = paintFor(true, 11.5f * dens, pal.signText)
         val seen = HashMap<String, MutableList<Offset>>()
-        m.taxiways.sortedByDescending { polylineLength(it.first) }.forEach { (pts, ref, _) ->
+        m.taxiByLen.forEach { (tw, lenM) ->
+            val (pts, ref, _) = tw
             if (ref.isNullOrBlank() || ref.length > 6) return@forEach
-            val lenPx = polylineLength(pts) * ppm
+            val lenPx = lenM * ppm
             if (lenPx < 40 * dens) return@forEach
             val count = (lenPx / (260 * dens)).toInt().coerceIn(1, 4)
             for (k in 0 until count) {
@@ -620,3 +642,15 @@ fun offsetLocal(p: Pair<Double, Double>, brgDeg: Double, distM: Double) =
 
 /** Geographic helper re-exported for approach drawings. */
 fun extendedCentrePoint(thr: GeoPoint, finalTrueDeg: Double, distNm: Double) = destinationPoint(thr.lat, thr.lon, finalTrueDeg + 180.0, distNm * 1852.0)
+
+/** Occupied screen rectangles bucketed by cell, so a label test looks at its neighbours only, not at every rect. */
+private class LabelGrid(private val cell: Float) {
+    private val cells = HashMap<Long, MutableList<DoubleArray>>()
+    private inline fun each(r: DoubleArray, f: (Long) -> Unit) {
+        val x0 = kotlin.math.floor(r[0] / cell).toInt(); val x1 = kotlin.math.floor(r[2] / cell).toInt()
+        val y0 = kotlin.math.floor(r[1] / cell).toInt(); val y1 = kotlin.math.floor(r[3] / cell).toInt()
+        for (x in x0..x1) for (y in y0..y1) f((x.toLong() shl 32) or (y.toLong() and 0xffffffffL))
+    }
+    operator fun plusAssign(r: DoubleArray) { each(r) { cells.getOrPut(it) { ArrayList(4) } += r } }
+    fun overlaps(r: DoubleArray): Boolean { each(r) { k -> if (cells[k]?.any { rectsOverlap(it, r) } == true) return true }; return false }
+}

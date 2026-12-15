@@ -200,6 +200,7 @@ fun PfdControlsSheet(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cabS by CabinSensors.state.collectAsState()
+    val demoScope = rememberCoroutineScope()
     val shown = remember { Animatable(0f) }
     LaunchedEffect(visible) { shown.animateTo(if (visible) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) }
     if (!visible && shown.value < 0.01f) return
@@ -265,6 +266,14 @@ fun PfdControlsSheet(
                 if (cabS.soundOn) add(Triple("MICROPHONE", "● ON · STOP" to Av.red, { CabinSensors.setSound(ctx, false) }))
                 add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
                     { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
+                // Taxi + take-off at the departure airport, to check the ground views without a real fix.
+                if (!nav.isDemo) add(Triple("GROUND DEMO", "START" to Av.dim, {
+                    demoScope.launch {
+                        val msg = GroundDemo.start(ctx, flight, nav) ?: "No airport found: pick a flight on PLAN"
+                        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    Unit
+                }))
                 if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2

@@ -107,7 +107,8 @@ fun FmsPane(nav: NavData, modifier: Modifier = Modifier) {
 }
 
 @Composable private fun H(t: String, c: Color = Av.dim) = Text(t, color = c, fontSize = AvType.md, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
-@Composable private fun R(t: String, c: Color = Av.text, size: Int = 13) = Text(t, color = c, fontSize = size.sp, fontFamily = Av.mono, maxLines = 1)
+@Composable private fun R(t: String, c: Color = Av.text, size: Int = 13, wrap: Boolean = false, modifier: Modifier = Modifier) =
+    Text(t, color = c, fontSize = size.sp, fontFamily = Av.mono, maxLines = if (wrap) 4 else 1, modifier = modifier)
 
 @Composable
 private fun Cols(vararg cells: Pair<String, Int>, color: Color = Av.text) = Row {
@@ -446,7 +447,7 @@ private fun ProcPage(nav: NavData) {
     val dt = nav.directTo
     val dep = dt.from?.ident?.takeIf { it != "POS" } ?: currentPlan(ctx, nav)?.from?.ident
     val arr = dt.to?.ident
-    if (dep == null && arr == null) { R("No route. Pick a flight on PLAN.", Av.dim); return }
+    if (dep == null && arr == null) { R("No route. Pick a flight on PLAN.", Av.dim, wrap = true); return }
     val depSel by ProcSelection.dep.collectAsState()
     val arrSel by ProcSelection.arr.collectAsState()
     dep?.let { ProcSide("DEP", it, depSel) }
@@ -467,13 +468,13 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
             Text("IN ROUTE: ${sel.label}", color = if (sel.source == "CIFP") Av.cyan else Av.magenta, fontSize = AvType.base, modifier = Modifier.weight(1f))
         }
         if (sel.source == "CIFP") sel.pts.zip(sel.marks).forEach { (w, m) -> Cols(w.ident to 80, m to 100, color = Av.text) }
-        else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", Av.dim, 10)
-    } else R(if (isDep) "None picked: the route starts straight from $ap." else "None picked: the route ends straight at $ap.", Av.dim, 10)
+        else R("${sel.pts.size} points · ${if (isDep) "joins the route at its last point" else "leaves the route at its first point"}", Av.dim, 10, wrap = true)
+    } else R(if (isDep) "None picked: the route starts straight from $ap." else "None picked: the route ends straight at $ap.", Av.dim, 10, wrap = true)
 
     // Published procedures (FAA CIFP).
     if (featureOn(AppFeature.PROCEDURES) && CifpStore.isUs(ap)) {
         val data = remember(ap) { CifpStore.load(ctx, ap) }
-        if (data == null) R("$ap procedures not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
+        if (data == null) R("$ap procedures not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11, wrap = true)
         else (if (isDep) listOf('D') else listOf('E', 'F')).forEach { k ->
             val byIdent = data.procedures.filter { it.kind == k }.groupBy { it.ident }
             if (byIdent.isEmpty()) return@forEach
@@ -502,10 +503,10 @@ private fun ProcSide(side: String, ap: String, sel: ProcSelection.Sel?) {
                 val on = sel?.let { it.source == "TYP" && it.airport == ap && it.ident == ProcSelection.typicalId(t) } == true
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AvChip(if (on) "SELECTED" else "SELECT", selected = on) { ProcSelection.set(ctx, side, ap, if (on) null else ProcSelection.fromTypical(t)) }
-                    R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11)
+                    R("${t.label} · ${t.n} flights · ±${"%.1f".format(t.spreadNm)} NM", Av.text, 11, wrap = true, modifier = Modifier.weight(1f))
                 }
             }
-        } else if (!AdsbStore.hasTypical(ctx, ap)) R("$ap typical tracks not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11)
-        else R("$ap: no typical ${if (isDep) "departures" else "arrivals"} yet (needs 3+ flights seen by adsb.lol feeders).", Av.dim, 11)
+        } else if (!AdsbStore.hasTypical(ctx, ap)) R("$ap typical tracks not downloaded. Get the Flight Pack on PLAN.", Av.dim, 11, wrap = true)
+        else R("$ap: no typical ${if (isDep) "departures" else "arrivals"} yet (needs 3+ flights seen by adsb.lol feeders).", Av.dim, 11, wrap = true)
     }
 }

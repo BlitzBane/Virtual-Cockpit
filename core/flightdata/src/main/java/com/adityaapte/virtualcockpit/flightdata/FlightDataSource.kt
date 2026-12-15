@@ -1149,6 +1149,89 @@ class FlightDataSource(context: Context) {
         }
     }
 
+    /**
+     * Ground demo at an airport (Fold test request, build 225: the 3D view near the ground could only be checked
+     * with a real fix). Parked 20 s at the runway start, taxi 12 kt for 40 s along the runway heading, take-off
+     * roll to 150 kt, then a 2,000 fpm climb for 60 s; the cycle restarts at the runway start.
+     * [elevM] is the field elevation (terrain model, or 0 when unknown).
+     */
+    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double) {
+        stop()
+        demoJob?.cancel()
+        gpsAtt.reset()
+        mainHandler.postDelayed({ updateKeepAlive() }, 1500)
+        val kt = 0.514444
+        val cycle = 155.0
+        demoJob = scope.launch {
+            var startMs = SystemClock.elapsedRealtime()
+            var lastT = 0.0
+            var lat = lat0; var lon = lon0; var altM = elevM
+            var lastFixS = -1.0
+            while (isActive) {
+                val nowMs = SystemClock.elapsedRealtime()
+                var t = (nowMs - startMs) / 1000.0
+                if (t >= cycle) { startMs = nowMs; t = 0.0; lastT = 0.0; lat = lat0; lon = lon0; altM = elevM; lastFixS = -1.0; gpsAtt.reset() }
+                val dt = (t - lastT).coerceIn(0.0, 0.2)
+                lastT = t
+                val gsKt = when {
+                    t < 20 -> 0.0
+                    t < 60 -> 12.0
+                    t < 95 -> 12.0 + (150.0 - 12.0) * (t - 60) / 35.0
+                    else -> 160.0
+                }
+                val vsFpm = if (t >= 95) 2000.0 else 0.0
+                val gs = gsKt * kt
+                val vs = vsFpm * 0.00508
+                altM += vs * dt
+                val dist = gs * dt
+                lat += dist * cos(Math.toRadians(headingTrue)) / 111_320.0
+                lon += dist * sin(Math.toRadians(headingTrue)) / (111_320.0 * cos(Math.toRadians(lat)))
+                val pitch = if (t >= 95) 8.0 else if (t >= 90) 8.0 * (t - 90) / 5.0 else 0.0
+                gpsAtt.onGyro(nowMs / 1000.0, 0.05 * sin(t * 13.0))
+                val fixDue = t - lastFixS >= 1.0
+                if (fixDue) {
+                    lastFixS = t
+                    gnssFixTimes.addLast(nowMs)
+                    gpsAtt.onFix(nowMs / 1000.0, gs, headingTrue, vs)
+                    if (recorder.isRecording) {
+                        val loc = Location("demo").apply {
+                            latitude = lat; longitude = lon; altitude = altM
+                            time = System.currentTimeMillis()
+                            elapsedRealtimeNanos = nowMs * 1_000_000L
+                            accuracy = 5f; speed = gs.toFloat(); bearing = headingTrue.toFloat()
+                        }
+                        logFix(loc, nowMs, altM, fromGnss = false)
+                    }
+                }
+                publish {
+                    it.copy(
+                        isDemo = true,
+                        sensorPitchDeg = pitch,
+                        sensorRollDeg = 0.0,
+                        gyroTurnRateDps = 0.0,
+                        lat = lat, lon = lon,
+                        trackDeg = headingTrue,
+                        speedMps = gs,
+                        gpsAltitudeM = altM,
+                        mslAltitudeM = altM,
+                        verticalAccuracyM = 3.0,
+                        accuracyM = 5.0,
+                        provider = "demo",
+                        fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
+                        gpsVsiFpm = vsFpm,
+                        baroAltitudeM = null,
+                        baroVsiFpm = null,
+                        magHeadingDeg = headingTrue,
+                        declinationDeg = 0.0,
+                        satsInView = 18,
+                        satsUsed = 12
+                    )
+                }
+                delay(33)
+            }
+        }
+    }
+
     fun stopDemoIfRunning() { if (demoJob != null || _nav.value.isDemo) stopDemo() }
 
     fun stopDemo() {

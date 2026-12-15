@@ -211,6 +211,10 @@ object FlightPackDownloader {
 
     fun isRunning(planId: String) = jobs[planId]?.isActive == true
 
+    private val autoStarted = HashSet<String>()
+    /** True the first time it is asked for [planId] in this app run (the automatic pack start runs once). */
+    @Synchronized fun autoStartOnce(planId: String): Boolean = autoStarted.add(planId)
+
     /** What is already on the phone for this plan, without downloading anything. */
     fun status(ctx: Context, p: FlightPlan): PackState = PackState(p.id, steps(ctx, p).map { s ->
         if (alreadyDone(ctx, p, s.key)) s.copy(st = St.DONE, detail = onPhoneDetail(ctx, p, s.key)) else s

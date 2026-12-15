@@ -294,9 +294,10 @@ fun SpotPane(
             "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
             color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
             maxLines = 2,
-            // Clear of the ☰ pane pill (standard) or the command pill (Glass Deck, top right there).
-            modifier = Modifier.align(if (showChrome) Alignment.BottomStart else Alignment.TopEnd)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 6.dp)
+            // Bottom left, clear of the ☰ pane pill (standard) or above the command pill (Glass Deck). Top right
+            // covered the HUD heading tape in Glass Deck (Fold test, build 225).
+            modifier = Modifier.align(Alignment.BottomStart)
+                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 88.dp)
                 .widthIn(max = if (showChrome) 520.dp else 280.dp).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
     }
