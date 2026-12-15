@@ -1109,7 +1109,6 @@ class FlightDataSource(context: Context) {
             var track = 40.0
             var altM = 3000.0
             var lastFixS = -1.0
-            var gndM = elevM; var gndT = -10.0
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 val t = (nowMs - startMs) / 1000.0
