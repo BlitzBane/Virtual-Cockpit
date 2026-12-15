@@ -25,6 +25,12 @@ fun rememberMapViewWithLifecycle(): MapView {
         // Catch-up: if MapView is created after Activity is already RESUMED,
         // DefaultLifecycleObserver would miss ON_CREATE/ON_START/ON_RESUME.
         runCatching { mapView.onCreate(null) }
+        // Cap the map at 30 fps. Fold Perfetto trace (build 246, CHARTS over a map deck): the map's
+        // TextureView render thread swapped ~118 times a second (camera moves + GeoJSON updates each ask
+        // for a frame on a 120 Hz panel), the GPU was busy ~90% of the time and the UI's own frames queued
+        // behind it (55% janky, mostly "Buffer Stuffing"), while our diagram draw took only ~2.4 ms.
+        // The follow loop moves the aircraft and camera at 30 Hz, so nothing visible is lost.
+        mapView.getMapAsync { runCatching { mapView.setMaximumFps(MAP_MAX_FPS) } }
 
         val state = lifecycleOwner.lifecycle.currentState
         if (state.isAtLeast(Lifecycle.State.STARTED)) runCatching { mapView.onStart() }
@@ -55,3 +61,6 @@ fun rememberMapViewWithLifecycle(): MapView {
 
     return mapView
 }
+
+/** Frame-rate cap for every MapLibre map (see rememberMapViewWithLifecycle). */
+const val MAP_MAX_FPS = 30

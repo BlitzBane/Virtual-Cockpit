@@ -3,7 +3,6 @@ package com.adityaapte.virtualcockpit
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.flow.transform
 
 /**
  * Debug-build-only launch extras for the CI emulator smoke test (tools/smoke). Release builds ignore them.
@@ -71,8 +70,19 @@ object Recomp {
  */
 @androidx.compose.runtime.Composable
 fun com.adityaapte.virtualcockpit.flightdata.FlightDataSource.navForUi(periodMs: Long = 66L): androidx.compose.runtime.State<com.adityaapte.virtualcockpit.flightdata.NavData> {
-    val flow = androidx.compose.runtime.remember(this) {
-        nav.transform { emit(it); kotlinx.coroutines.delay(periodMs) }   // StateFlow is conflated: the latest value follows the pause
+    // Published on shared frame-clock slots (UiClock), so the 15 Hz recomposition lands in the same vsync as the
+    // 30 Hz redraws instead of adding frames of its own (Fold trace build 248: 47 UI frames/s for 30 Hz content).
+    val st = androidx.compose.runtime.remember(this) { androidx.compose.runtime.mutableStateOf(nav.value) }
+    androidx.compose.runtime.LaunchedEffect(this, periodMs) {
+        var lastSlot = -1L
+        while (true) {
+            val frameNs = androidx.compose.runtime.withFrameNanos { it }
+            val slot = UiClock.slot(frameNs, periodMs)
+            if (slot == lastSlot) continue
+            lastSlot = slot
+            val v = nav.value
+            if (v !== st.value) st.value = v
+        }
     }
-    return flow.collectAsState(initial = nav.value)
+    return st
 }

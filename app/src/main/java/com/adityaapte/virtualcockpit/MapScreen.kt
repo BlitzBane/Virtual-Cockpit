@@ -358,12 +358,14 @@ fun MapScreen(
         LaunchedEffect(smoothMap, isActive, styleReady) {
             if (!smoothMap || !isActive || !styleReady) return@LaunchedEffect
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-            var last = 0L
+            var lastSlot = -1L
             while (true) {
-                androidx.compose.runtime.withFrameNanos { }
+                val frameNs = androidx.compose.runtime.withFrameNanos { it }
+                // Same frame-clock slots as the other 30 Hz redraws (UiClock), so they share a vsync.
+                val slot = UiClock.slot(frameNs, if (pm.isPowerSaveMode) 66L else 33L)
+                if (slot == lastSlot) continue
+                lastSlot = slot
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (now - last < if (pm.isPowerSaveMode) 66L else 33L) continue
-                last = now
                 val map = mapLibre ?: continue
                 val n = smoother.sample(navNow, now)
                 val sLat = n.lat ?: continue
