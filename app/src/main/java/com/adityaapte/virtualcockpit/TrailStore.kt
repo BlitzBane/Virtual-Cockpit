@@ -1,0 +1,62 @@
+package com.adityaapte.virtualcockpit
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+/**
+ * The aircraft trail drawn on the map. It is fed from the app root for every GPS fix, so it keeps
+ * growing while another pane is shown and survives a pane switch or a process restart (Aditya, 15 Dec:
+ * "if we switch tabs and return to the map the trail is lost"). A trail older than [MAX_GAP_MS]
+ * (a new flight) starts fresh.
+ */
+object TrailStore {
+    private const val MAX_POINTS = 3000
+    private const val MIN_STEP_DEG2 = 1e-8          // ~10 m: no points while standing still
+    private const val MAX_GAP_MS = 6 * 3600_000L
+    private const val SAVE_EVERY_MS = 60_000L
+
+    private val _points = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
+    /** (lat, lon), oldest first. */
+    val points: StateFlow<List<Pair<Double, Double>>> = _points
+
+    private var lastAddMs = 0L
+    private var lastSaveMs = 0L
+    private var loaded = false
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "trail.txt")
+
+    fun load(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        runCatching {
+            val f = file(ctx)
+            if (!f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_GAP_MS) return
+            _points.value = f.readLines().mapNotNull { l ->
+                val p = l.split(','); if (p.size != 2) null else p[0].toDoubleOrNull()?.let { a -> p[1].toDoubleOrNull()?.let { a to it } }
+            }.takeLast(MAX_POINTS)
+            lastAddMs = System.currentTimeMillis()
+        }
+    }
+
+    fun add(ctx: Context, lat: Double, lon: Double) {
+        val now = System.currentTimeMillis()
+        val cur = _points.value
+        if (lastAddMs != 0L && now - lastAddMs > MAX_GAP_MS) _points.value = emptyList()
+        val last = _points.value.lastOrNull()
+        if (last != null) {
+            val dy = last.first - lat; val dx = last.second - lon
+            if (dx * dx + dy * dy < MIN_STEP_DEG2) return
+        }
+        lastAddMs = now
+        _points.value = (if (cur.size >= MAX_POINTS) _points.value.drop(cur.size - MAX_POINTS + 1) else _points.value) + (lat to lon)
+        if (now - lastSaveMs > SAVE_EVERY_MS) { lastSaveMs = now; save(ctx) }
+    }
+
+    fun save(ctx: Context) = runCatching {
+        file(ctx).writeText(_points.value.joinToString("\n") { "%.6f,%.6f".format(java.util.Locale.US, it.first, it.second) })
+    }
+
+    fun clear(ctx: Context) { _points.value = emptyList(); runCatching { file(ctx).delete() } }
+}

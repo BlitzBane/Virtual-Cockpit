@@ -63,7 +63,6 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     TRAFFIC_REPLAY("Traffic in Relive replay (adsb.lol)", "Internet", "Own track only"),
     NIGHT_MAP("Day/night shading on the map", "Flight Pack", "Not shown"),
     LIVEATC("LiveATC button", "Internet", "Not shown"),
-    LIVE_TRACK("Flight tracker: follow a live flight on the instruments (adsb.lol)", "Internet", "Not shown"),
     SPOT_VIEW("3D spot view of the aircraft over terrain", "Display", "Not shown"),
     SATELLITE("Satellite imagery in the 3D view and Flight Pack (Sentinel-2, about 0.3 MB per degree square)", "Flight Pack", "Terrain colours"),
 }

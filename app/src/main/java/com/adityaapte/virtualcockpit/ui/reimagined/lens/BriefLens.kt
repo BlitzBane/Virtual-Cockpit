@@ -103,7 +103,7 @@ private fun MissionHero(
     val dt = nav.directTo
     var editing by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().glass(GlassShapes.card, GlassElevation.E3).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val eyebrow = listOfNotNull("MISSION BRIEF", nav.live?.callsign, if (dt.isActive) "GPS NAV ACTIVE" else null).joinToString(" · ")
+        val eyebrow = listOfNotNull("MISSION BRIEF", if (dt.isActive) "GPS NAV ACTIVE" else null).joinToString(" · ")
         Text(eyebrow, style = GlassType.label, color = t.guidance)
         val from = dt.from; val to = dt.to
         Text(
@@ -133,7 +133,8 @@ private fun MissionHero(
                 Stat("%03d°".format(BriefMath.courseDeg(from, to)), "CRS", Modifier.weight(1f))
             }
             val wx = remember(to.ident) { WeatherStore.airport(ctx, to.ident) }
-            val cls = SpotView.shapeFor(nav.live?.type)
+            val acType by com.adityaapte.virtualcockpit.AircraftType.code.collectAsState()
+            val cls = SpotView.shapeFor(acType ?: com.adityaapte.virtualcockpit.AircraftType.get(ctx))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("QNH ${nav.qnhHpa.roundToInt()}")
                 Pill(if (wx?.metar != null) "METAR ${to.ident} ✓" else "METAR —", if (wx?.metar != null) t.valid else t.inkDim)

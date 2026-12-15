@@ -27,10 +27,9 @@ import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-/** Capsule dot colour: Emerald GPS, Amber DEMO, Cerulean LIVE, Crimson no fix (SPEC §5.1). */
+/** Capsule dot colour: Emerald GPS, Amber DEMO, Crimson no fix (SPEC §5.1). */
 fun capsuleColor(nav: NavData, t: GlassTokens): Color = when {
     nav.isDemo -> t.caution
-    nav.live != null -> t.guidance
     nav.gpsValid -> t.valid
     else -> t.alert
 }
@@ -76,7 +75,7 @@ fun CommandPill(
             Box(Modifier.size(9.dp).background(capsuleColor(nav, t), GlassShapes.pill))
             Spacer(Modifier.width(6.dp))
             Text(
-                (phase?.label ?: "—") + when { nav.isDemo -> " · DEMO"; nav.live != null -> " · LIVE ${nav.live?.callsign.orEmpty()}".trimEnd(); else -> "" },
+                (phase?.label ?: "—") + if (nav.isDemo) " · DEMO" else "",
                 style = GlassType.capsule, color = t.ink
             )
             DropdownMenu(menu, onDismissRequest = { menu = false }) {

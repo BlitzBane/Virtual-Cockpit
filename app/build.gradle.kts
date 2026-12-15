@@ -25,11 +25,9 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 67
-        // REIMAGINED BRANCH ONLY (do not merge): GLASS DECK clean-sheet UI track.
-        versionName = "2.20.0-reimagined"
-        // REIMAGINED BRANCH ONLY (do not merge): which root the activity launches (release keeps AppRoot).
-        buildConfigField("boolean", "GLASS_DECK", "false")
+        versionCode = 68
+        versionName = "2.19.0"
+        buildConfigField("boolean", "SIDE_BY_SIDE", "false")
     }
 
     signingConfigs {
@@ -54,11 +52,10 @@ android {
 
     buildTypes {
         debug {
-            // Installs next to the Play version
-            // REIMAGINED BRANCH ONLY (do not merge): own package so it installs beside
-            // the .forge, .debug and .tracker3d builds; debug launches the GLASS DECK root.
-            applicationIdSuffix = ".reimagined"
-            buildConfigField("boolean", "GLASS_DECK", "true")
+            // 2.19 test build: installs next to 205 (.debug) and the Play version; auto-record starts OFF
+            // so only one installed copy records a flight. Back to ".debug" once 2.19 replaces 205.
+            applicationIdSuffix = ".next"
+            buildConfigField("boolean", "SIDE_BY_SIDE", "true")
             versionNameSuffix = "-debug"
         }
         release {
@@ -75,7 +72,6 @@ android {
 
     buildFeatures {
         compose = true
-        // REIMAGINED BRANCH ONLY (do not merge): BuildConfig.GLASS_DECK.
         buildConfig = true
     }
 

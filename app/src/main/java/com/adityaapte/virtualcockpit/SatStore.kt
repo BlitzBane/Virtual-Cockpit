@@ -21,6 +21,13 @@ import kotlin.math.floor
  * the renderer shows its own terrain colours there.
  */
 object SatStore {
+    /** True when the phone has a network with internet (imagery is fetched only then). */
+    fun online(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
+
     /**
      * A published imagery set. [sub] = tiles per degree: 1 = the worldwide 1-degree cells (~100 m/px),
      * 8 = the 1/8-degree airport detail subtiles (~13.5 m/px, 3 x 3 around every large airport).

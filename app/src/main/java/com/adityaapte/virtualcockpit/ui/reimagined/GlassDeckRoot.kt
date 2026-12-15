@@ -260,7 +260,6 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
             when (sheet) {
                 ActiveSheet.None -> Unit
                 ActiveSheet.Qnh -> QnhSheet(nav = nav, flight = flight, onDismiss = { deck.dismissSheet() })
-                ActiveSheet.LiveTrack -> TrackerSheet(nav = navUi, onDismiss = { deck.dismissSheet() })
                 else -> GlassSheet(
                     title = sheet.title, detent = s.detent, onDetent = { deck.setDetent(it) },
                     onDismiss = { deck.dismissSheet() }, rail = dual,
@@ -294,9 +293,6 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
             }
             PfdControlsSheet(pfdControls, navUi, flight, onDismiss = { pfdControls = false }, onLock = { pfdControls = false; deck.lock() },
                 onNerds = { pfdControls = false; open(ActiveSheet.Nerds) })
-            // Tracker opened from elsewhere (map) still works.
-            val trackerOpen by TrackerUi.open.collectAsState()
-            if (trackerOpen) TrackerSheet(nav = navUi, onDismiss = { TrackerUi.open.value = false })
             if (s.locked) LockOverlay(onUnlock = { deck.unlock() })
             if (!noticeAccepted) SafetyNotice(onAccept = {
                 prefs.edit().putBoolean(KEY_NOTICE_ACCEPTED, true).apply()
@@ -362,7 +358,7 @@ private fun DualDeck(
 enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
     FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
     TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
-    RECORDER("Recorder", ActiveSheet.Recorder), TRACK("Track a flight", ActiveSheet.LiveTrack), SCENERY("Scenery", ActiveSheet.Satellite),
+    RECORDER("Recorder", ActiveSheet.Recorder), SCENERY("Scenery", ActiveSheet.Satellite),
     INSTRUMENTS("Instruments", ActiveSheet.Instruments), QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), LOCK("Lock", null),
     OFFLINE("Offline maps", ActiveSheet.OfflineMaps), SETTINGS("Settings", ActiveSheet.Settings),
 }

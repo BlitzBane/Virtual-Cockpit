@@ -26,7 +26,6 @@ sealed interface ActiveSheet {
     data object Nerds : ActiveSheet { override val title = "Stats for nerds" }
     data object RawData : ActiveSheet { override val title = "Raw GNSS" }
     data object Recorder : ActiveSheet { override val title = "Recorder" }
-    data object LiveTrack : ActiveSheet { override val title = "Track a flight" }
     data object Satellite : ActiveSheet { override val title = "Scenery" }
     data object Instruments : ActiveSheet { override val title = "Instruments" }
     data object Qnh : ActiveSheet { override val title = "QNH" }

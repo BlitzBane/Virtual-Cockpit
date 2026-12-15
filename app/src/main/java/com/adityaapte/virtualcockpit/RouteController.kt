@@ -162,8 +162,7 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     // The route survives an app restart mid-flight (the process can be killed in the background).
     val rc = remember { RouteController(loadRoute(prefs), loadNavSource(prefs)) }
-    // A tracked flight's route (flight tracker) is temporary and never replaces the saved one.
-    LaunchedEffect(rc.directTo, rc.navSource) { if (!LiveTrackStore.state.value.tracking) saveRoute(prefs, rc.directTo, rc.navSource) }
+    LaunchedEffect(rc.directTo, rc.navSource) { saveRoute(prefs, rc.directTo, rc.navSource) }
     // An active route (GPS NAV) keeps GPS tracking alive when the user switches apps (foreground service).
     LaunchedEffect(rc.directTo.isActive, rc.navSource) { flight.routeActive = rc.directTo.isActive && rc.navSource == NavSource.GPS }
 
@@ -185,29 +184,19 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
         rc.directTo = rejoin(rc.directTo, rc.directTo.copy(sid = sid, star = star), nav)
     }
 
+    // Map trail: fed here (both roots) so it keeps growing while the map pane is not shown.
+    LaunchedEffect(Unit) { TrailStore.load(ctx) }
+    LaunchedEffect(nav.lat, nav.lon, nav.gpsValid) {
+        val la = nav.lat; val lo = nav.lon
+        if (nav.gpsValid && la != null && lo != null) TrailStore.add(ctx, la, lo)
+    }
+
     // Airway route: move to the next leg when its fix is reached or passed abeam.
     LaunchedEffect(nav.lat, nav.lon, rc.directTo.isActive, rc.navSource) {
         val la = nav.lat; val lo = nav.lon
         if (!rc.directTo.isActive || rc.navSource != NavSource.GPS || !rc.directTo.hasAirways || la == null || lo == null || !nav.gpsValid) return@LaunchedEffect
         val next = com.adityaapte.virtualcockpit.navmath.RouteLegs.advance(rc.directTo.points.map { it.lat to it.lon }, rc.directTo.leg, la, lo)
         if (next != rc.directTo.leg) rc.directTo = rc.directTo.copy(leg = next)
-    }
-
-    // Flight tracker: while tracking, the user's own route is set aside (it never describes the tracked
-    // aircraft). The tracked flight's route (bundled standing data) becomes the active route when known;
-    // without one there is no route at all (no destination, DTG, ETE, DTK or XTK). The user's route comes
-    // back when tracking stops.
-    val liveRoute by LiveTrackStore.routeRequest.collectAsState()
-    val liveState by LiveTrackStore.state.collectAsState()
-    val tracking = liveState.tracking
-    var savedRoute by remember { mutableStateOf<Pair<DirectToPlan, NavSource>?>(null) }
-    LaunchedEffect(liveRoute, tracking) {
-        val r = liveRoute
-        if (tracking) {
-            if (savedRoute == null) savedRoute = rc.directTo to rc.navSource
-            rc.directTo = if (r != null) DirectToPlan(from = r.first, to = r.second, isActive = true) else DirectToPlan()
-            rc.navSource = NavSource.GPS
-        } else savedRoute?.let { (d, s) -> rc.directTo = d; rc.navSource = s; savedRoute = null }
     }
 
     return rc
@@ -217,6 +206,12 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
 object AppStartup {
     suspend fun run(ctx: Context, flight: FlightDataSource) {
         Features.load(ctx); CabinSensors.start(ctx); WifiPortal.start(ctx)
+        // A side-by-side test build never auto-records next to the flight build (double recording, battery).
+        val ui = ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
+        if (BuildConfig.SIDE_BY_SIDE && !ui.getBoolean("sbs_autorec_init", false)) {
+            flight.autoRecord = false
+            ui.edit().putBoolean("sbs_autorec_init", true).apply()
+        }
         // Short AUTO recordings left by GPS jitter or DEMO are not flights: clear them (and their log entries).
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             flight.cleanJunkRecordings()

@@ -54,7 +54,6 @@ fun StatusLine(nav: NavData, modifier: Modifier = Modifier) {
         if (cab.interference != null) Text("⚠ GNSS", color = Av.amber, style = AvType.telemetrySmall)
         if (nav.recording) Text("● REC", color = Av.red, style = AvType.telemetrySmall, fontWeight = FontWeight.Bold)
         if (nav.isDemo) Text("DEMO", color = Av.amber, style = AvType.telemetrySmall)
-        nav.live?.let { l -> Text("ADS-B ${l.callsign ?: l.hex.uppercase()}", color = if (l.stale) Av.amber else Av.green, style = AvType.telemetrySmall) }
         Box(Modifier.weight(1f)) { RouteStatusLine(nav) }
     }
 }

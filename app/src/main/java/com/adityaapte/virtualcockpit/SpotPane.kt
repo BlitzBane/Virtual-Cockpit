@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,12 +113,14 @@ fun SpotPane(
     var diagOn by remember { mutableStateOf(false) }
     var diagShown by remember { mutableStateOf("") }
     var groundDrawn by remember { mutableStateOf(false) }
+    val acTypeState by AircraftType.code.collectAsState()
+    val acType by androidx.compose.runtime.rememberUpdatedState(acTypeState ?: AircraftType.get(ctx))
     var dumpMsg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {
             val n = navNow
-            renderer.pose = poseOf(n)
+            renderer.pose = poseOf(n, acType)
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
@@ -254,22 +257,13 @@ fun SpotPane(
                 }
             }
             val src = when {
-                nav.live != null -> "LIVE ${nav.live?.callsign ?: ""}".trim()
                 nav.isDemo -> "DEMO"
                 nav.gpsValid -> "GPS"
                 else -> "NO POS"
             }
-            // Between reports (or in a coverage gap) the instruments may drop a value: keep the tracked
-            // flight's dead-reckoned one, then the last one shown.
-            val alt = nav.indicatedAltitudeFt ?: nav.live?.altFt
-            val gs = nav.groundSpeedKt ?: nav.live?.gsKt
-            var lastAlt by remember { mutableStateOf<Double?>(null) }
-            var lastGs by remember { mutableStateOf<Double?>(null) }
-            if (alt != null) lastAlt = alt
-            if (gs != null) lastGs = gs
-            val showAlt = alt ?: lastAlt?.takeIf { nav.live != null }
-            val onGnd = nav.live?.onGround == true || groundDrawn
-            val showGs = gs ?: lastGs?.takeIf { nav.live != null }
+            val showAlt = nav.indicatedAltitudeFt
+            val onGnd = groundDrawn
+            val showGs = nav.groundSpeedKt
             val altText = if (onGnd) "GND" else showAlt?.let { if (it >= 10_000) "FL%03d".format((it / 100).roundToInt()) else "%,d".format(it.roundToInt()) } ?: "---"
             // Telemetry strip: label over a tabular-numeral value, hairline separators.
             Row(
@@ -279,8 +273,8 @@ fun SpotPane(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HudCell("SRC", src, if (nav.live != null || nav.gpsValid) Av.green else if (nav.isDemo) Av.amber else Av.red)
-                HudCell("TYPE", nav.live?.type ?: "GENERIC", Av.text)
+                HudCell("SRC", src, if (nav.gpsValid) Av.green else if (nav.isDemo) Av.amber else Av.red)
+                HudCell("TYPE", AircraftType.label(ctx), Av.text)
                 HudCell(if (onGnd || (showAlt ?: 0.0) >= 10_000) "LEVEL" else "ALT FT", altText, Av.text)
                 HudCell("GS KT", showGs?.roundToInt()?.toString() ?: "---", Av.text)
             }
@@ -317,28 +311,20 @@ private fun dataDiag(n: NavData): String {
     val f = { v: Double? -> if (v == null) "null" else "%.1f".format(java.util.Locale.US, v) }
     val sb = StringBuilder()
     sb.append("NAV provider ${n.provider} gpsValid ${n.gpsValid} altSource ${n.altitudeSource} indicated ${f(n.indicatedAltitudeFt)} ft msl ${f(n.mslAltitudeM)} m GS ${f(n.groundSpeedKt)} kt TRK ${f(n.trackDeg)}")
-    val l = n.live
-    if (l != null) {
-        val r = l.last
-        sb.append("\nADSB ${r.callsign ?: r.hex} age ${f(l.ageS)} s · raw alt_baro ${r.raw["alt_baro"] ?: "-"} alt_geom ${r.raw["alt_geom"] ?: "-"} nav_qnh ${r.raw["nav_qnh"] ?: "-"} baro_rate ${r.raw["baro_rate"] ?: "-"} geom_rate ${r.raw["geom_rate"] ?: "-"} gs ${r.raw["gs"] ?: "-"} seen_pos ${r.raw["seen_pos"] ?: "-"}")
-        sb.append("\nADSB report: onGround ${r.onGround} indicatedAlt (baro+QNH corr ${r.navQnhHpa?.let { f((it - 1013.25) * 27.0) } ?: "none"}) ${f(r.indicatedAltFt)} ft · DR now alt ${f(l.altFt)} ft vs ${f(l.vsFpm)} fpm gs ${f(l.gsKt)} kt stale ${l.stale}")
-    }
     return sb.toString()
 }
 
-private fun poseOf(n: NavData): SpotView.Pose? {
+private fun poseOf(n: NavData, typeCode: String?): SpotView.Pose? {
     val lat = n.lat ?: return null
     val lon = n.lon ?: return null
     val altM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
     val decl = n.declinationDeg ?: 0.0
-    // A tracked flight: its broadcast heading when it has one, else its ground track.
-    val hdgTrue = if (n.live != null) (n.live?.last?.magHeadingDeg?.let { n.magHeadingDeg?.let { h -> h + decl } } ?: n.trackDeg ?: 0.0)
-        else n.displayHeadingMagDeg?.let { it + decl } ?: n.trackDeg ?: 0.0
+    val hdgTrue = n.displayHeadingMagDeg?.let { it + decl } ?: n.trackDeg ?: 0.0
     val now = System.currentTimeMillis()
     return SpotView.Pose(
         lat = lat, lon = lon, altM = altM, headingDeg = ((hdgTrue % 360) + 360) % 360,
         pitchDeg = n.pitchDeg ?: 0.0, rollDeg = n.rollDeg ?: 0.0,
-        onGround = n.live?.onGround == true || (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(n.live?.type),
+        onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(typeCode),
         sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
     )
 }

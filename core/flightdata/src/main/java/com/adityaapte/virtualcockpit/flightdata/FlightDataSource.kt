@@ -192,7 +192,7 @@ class FlightDataSource(context: Context) {
                 PackageManager.PERMISSION_GRANTED
 
     fun start() {
-        if (running || _nav.value.isDemo || liveJob != null) return
+        if (running || _nav.value.isDemo) return
         if (!hasLocationPermission()) return
         running = true
         startGravityAutoDetect()
@@ -224,7 +224,6 @@ class FlightDataSource(context: Context) {
     fun close() {
         stop()
         demoJob?.cancel()
-        liveJob?.cancel()
         scope.cancel()
     }
 
@@ -502,7 +501,7 @@ class FlightDataSource(context: Context) {
         val now = SystemClock.elapsedRealtime()
         // Only a satellite (GNSS) fix counts as GPS. A network/fused fix indoors still moves the map
         // position, but never shows as "GPS 3D", never feeds altitude, speed or track.
-        val gpsValid = (n.provider == "gps" || n.provider == "demo" || n.provider == "adsb") && n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
+        val gpsValid = (n.provider == "gps" || n.provider == "demo") && n.fixTimeMs != null && now - n.fixTimeMs < GPS_STALE_MS
 
         val gpsAltFt = if (gpsValid && (n.verticalAccuracyM ?: 0.0) <= MAX_GPS_VACC_M) {
             n.mslAltitudeM?.let { it * M_TO_FT }
@@ -534,8 +533,7 @@ class FlightDataSource(context: Context) {
         val gpsPitch = gpsAtt.pitchDeg(nowS)
         val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
         val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off
-        val live = n.live
-        val attSource = if (live != null && !live.stale) AttitudeSource.ADSB else when (n.attitudeMode) {
+        val attSource = when (n.attitudeMode) {
             AttitudeMode.GPS -> if (gpsAttOk) AttitudeSource.GPS else AttitudeSource.NONE
             AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
             AttitudeMode.AUTO -> when {
@@ -547,7 +545,6 @@ class FlightDataSource(context: Context) {
         val (pitch, roll, turn) = when (attSource) {
             AttitudeSource.GPS -> Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
             AttitudeSource.SENSORS -> Triple(n.sensorPitchDeg, n.sensorRollDeg, n.gyroTurnRateDps)
-            AttitudeSource.ADSB -> Triple(live?.pitchDeg, live?.rollDeg, live?.turnRateDps)
             AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
         }
 
@@ -1028,7 +1025,6 @@ class FlightDataSource(context: Context) {
      * GPS-derived attitude behaves as it would in the air.
      */
     fun startDemo() {
-        stopLive(restart = false)
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
@@ -1131,99 +1127,6 @@ class FlightDataSource(context: Context) {
         publish { it.copy(isDemo = false) }
         if (uiVisible || recorder.isRecording) start()
         updateKeepAlive()
-    }
-
-    // =====================================================================
-    // Flight tracker: a live aircraft (adsb.lol reports) drives every instrument
-    // =====================================================================
-
-    private var liveJob: Job? = null
-    private val liveTracker = com.adityaapte.virtualcockpit.navmath.LiveTracker()
-    private var liveDeclAtMs = 0L
-    private var liveDecl: Double? = null
-
-    /** The app is on screen (pollers such as the flight tracker pause while it is not). */
-    val isUiVisible: Boolean get() = uiVisible
-
-    /** True while a tracked aircraft, not this phone, feeds the instruments. */
-    val isLive: Boolean get() = liveJob != null
-
-    /**
-     * Starts tracker mode: phone sensors stop (as in DEMO) and a 30 fps loop dead-reckons the tracked
-     * aircraft between reports. Feed reports with [onLiveFix]. Nothing is recorded automatically.
-     */
-    fun startLive() {
-        if (_nav.value.isDemo) { demoJob?.cancel(); demoJob = null; publish { it.copy(isDemo = false) } }
-        stop()
-        liveJob?.cancel()
-        liveTracker.reset()
-        liveTracker.floorFt = null
-        liveDecl = null
-        liveJob = scope.launch {
-            while (isActive) {
-                val nowMs = SystemClock.elapsedRealtime()
-                val s = liveTracker.state(nowMs / 1000.0)
-                if (s != null) {
-                    if (liveDecl == null || nowMs - liveDeclAtMs > 10_000L) {
-                        liveDeclAtMs = nowMs
-                        liveDecl = runCatching {
-                            GeomagneticField(s.lat.toFloat(), s.lon.toFloat(), ((s.altFt ?: 0.0) / M_TO_FT).toFloat(), System.currentTimeMillis()).declination.toDouble()
-                        }.getOrNull()
-                    }
-                    val f = s.last
-                    // Heading now = track now + the heading-track difference (wind) of the last report.
-                    val mag = f.magHeadingDeg ?: f.trueHeadingDeg?.let { trueToMagnetic(it, liveDecl ?: 0.0) }
-                    val hdgNow = if (mag != null && f.trackDeg != null && s.trackDeg != null)
-                        com.adityaapte.virtualcockpit.navmath.LiveTracker.norm360(s.trackDeg!! + com.adityaapte.virtualcockpit.navmath.LiveTracker.wrap180(mag - f.trackDeg!!))
-                        else mag
-                    val altM = s.altFt?.let { it / M_TO_FT }
-                    // A stale aircraft (coverage gap) keeps its dead-reckoned position but stops counting as a fix.
-                    val fixMs = if (s.stale) nowMs - (s.ageS * 1000).toLong() else nowMs
-                    publish {
-                        it.copy(
-                            live = s,
-                            isDemo = false,
-                            lat = s.lat, lon = s.lon,
-                            trackDeg = s.trackDeg,
-                            speedMps = s.gsKt?.let { k -> k / MPS_TO_KT },
-                            mslAltitudeM = altM,
-                            gpsAltitudeM = altM,
-                            verticalAccuracyM = if (altM != null) 3.0 else null,
-                            accuracyM = 10.0,
-                            provider = "adsb",
-                            fixTimeMs = fixMs,
-                            gpsVsiFpm = s.vsFpm,
-                            baroAltitudeM = null, baroVsiFpm = null, pressureHpa = null,
-                            sensorPitchDeg = null, sensorRollDeg = null, gyroTurnRateDps = s.turnRateDps,
-                            magHeadingDeg = hdgNow,
-                            declinationDeg = liveDecl,
-                            satsInView = null, satsUsed = null, satellites = emptyList(),
-                        )
-                    }
-                }
-                delay(33)
-            }
-        }
-    }
-
-    /** Ground elevation (ft) under the tracked aircraft, from the app's terrain tiles (vertical DR floor). */
-    fun setLiveFloorFt(ft: Double?) { liveTracker.floorFt = ft }
-
-    /** One report for the tracked aircraft (from the app's poller). */
-    fun onLiveFix(fix: com.adityaapte.virtualcockpit.navmath.LiveFix) {
-        if (liveJob == null) return
-        liveTracker.onFix(fix, SystemClock.elapsedRealtime() / 1000.0)
-    }
-
-    /** Ends tracker mode; [restart] brings the phone's own sensors back. */
-    fun stopLive(restart: Boolean = true) {
-        if (liveJob == null) return
-        liveJob?.cancel()
-        liveJob = null
-        liveTracker.reset()
-        publish { it.copy(live = null, provider = null, fixTimeMs = null, lat = null, lon = null, trackDeg = null, speedMps = null,
-            mslAltitudeM = null, gpsAltitudeM = null, gpsVsiFpm = null, magHeadingDeg = null, gyroTurnRateDps = null) }
-        if (restart) start()
     }
 
     // =====================================================================

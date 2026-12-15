@@ -28,6 +28,8 @@ data class FlightPlan(
     val date: String? = null,      // yyyy-MM-dd, local date of departure
     val seat: String? = null,
     val passenger: String? = null,
+    /** ICAO aircraft type (A20N, B77W ...), picks the 3D model; null = generic. */
+    val aircraft: String? = null,
     val createdMs: Long = System.currentTimeMillis(),
     val routeMapDone: Boolean = false,
     /** Airway fixes between the airports (Waypoint.name = airway flown to the fix, "DCT" if none). */
@@ -106,7 +108,7 @@ object FlightPlanStore {
             arr.put(JSONObject().apply {
                 put("id", p.id); put("from", wpJson(p.from)); put("to", wpJson(p.to))
                 p.flight?.let { put("flight", it) }; p.date?.let { put("date", it) }
-                p.seat?.let { put("seat", it) }; p.passenger?.let { put("passenger", it) }
+                p.seat?.let { put("seat", it) }; p.passenger?.let { put("passenger", it) }; p.aircraft?.let { put("aircraft", it) }
                 put("created", p.createdMs); put("routeMap", p.routeMapDone)
                 if (p.via.isNotEmpty()) put("via", JSONArray().apply { p.via.forEach { put(wpJson(it)) } })
                 put("awyChecked", p.airwaysChecked); put("useAirways", p.useAirways)
@@ -164,6 +166,7 @@ object FlightPlanStore {
                 date = o.optString("date").ifBlank { null },
                 seat = o.optString("seat").ifBlank { null },
                 passenger = o.optString("passenger").ifBlank { null },
+                aircraft = o.optString("aircraft").ifBlank { null },
                 createdMs = o.optLong("created", 0L),
                 routeMapDone = o.optBoolean("routeMap", false),
                 via = o.optJSONArray("via")?.let { a -> (0 until a.length()).mapNotNull { j -> wpFrom(a.getJSONObject(j)) } }.orEmpty(),

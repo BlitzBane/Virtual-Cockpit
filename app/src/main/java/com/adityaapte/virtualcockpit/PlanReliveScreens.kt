@@ -82,7 +82,6 @@ fun PlanScreen(
     // A route set before saved flights existed (or picked on the map) becomes a saved flight.
     LaunchedEffect(dt.from?.ident, dt.to?.ident) {
         val f = dt.from; val t = dt.to
-        if (LiveTrackStore.state.value.tracking) return@LaunchedEffect // a tracked flight's route is not the user's
         if (f != null && t != null && f.ident != "POS" && FlightPlanStore.all(ctx).none { it.from.ident == f.ident && it.to.ident == t.ident })
             FlightPlanStore.add(ctx, FlightPlan(FlightPlanStore.newId(), f, t))
     }
@@ -430,6 +429,16 @@ private fun SelectedFlight(
             AvBadge("COURSE", "${crs.roundToInt().toString().padStart(3, '0')}°M", color = Av.magenta)
             AvBadge("EST ETE", eteText(routeNm(p)))
             p.seat?.let { s -> AvBadge("SEAT", s + (seatSideHint(s)?.let { " · $it" } ?: "")) }
+        }
+        // Aircraft type: picks the 3D model in the spot view (the selected flight's type is the app's type).
+        LaunchedEffect(p.id, p.aircraft) { AircraftType.set(ctx, p.aircraft) }
+        Label("AIRCRAFT")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val cur = p.aircraft?.let { SpotView.shapeFor(it) }
+            AircraftType.CHOICES.forEach { (code, label) ->
+                val on = cur == SpotView.shapeFor(code)
+                AvChip(label, selected = on) { FlightPlanStore.update(ctx, p.copy(aircraft = if (on) null else code)) }
+            }
         }
         val loaded = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
         val navOn = dt.isActive && nav.navSource == NavSource.GPS

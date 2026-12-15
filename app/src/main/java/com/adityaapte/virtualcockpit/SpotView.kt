@@ -227,7 +227,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val cells = (floor(south).toInt()..floor(m.north - 1e-9).toInt()).flatMap { la ->
             (floor(m.west).toInt()..floor(east - 1e-9).toInt()).map { lo -> la to lo }
         }.filter { it.first in -90..89 }
-        val online = LiveTrackStore.online(ctx)
+        val online = SatStore.online(ctx)
         var any = false
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
@@ -271,7 +271,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     /** 3 x 3 detail subtiles centred on [key] into one texture; null when none exists there (no large airport). */
     private fun buildDetail(key: Pair<Int, Int>): Detail? {
         val n = if (maxTex >= 3072) 1024 else 512
-        val online = LiveTrackStore.online(ctx)
+        val online = SatStore.online(ctx)
         val tiles = (-1..1).flatMap { a -> (-1..1).map { b -> key.first + a to key.second + b } }
         val have = tiles.filter { (y, x) ->
             val xx = Math.floorMod(x + 1440, 2880) - 1440

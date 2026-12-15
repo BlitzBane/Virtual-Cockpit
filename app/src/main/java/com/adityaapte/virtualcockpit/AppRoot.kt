@@ -231,8 +231,6 @@ fun AppRoot(
             }
 
             if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
-            val trackerOpen by TrackerUi.open.collectAsState()
-            if (trackerOpen) TrackerSheet(nav = navUi, onDismiss = { TrackerUi.open.value = false })
             if (locked) LockOverlay(onUnlock = { locked = false })
 
             if (!noticeAccepted) {

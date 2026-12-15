@@ -341,35 +341,26 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         vs != null && vs < -400 -> "DESCENT"
         else -> "CRUISE"
     }
-    val live = nav.live
-    val fma = live?.last?.navModes?.let { m ->
-        listOfNotNull("AP".takeIf { "autopilot" in m }, "APP".takeIf { "approach" in m }, "ALT".takeIf { "althold" in m },
-            "VNAV".takeIf { "vnav" in m }, "LNAV".takeIf { "lnav" in m }).joinToString(" ")
-    }?.takeIf { it.isNotEmpty() }
-    text(paint, fma ?: phase, 10 * u, top - 9 * u, fs * 1.05f,
-        if (fma != null) Green else when (phase) { "NO FIX" -> Red; "GROUND" -> Ink; else -> Green }, Anchor.START)
+    text(paint, phase, 10 * u, top - 9 * u, fs * 1.05f,
+        when (phase) { "NO FIX" -> Red; "GROUND" -> Ink; else -> Green }, Anchor.START)
     val hz = nav.gpsRateHz
     // GPS status lives here (dot + rate); sources are on the instruments themselves.
     val mid = buildString {
         val cab = CabinSensors.state.value
         val dr = cab.drSinceS
-        if (live != null) append("● ADS-B ${live.callsign ?: live.hex.uppercase()} %.0f s".format(live.ageS) + (if (live.stale) " STALE" else ""))
-        else append(if (nav.gpsValid) "● GPS" else if (dr != null) "● ${cab.drSource ?: "DR"} %d:%02d".format(dr / 60, dr % 60) else "● NO GPS")
-        if (live == null && nav.gpsValid && hz != null && hz > 0.05) append(" %.0f Hz".format(hz))
+        append(if (nav.gpsValid) "● GPS" else if (dr != null) "● ${cab.drSource ?: "DR"} %d:%02d".format(dr / 60, dr % 60) else "● NO GPS")
+        if (nav.gpsValid && hz != null && hz > 0.05) append(" %.0f Hz".format(hz))
         if (cab.interference != null) append(" · ⚠ GNSS")
         if (nav.isDemo) append(" · DEMO")
     }
     val nfnW = 96 * u
-    text(paint, mid, cx, top - 9 * u, fs * 0.85f, if (live != null) (if (live.stale) Amber else Green) else if (nav.gpsValid) Green else if (CabinSensors.state.value.drSinceS != null) Amber else Red, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
+    text(paint, mid, cx, top - 9 * u, fs * 0.85f, if (nav.gpsValid) Green else if (CabinSensors.state.value.drSinceS != null) Amber else Red, Anchor.MIDDLE, bold = false, maxWidth = W - nfnW * 2 - 30 * u)
     // Faint watermark, not a warning box: the safety notice is shown on first launch and in Settings.
     text(paint, "NOT FOR NAVIGATION", W - 8 * u - nfnW / 2, top - 9.5f * u, fs * 0.7f, Muted.copy(alpha = 0.55f), bold = false, maxWidth = nfnW)
 
     // Attitude source label on the instrument when it is GPS-derived (like the tape source boxes).
     if (attOk && nav.attitudeSource == AttitudeSource.GPS) {
         text(paint, "ATT GPS", W * 0.5f - W * 0.2f, top + 16 * u, fs * 0.8f, Cyan, Anchor.START)
-    } else if (attOk && nav.attitudeSource == AttitudeSource.ADSB) {
-        // Measured roll (Mode S) vs bank worked out from the turn rate; pitch is always from the flight path.
-        text(paint, if (live?.rollMeasured == true) "ATT ADS-B" else "ATT FROM TRACK", W * 0.5f - W * 0.2f, top + 16 * u, fs * 0.8f, Cyan, Anchor.START)
     }
 
     // ---------------- speed tape (GS) ----------------
@@ -380,15 +371,9 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     drawRoundRect(TapeBg, Offset(tx, ty), Size(tw, th), androidx.compose.ui.geometry.CornerRadius(4 * u))
     drawRoundRect(TapeLine, Offset(tx, ty), Size(tw, th), androidx.compose.ui.geometry.CornerRadius(4 * u), style = Stroke(u))
     drawRoundRect(Brush.verticalGradient(listOf(P.glassSheen, Color.Transparent), startY = ty, endY = ty + th * 0.25f), Offset(tx + u, ty + u), Size(tw - 2 * u, th * 0.25f), androidx.compose.ui.geometry.CornerRadius(3 * u))
-    val liveAir = live != null && !live.stale && !live.onGround
-    val ias = if (liveAir) live!!.last.iasKt else null
-    val mach = if (liveAir) live!!.last.mach else null
-    val spd = ias ?: gs
-    text(paint, if (ias != null) "IAS" else "GS", tx + tw / 2, ty - 8 * u, fs * 1.05f, Ink)
-    if (mach != null && mach >= 0.4) text(paint, "M .%03d".format((mach * 1000).roundToInt().coerceAtMost(999)), tx + tw / 2, ty + th + 16 * u, fs * 0.95f, Green)
-    else text(paint, if (ias != null && gs != null) "GS ${gs.roundToInt()}" else "KT", tx + tw / 2, ty + th + 16 * u, fs * 0.85f, Muted, bold = false)
-    if (spd != null) {
-        val gs = spd
+    text(paint, "GS", tx + tw / 2, ty - 8 * u, fs * 1.05f, Ink)
+    text(paint, "KT", tx + tw / 2, ty + th + 16 * u, fs * 0.85f, Muted, bold = false)
+    if (gs != null) {
         val ppk = th / 100f
         clipRect(tx, ty, tx + tw, ty + th) {
             var k = (floor((gs - 60) / 10) * 10).toInt()
@@ -441,7 +426,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     // Fallback: a forced source (GPS or BARO) has no value, so the other one is shown, in amber.
     val fallback = (nav.altitudeMode == AltitudeMode.GPS && src == AltitudeSource.BARO) ||
         (nav.altitudeMode == AltitudeMode.BARO && src == AltitudeSource.GPS)
-    val shownLabel = if (live != null) "ADS-B BARO" else if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
+    val shownLabel = if (fallback) (if (srcGps) "GPS · NO BARO" else "BARO · NO GPS") else srcLabel
     drawRoundRect(if (fallback) P.srcBgFallback else if (srcGps) P.srcBgGps else P.srcBgNeutral, Offset(ax, ty - 25 * u), Size(aw, 19 * u),
         androidx.compose.ui.geometry.CornerRadius(3 * u))
     drawRoundRect(if (fallback) Amber else if (srcGps) Green else if (src == AltitudeSource.NONE) Red else P.scaleLabel,
@@ -466,17 +451,6 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             moveTo(ax + aw + 2 * u, cy - bh / 2); relativeLineTo(-(aw - 6 * u), 0f); relativeLineTo(-8 * u, bh / 2)
             relativeLineTo(8 * u, bh / 2); relativeLineTo(aw - 6 * u, 0f); close()
         }
-        // Selected altitude (MCP/FCU) of a tracked aircraft: cyan bug on the tape and the value at its top.
-        val sel = live?.last?.selectedAltFt?.takeIf { it > 0 }
-        if (sel != null) {
-            val sy = (cy - ((sel - alt) * ppf).toFloat()).coerceIn(ty + 4 * u, ty + th - 4 * u)
-            drawPath(Path().apply {
-                moveTo(ax, sy - 9 * u); lineTo(ax + 7 * u, sy - 9 * u); lineTo(ax + 7 * u, sy - 4 * u); lineTo(ax + 3 * u, sy)
-                lineTo(ax + 7 * u, sy + 4 * u); lineTo(ax + 7 * u, sy + 9 * u); lineTo(ax, sy + 9 * u); close()
-            }, Cyan, style = Stroke(1.6f * u))
-            drawRect(P.selBg, Offset(ax + 1, ty + 1), Size(aw - 2, 18 * u))
-            text(paint, fmtThousands(((sel / 100).roundToInt()) * 100), ax + aw / 2, ty + 14 * u, fs * 0.95f, Cyan, maxWidth = aw - 4 * u)
-        }
         // Altitude trend: 6 s ahead at the current vertical speed (from the VSI value, not invented).
         val vsTrend = nav.vsiFpm
         if (vsTrend != null && abs(vsTrend) >= 100) {
@@ -492,12 +466,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         xflag(paint, ax, ty, aw, th, "ALT", u)
     }
     // Under the tape: QNH (settable, cyan, tappable) for baro; cabin altitude for GPS.
-    if (live != null) {
-        hits.qnh = null
-        val q = live.last.navQnhHpa
-        if (q != null) text(paint, if (kotlin.math.abs(q - 1013.25) < 0.6) "STD" else "QNH %.0f".format(q), ax + aw / 2, ty + th + 19 * u,
-            fs * 0.95f, Cyan, bold = false)
-    } else if (src == AltitudeSource.BARO) {
+    if (src == AltitudeSource.BARO) {
         val r = Rect(ax, ty + th + 6 * u, ax + aw, ty + th + 27 * u)
         drawRoundRect(P.qnhBg, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u))
         drawRoundRect(Cyan, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))

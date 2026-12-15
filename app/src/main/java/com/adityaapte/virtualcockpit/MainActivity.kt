@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        UiShell.load(this)
         setContent {
             AvTheme(mode = AvThemeState.mode) {
                 // System bars follow the theme (dark icons on DAYLIGHT's light background).
@@ -68,9 +70,10 @@ class MainActivity : ComponentActivity() {
                     WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = barColors.isLight
                 }
                 Surface(color = LocalAvColors.current.bg) {
-                    // REIMAGINED BRANCH ONLY (do not merge): debug builds launch the GLASS DECK root.
+                    // Settings › Interface picks the shell: 205 layout (default) or GLASS DECK.
+                    val glassDeck by UiShell.glassDeck.collectAsState()
                     val root: @androidx.compose.runtime.Composable (FlightDataSource, Boolean, () -> Unit) -> Unit =
-                        if (BuildConfig.GLASS_DECK) { f, p, r -> com.adityaapte.virtualcockpit.ui.reimagined.GlassDeckRoot(f, p, r) }
+                        if (glassDeck) { f, p, r -> com.adityaapte.virtualcockpit.ui.reimagined.GlassDeckRoot(f, p, r) }
                         else { f, p, r -> AppRoot(f, p, r) }
                     root(
                         flight,
