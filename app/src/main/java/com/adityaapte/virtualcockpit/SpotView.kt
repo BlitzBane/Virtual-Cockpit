@@ -572,7 +572,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 drawPoints(lit, vp, fov, additive = true)
             }
             // PAPI lamps show day and night, red or white from where the camera sits on the approach.
-            drawPoints(airport.papiLights(eye, nightK), vp, fov, additive = true)
+            // Colour from the aircraft's own eye (about 4 m above its reference point), not the camera: the chase
+            // camera sits well above the glide path and saw all white (Fold test, build 232).
+            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), nightK), vp, fov, additive = true)
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
@@ -602,7 +604,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
         val sEl = Math.toRadians(max(p.sunElDeg, 8.0)); val sAz = Math.toRadians(p.sunAzDeg)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), dayL)
+        // The aircraft keeps a floodlit floor at night (it was a dark shape against the night sky in TOWER, build 232).
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), max(dayL, 0.8f))
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
         val sc = sunColour(night)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
