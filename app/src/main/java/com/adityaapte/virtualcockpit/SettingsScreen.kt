@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +99,11 @@ fun SettingsScreen(
                     AvThemeMode.NIGHT_NVG -> "NIGHT NVG: red/amber on black to keep your night vision."
                     AvThemeMode.DAYLIGHT -> "DAYLIGHT: high-contrast light panels for a sunny window seat."
                 })
+            }
+
+            AvCard(title = "INTERFACE", subtitle = "Standard: the flight-proven layout (build 205). GLASS DECK: the new full-screen 3D HUD shell with lenses and sheets.") {
+                val glass by UiShell.glassDeck.collectAsState()
+                AvSegmented(listOf(false to "STANDARD", true to "GLASS DECK"), glass) { UiShell.setGlassDeck(ctx, it) }
             }
 
             AvCard(title = "FLIGHT RECORDER", accent = if (nav.recording) Av.red else Color.Unspecified) {

@@ -87,9 +87,8 @@ fun SpotPane(
         val c = camOverride ?: return@LaunchedEffect
         if (c != cam) { cam = c; renderer.cam = c; renderer.resetView(); uiPrefs.edit().putString("spot_cam", c.name).apply() }
     }
-    var light by remember {
-        mutableStateOf(runCatching { SpotView.Light.valueOf(uiPrefs.getString("spot_light", "AUTO")!!) }.getOrDefault(SpotView.Light.AUTO))
-    }
+    // Shared with the Scenery settings (SpotLight), so a change there shows at once.
+    val light by SpotLight.state(ctx).collectAsState()
     LaunchedEffect(light) { renderer.light = light }
     var status by remember { mutableStateOf("") }
     var imagery by remember { mutableStateOf(false) }
@@ -238,8 +237,7 @@ fun SpotPane(
                         .border(1.dp, if (light != SpotView.Light.AUTO) Av.amber else AvViz.hairline15, RoundedCornerShape(AvRadius.pill))
                         .semantics { contentDescription = "Lighting $lightLabel" }
                         .clickable {
-                            light = SpotView.Light.entries[(light.ordinal + 1) % SpotView.Light.entries.size]
-                            uiPrefs.edit().putString("spot_light", light.name).apply()
+                            SpotLight.set(ctx, SpotView.Light.entries[(light.ordinal + 1) % SpotView.Light.entries.size])
                         }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
@@ -293,7 +291,11 @@ fun SpotPane(
         Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
             color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
-            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(AvRadius.xs))
+            maxLines = 2,
+            // Clear of the ☰ pane pill (standard) or the command pill (Glass Deck, top right there).
+            modifier = Modifier.align(if (showChrome) Alignment.BottomStart else Alignment.TopEnd)
+                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 6.dp)
+                .widthIn(max = if (showChrome) 520.dp else 280.dp).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }

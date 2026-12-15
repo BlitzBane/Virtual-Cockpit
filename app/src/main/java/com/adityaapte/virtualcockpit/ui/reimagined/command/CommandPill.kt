@@ -63,6 +63,11 @@ fun CommandPill(
     LaunchedEffect(touchedAt, deck, lens) { faded = false; delay(6_000); faded = lens == Lens.FLY && deck == DeckMode.HUD }
     val a by animateFloatAsState(if (faded) 0.35f else 1f, label = "pillFade")
     var menu by remember { mutableStateOf(false) }
+    var lensMenu by remember { mutableStateOf(false) }
+    var deckMenu by remember { mutableStateOf(false) }
+    // The full pill needs ~620 dp; below that (cover screen, its landscape rail) lens and deck collapse.
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val compact = (if (vertical) cfg.screenHeightDp else cfg.screenWidthDp) < 640
     val touch = { touchedAt = System.currentTimeMillis() }
     val content: @Composable () -> Unit = {
         // Phase capsule
@@ -84,11 +89,28 @@ fun CommandPill(
                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
             }
         }
-        // Lens segment
-        Lens.entries.forEach { l ->
-            Seg(l.label, l == lens, Modifier.width(GlassTouch.pillLensWidth)) { touch(); onLens(l) }
+        if (!compact) {
+            // Lens segment
+            Lens.entries.forEach { l ->
+                Seg(l.label, l == lens, Modifier.width(GlassTouch.pillLensWidth)) { touch(); onLens(l) }
+            }
+            if (lens == Lens.FLY) DeckMode.entries.forEach { d -> Seg(d.label, d == deck, Modifier.widthIn(min = 52.dp)) { touch(); onDeck(d) } }
+        } else {
+            // Cover screen / narrow (TAXI and ⋯ used to fall off the bar): one lens button and one deck
+            // button, each opening a short list.
+            Box {
+                Seg(lens.label + " ▾", true, Modifier.widthIn(min = 64.dp)) { touch(); lensMenu = true }
+                DropdownMenu(lensMenu, onDismissRequest = { lensMenu = false }) {
+                    Lens.entries.forEach { l -> DropdownMenuItem(text = { Text(l.label) }, onClick = { lensMenu = false; onLens(l) }) }
+                }
+            }
+            if (lens == Lens.FLY) Box {
+                Seg(deck.label + " ▾", true, Modifier.widthIn(min = 64.dp)) { touch(); deckMenu = true }
+                DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false }) {
+                    DeckMode.entries.forEach { d -> DropdownMenuItem(text = { Text(d.label) }, onClick = { deckMenu = false; onDeck(d) }) }
+                }
+            }
         }
-        if (lens == Lens.FLY) DeckMode.entries.forEach { d -> Seg(d.label, d == deck, Modifier.widthIn(min = 52.dp)) { touch(); onDeck(d) } }
         Seg(if (recording) "● REC" else "REC", recording, Modifier.widthIn(min = 56.dp), on = t.alert) { touch(); onRec() }
         Seg("⋯", false, Modifier.width(GlassTouch.min)) { touch(); onDrawer() }
     }

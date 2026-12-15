@@ -167,7 +167,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         when (mode) {
             DeckMode.HUD -> Box(m.background(canvasBrush())) {
                 if (SpotView.supported(ctx)) SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
-                OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
+                // The HUD belongs to the cockpit eye-point: not over the TOWER (spotter) camera.
+                if (spotCam != SpotView.Cam.TOWER) OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
                     onAltTap = { open(ActiveSheet.Qnh) },
                     onHeadingTap = { open(ActiveSheet.Fms) },
                     onSourceTap = { open(ActiveSheet.Instruments) })
@@ -214,7 +215,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 }
                 Lens.FLY -> when (layout) {
                     FlyLayout.SIDE_BY_SIDE -> DualDeck(
-                        left = { m -> world(s.deck, m) }, right = { m -> world(s.rightDeck, m) },
+                        // One 3D view at a time (two GL views left both halves blank on the Fold): a second
+                        // 3D deck shows the map instead.
+                        left = { m -> world(s.deck, m) },
+                        right = { m -> world(if (s.deck.is3d() && s.rightDeck.is3d()) DeckMode.MAP else s.rightDeck, m) },
                         hinge = fold, onSwap = { deck.swapDecks() },
                     )
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
@@ -281,8 +285,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                             }
                         }
                         ActiveSheet.OfflineMaps -> BasemapPacksScreen(onClose = { deck.dismissSheet() }, modifier = m)
-                        ActiveSheet.Settings, ActiveSheet.Satellite -> Column(m) {
-                            ThemeRow(ctx)
+                        ActiveSheet.Satellite -> SceneryPane(m)
+                        ActiveSheet.Settings -> Column(m) {
                             SettingsScreen(nav = nav, flight = flight, offlineStyleUri = STYLE_URL_DARK_ASSET,
                                 onOpenQnh = { open(ActiveSheet.Qnh) }, onShowNotice = { noticeAccepted = false },
                                 modifier = Modifier.weight(1f))
@@ -324,7 +328,8 @@ private fun DualDeck(
         val wPx = constraints.maxWidth.toFloat()
         val density = LocalDensity.current
         // Hinge gutter width from the folding feature (occluding hinge), at least the crease clearance.
-        val gutter = with(density) { ((hinge?.bounds?.width() ?: 0).toFloat().toDp()).coerceAtLeast(GlassTouch.creaseClearance * 2) }
+        // Fold: the hinge does not hide pixels (bounds width 0), so the gutter is just a thin grab bar.
+        val gutter = with(density) { (hinge?.bounds?.width() ?: 0).toFloat().toDp() }
         if (hidden) {
             right(Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(28.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)
@@ -335,7 +340,7 @@ private fun DualDeck(
         Row(Modifier.fillMaxSize()) {
             left(Modifier.weight(frac.value).fillMaxHeight())
             Box(
-                Modifier.width(gutter + 16.dp).fillMaxHeight()
+                Modifier.width(gutter + 12.dp).fillMaxHeight()
                     .pointerInput(wPx) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { ch, dx -> ch.consume(); scope.launch { frac.snapTo((frac.value + dx / wPx).coerceIn(0.1f, 0.8f)) } },
@@ -414,3 +419,5 @@ private fun SheetButton(label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center) { Text(label, style = GlassType.capsule, color = G.t.ink) }
 }
 
+
+private fun DeckMode.is3d() = this == DeckMode.HUD || this == DeckMode.SPOT

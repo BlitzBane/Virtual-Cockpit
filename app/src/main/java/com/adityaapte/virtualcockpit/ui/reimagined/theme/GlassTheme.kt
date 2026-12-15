@@ -46,9 +46,9 @@ data class GlassTokens(
 
 /** The three GLASS DECK themes, each persisted through the legacy [AvThemeMode] key "theme_mode". */
 enum class GlassTheme(val label: String, val legacy: AvThemeMode) {
-    STRATOSPHERE("Stratosphere", AvThemeMode.GLASS_DARK),
-    CERAMIC("Daylight Ceramic", AvThemeMode.DAYLIGHT),
-    WARM_NIGHT("Warm Night", AvThemeMode.NIGHT_NVG);
+    STRATOSPHERE("Glass Dark", AvThemeMode.GLASS_DARK),
+    CERAMIC("Daylight", AvThemeMode.DAYLIGHT),
+    WARM_NIGHT("Night", AvThemeMode.NIGHT_NVG);
 
     companion object {
         fun of(mode: AvThemeMode): GlassTheme = entries.first { it.legacy == mode }
@@ -81,9 +81,9 @@ object GlassThemes {
     /** No blue hues anywhere: night vision. */
     val WarmNight = GlassTokens(
         canvasTop = Color(0xFF030202), canvasBottom = Color(0xFF0A0504),
-        glass = Color(0xC7140806), glassStrong = Color(0xEB0E0605), glassRaised = Color(0xCC1C0C08),
+        glass = Color(0xE0140806), glassStrong = Color(0xF20E0605), glassRaised = Color(0xE61C0C08),
         specular = Color(0x1FFF6B2B), specularTop = Color(0x33FF6B2B),
-        ink = Color(0xFFFF8A4C), inkDim = Color(0x99E04826), inkFaint = Color(0x55E04826),
+        ink = Color(0xFFFFA066), inkDim = Color(0xD9F0884E), inkFaint = Color(0x99D86A3A),
         guidance = Color(0xFFFF6B2B), guidanceGlow = Color(0x55FF6B2B),
         caution = Color(0xFFE04826), valid = Color(0xFFC2410C), alert = Color(0xFFFF3B1F),
         skyTop = Color(0xFF050100), skyHorizon = Color(0xFF2A0C04), terrainTint = Color(0xFF120604), water = Color(0xFF060201),
@@ -191,11 +191,11 @@ fun canvasBrush(t: GlassTokens = G.t) = Brush.verticalGradient(listOf(t.canvasTo
 /** Warm Night dimmer 0.15..1.0 (default 0.6), persisted as "night_dimmer". */
 object NightDimmer {
     private const val KEY = "night_dimmer"
-    var level by mutableFloatStateOf(0.6f)
+    var level by mutableFloatStateOf(1f)
         private set
 
     fun load(ctx: Context) {
-        level = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getFloat(KEY, 0.6f).coerceIn(0.15f, 1f)
+        level = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getFloat(KEY, 1f).coerceIn(0.15f, 1f)
     }
 
     fun set(ctx: Context, v: Float) {

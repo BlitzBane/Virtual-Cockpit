@@ -926,7 +926,12 @@ vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, 
 void main() {
   vec3 c = vCol;
   if (uHasSat > 0.5) {
-    vec3 t = texture(uSat, vUv).rgb;
+    // Strong magnification (a low camera over ~200 m/texel base imagery) smeared texels into stripes:
+    // there the base imagery is sampled from a coarser mip level, i.e. soft colour instead of streaks.
+    vec2 dUv = fwidth(vUv) * vec2(textureSize(uSat, 0));
+    float texPerPx = max(max(dUv.x, dUv.y), 1e-4);
+    float lod = clamp(-log2(texPerPx) * 0.5 - 1.0, 0.0, 4.0);
+    vec3 t = texPerPx < 0.25 ? textureLod(uSat, vUv, lod).rgb : texture(uSat, vUv).rgb;
     // Black = no imagery (sea, masked cloud/snow): keep the elevation colour there.
     float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b)));
     c = mix(vCol, sat(t), k);
@@ -968,7 +973,9 @@ void main() {
   float specK = mix(0.9, 0.45, lum);
   float spec = pow(max(dot(n, h), 0.0), shininess) * specK * step(0.0, diff);
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.22;
-  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80) + uSunCol * spec + uHor * rim;
+  // Camera-side fill (a spotter's view against the sun was a black silhouette in TOWER).
+  float fill = max(dot(n, v), 0.0) * 0.30;
+  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80 + vec3(fill)) + uSunCol * spec + uHor * rim;
   o = vec4(c * mix(0.75, 1.0, uLight), 1.0);
 }"""
         private const val PTS_VS = """#version 300 es
