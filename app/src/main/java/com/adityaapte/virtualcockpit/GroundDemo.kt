@@ -17,7 +17,8 @@ import kotlinx.coroutines.withContext
  * Returns a short description for a toast, or null when no airport was found.
  */
 object GroundDemo {
-    suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData): String? = withContext(Dispatchers.IO) {
+    /** [approach]: a 3 deg straight-in to the same runway's first end instead (landing towards its far end). */
+    suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData, approach: Boolean = false): String? = withContext(Dispatchers.IO) {
         val repo = AirportRepository.get(ctx)
         val icao = nav.directTo.from?.ident?.takeIf { it != "POS" }
             ?: FlightPlanStore.all(ctx).firstOrNull { it.to.ident == nav.directTo.to?.ident }?.from?.ident
@@ -50,7 +51,7 @@ object GroundDemo {
         }
         val s = start ?: return@withContext null
         val elevM = runCatching { DemTiles.elevationsFt(ctx, listOf(s))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
-        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg) }
-        "GROUND DEMO · $icao $src"
+        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach) }
+        (if (approach) "APPROACH DEMO · " else "GROUND DEMO · ") + "$icao $src"
     }
 }

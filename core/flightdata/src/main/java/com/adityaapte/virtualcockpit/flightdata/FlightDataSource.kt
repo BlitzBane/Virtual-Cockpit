@@ -1155,38 +1155,60 @@ class FlightDataSource(context: Context) {
      * roll to 150 kt, then a 2,000 fpm climb for 60 s; the cycle restarts at the runway start.
      * [elevM] is the field elevation (terrain model, or 0 when unknown).
      */
-    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double) {
+    /**
+     * Ground demo: taxi, take-off roll and climb from [lat0]/[lon0]. With [approach], [lat0]/[lon0] is the
+     * landing threshold instead: a 3 deg straight-in from 6 NM at 140 kt (aiming 300 m past the threshold),
+     * touchdown and roll-out, so PAPI, approach views and the runway can be checked without a real flight.
+     */
+    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
         mainHandler.postDelayed({ updateKeepAlive() }, 1500)
         val kt = 0.514444
-        val cycle = 155.0
+        val tan3 = kotlin.math.tan(Math.toRadians(3.0))
+        val apprM = 6 * 1852.0; val aimM = 300.0
+        val cycle = if (approach) (apprM + aimM) / (140 * kt) + 45.0 else 155.0
+        // Approach start: 6 NM before the threshold on the extended centre line, on the 3 deg path.
+        val sLat = if (approach) lat0 - apprM * cos(Math.toRadians(headingTrue)) / 111_320.0 else lat0
+        val sLon = if (approach) lon0 - apprM * sin(Math.toRadians(headingTrue)) / (111_320.0 * cos(Math.toRadians(lat0))) else lon0
+        val sAlt = if (approach) elevM + (apprM + aimM) * tan3 else elevM
         demoJob = scope.launch {
             var startMs = SystemClock.elapsedRealtime()
             var lastT = 0.0
-            var lat = lat0; var lon = lon0; var altM = elevM
+            var lat = sLat; var lon = sLon; var altM = sAlt
+            var flownM = 0.0; var touchT = -1.0
             var lastFixS = -1.0
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 var t = (nowMs - startMs) / 1000.0
-                if (t >= cycle) { startMs = nowMs; t = 0.0; lastT = 0.0; lat = lat0; lon = lon0; altM = elevM; lastFixS = -1.0; gpsAtt.reset() }
+                if (t >= cycle) { startMs = nowMs; t = 0.0; lastT = 0.0; lat = sLat; lon = sLon; altM = sAlt; lastFixS = -1.0; flownM = 0.0; touchT = -1.0; gpsAtt.reset() }
                 val dt = (t - lastT).coerceIn(0.0, 0.2)
                 lastT = t
                 val gsKt = when {
+                    approach -> if (touchT < 0) 140.0 else (140.0 - 120.0 * (t - touchT) / 30.0).coerceAtLeast(20.0)
                     t < 20 -> 0.0
                     t < 60 -> 12.0
                     t < 95 -> 12.0 + (150.0 - 12.0) * (t - 60) / 35.0
                     else -> 160.0
                 }
-                val vsFpm = if (t >= 95) 2000.0 else 0.0
                 val gs = gsKt * kt
+                val vsFpm: Double
+                if (approach) {
+                    val target = elevM + ((apprM + aimM) - flownM) * tan3
+                    vsFpm = if (touchT < 0) -gs * tan3 / 0.00508 else 0.0
+                    altM = if (touchT < 0) maxOf(elevM, target) else elevM
+                    if (touchT < 0 && target <= elevM) touchT = t
+                } else {
+                    vsFpm = if (t >= 95) 2000.0 else 0.0
+                    altM += vsFpm * 0.00508 * dt
+                }
                 val vs = vsFpm * 0.00508
-                altM += vs * dt
                 val dist = gs * dt
+                flownM += dist
                 lat += dist * cos(Math.toRadians(headingTrue)) / 111_320.0
                 lon += dist * sin(Math.toRadians(headingTrue)) / (111_320.0 * cos(Math.toRadians(lat)))
-                val pitch = if (t >= 95) 8.0 else if (t >= 90) 8.0 * (t - 90) / 5.0 else 0.0
+                val pitch = if (approach) (if (touchT < 0) 2.5 else 0.0) else if (t >= 95) 8.0 else if (t >= 90) 8.0 * (t - 90) / 5.0 else 0.0
                 gpsAtt.onGyro(nowMs / 1000.0, 0.05 * sin(t * 13.0))
                 val fixDue = t - lastFixS >= 1.0
                 if (fixDue) {

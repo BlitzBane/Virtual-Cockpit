@@ -274,6 +274,14 @@ fun PfdControlsSheet(
                     }
                     Unit
                 }))
+                // 3 deg straight-in from 6 NM to the same runway: PAPI, approach and landing views.
+                if (!nav.isDemo) add(Triple("APPROACH DEMO", "START" to Av.dim, {
+                    demoScope.launch {
+                        val msg = GroundDemo.start(ctx, flight, nav, approach = true) ?: "No airport found: pick a flight on PLAN"
+                        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    Unit
+                }))
                 if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2

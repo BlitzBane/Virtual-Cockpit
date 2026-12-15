@@ -573,7 +573,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             drawPoints(airport.papiLights(eye, nightK), vp, fov, additive = true)
         }
 
-        // Pass 2: the aircraft with a near range of its own (sharp depth up close).
+        // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
+        // defaults first, so no earlier layer (airports, kit, sprites) can leak into the aircraft's shading.
+        GLES30.glColorMask(true, true, true, true); GLES30.glDepthMask(true); GLES30.glDisable(GLES30.GL_BLEND)
+        for (u in 3 downTo 0) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
+        GLES30.glDisableVertexAttribArray(3)
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         val near = if (cam == SpotView.Cam.WING) 0.3f else 1f
         Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, near, 20_000f)
