@@ -437,15 +437,17 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 var t = towerAt
                 // Near the ground (Fold test, build 225: stripes and a dark silhouette on the ground) the old spotter
                 // stood 2.5 km away at 30 m above sea level, i.e. at ground level: a 2 deg lens skimming the terrain.
-                // Low: a tower-like spot 400 m to the side, 35 m above its own ground. High: the 2.5 km spotter,
+                // Low: a tower-like spot 350 m to the side, 90 m above its own ground. High: the 2.5 km spotter,
                 // heights now above the ground rather than above sea level.
                 val gPlane = m?.groundM(p.lat, p.lon)
                 val low = gPlane == null || p.altM - gPlane < 300.0
                 val maxNm = if (low) 1.0 else 15.0
                 if (t == null || towerLow != low || com.adityaapte.virtualcockpit.navmath.distanceNm(t[0], t[1], p.lat, p.lon) > maxNm) {
-                    val g = com.adityaapte.virtualcockpit.navmath.destinationPoint(p.lat, p.lon, hdg + 60, if (low) 400.0 else 2500.0)
+                    // Low: 350 m off, 90 m up (about 14 deg down onto the plane). At 35 m up (build 227) the view still
+                    // skimmed the ground at ~5 deg and the imagery streaked.
+                    val g = com.adityaapte.virtualcockpit.navmath.destinationPoint(p.lat, p.lon, hdg + 60, if (low) 350.0 else 2500.0)
                     val gSpot = m?.groundM(g.lat, g.lon) ?: gPlane ?: (p.altM - 30.0)
-                    val alt = if (low) gSpot + 35.0 else max(gSpot + 30.0, p.altM - 400.0)
+                    val alt = if (low) gSpot + 90.0 else max(gSpot + 30.0, p.altM - 400.0)
                     t = doubleArrayOf(g.lat, g.lon, alt); towerAt = t; towerLow = low
                 }
                 eye[0] = (t[1] - lon0) * mPerDegLon(lat0); eye[1] = t[2]; eye[2] = -(t[0] - lat0) * mPerDegLat
@@ -992,8 +994,12 @@ void main() {
   }
   if (uHasDet > 0.5) {
     vec2 u = (vXz - uDetRect.xy) * uDetRect.zw;
+    // Same treatment as the base imagery: a low, narrow tower view magnifies 13.5 m texels into streaks.
+    // (Derivatives taken outside the branch: they are undefined in non-uniform control flow.)
+    vec2 dD = fwidth(u) * vec2(textureSize(uDet, 0));
+    float dPerPx = max(max(dD.x, dD.y), 1e-4);
     if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) {
-      vec3 t = texture(uDet, u).rgb;
+      vec3 t = dPerPx < 0.25 ? textureLod(uDet, u, clamp(-log2(dPerPx) * 0.5 - 1.0, 0.0, 4.0)).rgb : texture(uDet, u).rgb;
       float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
       float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b))) * smoothstep(0.0, 0.04, e);
       c = mix(c, sat(t), k);

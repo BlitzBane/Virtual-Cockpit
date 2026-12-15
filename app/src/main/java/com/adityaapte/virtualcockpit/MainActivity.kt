@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         }
 
         UiShell.load(this)
+        if (savedInstanceState == null) TestHooks.apply(this, intent)
         setContent {
             AvTheme(mode = AvThemeState.mode) {
                 // System bars follow the theme (dark icons on DAYLIGHT's light background).

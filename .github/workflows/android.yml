@@ -113,3 +113,50 @@ jobs:
           cp app/build/outputs/bundle/release/app-release.aab virtual-cockpit-release-unsigned.aab
           ls -la virtual-cockpit-release-unsigned.aab
           gh release upload "debug-build-${{ github.run_number }}" virtual-cockpit-release-unsigned.aab
+
+  # Emulator smoke test of the debug APK just published: screenshots of the screens under test in
+  # cover-like and unfolded-like sizes, both shells, attached to a pre-release smoke-<run>
+  # (tools/smoke/run.sh). Never blocks the build: the APK is already published.
+  smoke:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'claude/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "debug-build-${{ github.run_number }}" -p virtual-cockpit-debug.apk -O /tmp/vc.apk --repo "${{ github.repository }}"
+          ls -la /tmp/vc.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -skin 2424x2424 -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash tools/smoke/run.sh
+
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls shots/*.png || exit 0
+          gh release create "smoke-${{ github.run_number }}" shots/*.png --prerelease \
+            --target "${{ github.sha }}" --repo "${{ github.repository }}" \
+            --title "UI smoke ${{ github.run_number }}" --notes "Emulator screenshots for debug-build-${{ github.run_number }}."

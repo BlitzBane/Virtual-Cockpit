@@ -1,0 +1,37 @@
+package com.adityaapte.virtualcockpit.navmath
+
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class TakeoffRollTest {
+    @Test fun rollAt150KtIsTakeoffUntilTheClimb() {
+        val t = TakeoffRollTracker()
+        assertFalse(t.update(0.0, 0.0, 0.0, 50.0))
+        assertFalse(t.update(10.0, 12.0, 0.0, 50.0))
+        assertTrue(t.update(60.0, 80.0, 0.0, 50.0))
+        assertTrue(t.update(90.0, 150.0, 100.0, 50.0))
+        assertFalse(t.update(96.0, 160.0, 2000.0, 300.0))
+        // Level-off after the climb is not a roll again.
+        assertFalse(t.update(200.0, 250.0, 0.0, 3000.0))
+    }
+
+    @Test fun startedMidFlightIsNeverARoll() {
+        val t = TakeoffRollTracker()
+        assertFalse(t.update(0.0, 450.0, 0.0, 35_000.0))
+    }
+
+    @Test fun longFastRunWithoutClimbStopsBeingARoll() {
+        val t = TakeoffRollTracker()
+        assertTrue(t.update(0.0, 100.0, 0.0, 3000.0))
+        assertFalse(t.update(121.0, 100.0, 0.0, 3000.0))
+    }
+
+    @Test fun landingThenSlowResets() {
+        val t = TakeoffRollTracker()
+        t.update(0.0, 150.0, 2000.0, 1000.0)
+        assertFalse(t.update(10.0, 140.0, -700.0, 100.0))
+        assertFalse(t.update(60.0, 10.0, 0.0, 50.0))
+        assertTrue(t.update(600.0, 100.0, 0.0, 50.0))
+    }
+}

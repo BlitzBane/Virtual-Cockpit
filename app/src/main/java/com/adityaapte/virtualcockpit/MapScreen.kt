@@ -514,6 +514,12 @@ fun MapScreen(
             style.addLayerBelow(SymbolLayer("ground_term_lbl", "ground_src").withProperties(
                 textField(get("ref")), textSize(11f), textColor("#cfe3ff"), textHaloColor("#05070a"), textHaloWidth(1.4f)
             ).withFilter(Expression.all(isPoly, kindIn("terminal"), Expression.has("ref"))).also { it.minZoom = 14f }, below)
+            if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) {
+                val ids = style.layers.map { it.id }
+                android.util.Log.i("VCSmoke", "map layers: geoBelow=$geoBelow apron=${ids.indexOf("ground_apron")} rwy=${ids.indexOf("ground_rwy")} " +
+                    "route=${ids.indexOf(DIRECT_TO_LAYER_ID)} trail=${ids.indexOf(TRAIL_LAYER_ID)} aptLabel=${ids.indexOf(AIRPORT_LABEL_LAYER_ID)} " +
+                    "rwyLbl=${ids.indexOf("ground_rwy_lbl")} firstSymbol=${style.layers.indexOfFirst { it is SymbolLayer }} total=${ids.size}")
+            }
         }
 
         // North Atlantic Tracks (FAA message saved by the Flight Pack): thin lines with the track letter.

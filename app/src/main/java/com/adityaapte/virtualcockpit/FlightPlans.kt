@@ -271,7 +271,26 @@ object FlightPackDownloader {
                     attempt++
                 }
             }
+            // Independent per-airport and feed steps first, three at a time (they used to run one by one: a slow
+            // Overpass taxi query held the pack at 4/10 for minutes, Fold test build 227); then the rest in order.
+            val parallelKeys = initial.filter { s ->
+                s.st != St.DONE && (only == null || s.key in only) &&
+                    (s.key.startsWith("ad2:") || s.key.startsWith("taxi:") || s.key in setOf("typ", "cifp", "nat", "wx"))
+            }.map { it.key }
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            kotlinx.coroutines.coroutineScope {
+                parallelKeys.forEach { key ->
+                    launch {
+                        gate.acquire()
+                        try {
+                            if (!force && key != "wx" && alreadyDone(app, plan, key)) set(key, St.DONE, "On this phone")
+                            else runWithRetries(key)
+                        } finally { gate.release() }
+                    }
+                }
+            }
             for (s in initial) {
+                if (s.key in parallelKeys) continue
                 if (s.st == St.DONE || (only != null && s.key !in only)) continue
                 // Another flight's download may have fetched this airport since we started.
                 if (!force && s.key != "wx" && alreadyDone(app, plan, s.key)) { set(s.key, St.DONE, "On this phone"); continue }

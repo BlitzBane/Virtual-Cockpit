@@ -337,6 +337,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val phase = when {
         gs == null -> "NO FIX"
         gs < 40.0 -> "GROUND"
+        nav.takeoffRoll -> "TAKEOFF"
         vs != null && vs > 400 -> "CLIMB"
         vs != null && vs < -400 -> "DESCENT"
         else -> "CRUISE"

@@ -81,8 +81,8 @@ fun AppRoot(
     val nav by flight.nav.collectAsState()
 
     var section by rememberSaveable { mutableStateOf(Section.FLY) }
-    var coverPane by rememberSaveable { mutableStateOf(CoverPane.PFD) }
-    var mfdPane by rememberSaveable { mutableStateOf(MfdPane.MAP) }
+    var coverPane by rememberSaveable { mutableStateOf(TestHooks.pane?.let { n -> CoverPane.entries.firstOrNull { it.name == n } } ?: CoverPane.PFD) }
+    var mfdPane by rememberSaveable { mutableStateOf(TestHooks.pane?.let { n -> MfdPane.entries.firstOrNull { it.name == n } } ?: MfdPane.MAP) }
     var showQnh by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
