@@ -649,16 +649,21 @@ private class DiagramGeoCache {
         // Farthest screen corner from the pivot: the image must cover it under any rotation.
         val r = listOf(Offset.Zero, Offset(size.width, 0f), Offset(0f, size.height), Offset(size.width, size.height))
             .maxOf { (it - v.pivot).getDistance() }
-        val need = (2 * r + 2 * MARGIN_PX).toInt().coerceAtMost(4096)
-        val shiftPx = hypot(v.centre.first - cx, v.centre.second - cy) * v.ppm
-        val stale = bmp == null || abs(v.ppm - ppm) > ppm * 1e-4 || need > side || shiftPx > (side / 2.0 - r).coerceAtLeast(0.0)
-        if (stale) render(m, pal, v, need)
+        // The image is reused at another scale (k) within 0.8-1.25x: a pane resize, a pinch or a banner changing
+        // the canvas height no longer redraws the whole bitmap every frame (suspected cause of CHARTS 64% janky).
+        val k = if (ppm > 0) v.ppm / ppm else 1.0
+        val rImg = r / k   // the corner radius in image pixels
+        val shiftPx = hypot(v.centre.first - cx, v.centre.second - cy) * ppm
+        val stale = bmp == null || k < 0.8 || k > 1.25 || shiftPx > (side / 2.0 - rImg)
+        if (stale) render(m, pal, v, (2.5f * r + 2 * MARGIN_PX).toInt().coerceAtMost(4096))
         val img = bmp ?: return@with
-        val dx = ((cx - v.centre.first) * v.ppm).toFloat()
-        val dy = (-(cy - v.centre.second) * v.ppm).toFloat()
+        val kk = (v.ppm / ppm).toFloat()
+        val dx = ((cx - v.centre.first) * ppm).toFloat()
+        val dy = (-(cy - v.centre.second) * ppm).toFloat()
         withTransform({
             translate(v.pivot.x, v.pivot.y)
             rotate(Math.toDegrees(v.rotRad).toFloat(), Offset.Zero)
+            scale(kk, kk, Offset.Zero)
         }) {
             drawImage(img, topLeft = Offset(dx - side / 2f, dy - side / 2f))
         }
@@ -678,7 +683,7 @@ private class DiagramGeoCache {
 
     private fun DrawScope.render(m: DiagramModel, pal: DiagramPalette, v: DiagramView, need: Int) {
         renders++
-        if (bmp == null || side != need) {
+        if (bmp == null || side < need || side > need * 3 / 2) {
             bmp = androidx.compose.ui.graphics.ImageBitmap(need, need, androidx.compose.ui.graphics.ImageBitmapConfig.Rgb565)
             side = need
         }
