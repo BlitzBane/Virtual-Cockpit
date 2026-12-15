@@ -22,19 +22,21 @@ COVER=1080x2424; COVERL=2424x1080; OPEN=2208x1840; OPENP=1840x2208
 # Standard shell
 size $COVER 0; launch --es vc_shell std --es vc_demo air;                              shot s01_std_cover_pfd
 launch --es vc_shell std --es vc_demo air --es vc_pane MAP;                            shot s02_std_cover_map
-launch --es vc_shell std --es vc_demo ground --es vc_pane GROUND;                      shot s03_std_cover_taxi; gfx taxi
+launch --es vc_shell std --es vc_fetch VOMM,12.9945,80.1709; sleep 75                     # taxi map + AD 2 for VOMM
+launch --es vc_shell std --es vc_demo ground --es vc_pane GROUND;                      shot s03_std_cover_taxi 20; gfx taxi
+launch --es vc_shell std --es vc_demo ground --es vc_pane CHARTS;                      shot s13_std_cover_charts 20; gfx charts
 launch --es vc_shell std --es vc_demo ground --es vc_pane SPOT --es vc_cam TOWER;      shot s04_std_cover_tower 45
 launch --es vc_shell std --es vc_demo ground --es vc_pane SPOT --es vc_cam CHASE;      shot s05_std_cover_chase 30
 size $OPEN 0; launch --es vc_shell std --es vc_demo air;                               shot s06_std_open_land
 size $COVER 0; launch --es vc_shell std;                                                            shot s12_std_cover_parked
 # Glass Deck
-size $COVER 0; launch --es vc_shell glass --es vc_demo air;                            shot s07_glass_cover_port 20
+size $COVER 0; launch --es vc_shell glass --es vc_demo air --es vc_cam TOWER;          shot s07_glass_cover_port 20
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s08_glass_cover_land 20
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo air;                            shot s09_glass_open_land 25
 size $OPENP 0; launch --es vc_shell glass --es vc_demo air;                            shot s10_glass_open_port 20
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo ground --es vc_deck MAP;        shot s11_glass_open_land_map 20
 
-echo "== VCSmoke log"; adb logcat -d -s VCSmoke:I | tail -80
+echo "== VCSmoke log"; adb logcat -d -s VCSmoke:I | grep -v "dual \(left\|right\)" | tail -80
 echo "== crashes"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A15 | head -120
 echo "== GL/map errors"; adb logcat -d | grep -iE "maplibre.*(error|fail)|EGL_BAD|glError|SpotView" | tail -30
 adb shell wm size reset; adb shell wm density reset

@@ -338,6 +338,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         gs == null -> "NO FIX"
         gs < 40.0 -> "GROUND"
         nav.takeoffRoll -> "TAKEOFF"
+        vs != null && vs < -300 && gs <= 220 && (nav.indicatedAltitudeFt ?: Double.MAX_VALUE) < 4000 -> "APPROACH"
         vs != null && vs > 400 -> "CLIMB"
         vs != null && vs < -400 -> "DESCENT"
         else -> "CRUISE"
