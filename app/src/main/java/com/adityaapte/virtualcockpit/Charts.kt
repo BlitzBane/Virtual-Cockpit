@@ -294,6 +294,7 @@ sealed class ChartItem(val label: String) {
  */
 @Composable
 fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adityaapte.virtualcockpit.flightdata.NavData? = null, modifier: Modifier = Modifier) {
+    Recomp.hit("charts")
     val ctx = LocalContext.current
     // The airport the phone is at (within 3 NM, below 60 kt), from the airport database: any airport
     // worldwide, not only the route's (Aditya, 15 Dec: "identify the airport the phone is at").

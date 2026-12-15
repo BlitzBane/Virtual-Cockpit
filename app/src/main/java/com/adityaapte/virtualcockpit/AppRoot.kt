@@ -76,6 +76,7 @@ fun AppRoot(
     hasPermission: Boolean,
     onRequestPermission: () -> Unit
 ) {
+    Recomp.hit("approot")
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     val nav by flight.nav.collectAsState()

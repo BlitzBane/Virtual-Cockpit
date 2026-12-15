@@ -131,6 +131,8 @@ data class PhaseInputs(
     val takeoffRoll: Boolean = false,
     /** Indicated altitude, ft: a descent below [APPROACH_BELOW_FT] reads APPROACH even without a route. */
     val altFt: Double? = null,
+    /** NavData.landingRoll: level and braking after a descent. */
+    val landingRoll: Boolean = false,
 )
 
 const val APPROACH_BELOW_FT = 4000.0
@@ -143,6 +145,7 @@ fun phaseOf(i: PhaseInputs): FlightPhase {
         gs < 40 && i.wasAirborne -> FlightPhase.LANDED
         gs < 3 -> FlightPhase.PREFLIGHT
         gs < 40 -> FlightPhase.TAXI
+        i.landingRoll -> FlightPhase.LANDED
         gs <= 60 || i.takeoffRoll -> FlightPhase.TAKEOFF
         i.approaching -> FlightPhase.APPROACH
         vs < -300 && gs <= 220 && (i.altFt ?: Double.MAX_VALUE) < APPROACH_BELOW_FT -> FlightPhase.APPROACH

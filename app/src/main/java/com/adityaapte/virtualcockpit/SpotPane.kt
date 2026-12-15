@@ -295,9 +295,9 @@ fun SpotPane(
             color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
             maxLines = 2,
             // Bottom left, clear of the ☰ pane pill (standard) or above the command pill (Glass Deck). Top right
-            // covered the HUD heading tape in Glass Deck (Fold test, build 225).
+            // covered the HUD heading tape in Glass Deck (Fold test, build 225); above the HUD source strip (96 dp, build 237).
             modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 88.dp)
+                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 132.dp)
                 .widthIn(max = if (showChrome) 520.dp else 280.dp).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
     }

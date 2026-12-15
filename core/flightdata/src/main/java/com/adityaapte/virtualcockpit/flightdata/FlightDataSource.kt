@@ -571,6 +571,7 @@ class FlightDataSource(context: Context) {
             altitudeSource = altSource,
             altitudeHeld = altitudeSelector.holding,
             takeoffRoll = rollTracker.update(nowS, gsKt, vsi, indicatedFt),
+            landingRoll = landingTracker.update(nowS, gsKt, vsi, indicatedFt),
             indicatedAltitudeFt = indicatedFt,
             vsiFpm = vsi,
             headingSource = hdgSource,
@@ -604,6 +605,7 @@ class FlightDataSource(context: Context) {
 
     private val phaseDetector = com.adityaapte.virtualcockpit.navmath.FlightPhaseDetector()
     private val rollTracker = com.adityaapte.virtualcockpit.navmath.TakeoffRollTracker()
+    private val landingTracker = com.adityaapte.virtualcockpit.navmath.LandingRollTracker()
 
     private fun onLocation(loc: Location, fromGnss: Boolean) {
         val nowMs = SystemClock.elapsedRealtime()

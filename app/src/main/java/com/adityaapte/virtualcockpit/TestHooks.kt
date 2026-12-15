@@ -44,3 +44,19 @@ object TestHooks {
         }
     }
 }
+
+/** Debug: compositions per name, logged (VCSmoke) every 3 s. Call from a composable body: `Recomp.hit("charts")`. */
+object Recomp {
+    private val counts = HashMap<String, Int>()
+    private var last = 0L
+    fun hit(name: String) {
+        if (!BuildConfig.DEBUG) return
+        counts[name] = (counts[name] ?: 0) + 1
+        val now = System.nanoTime()
+        if (last == 0L) last = now
+        if (now - last > 3_000_000_000L) {
+            android.util.Log.i("VCSmoke", "recompositions/3s " + counts.entries.joinToString { "${it.key}=${it.value}" })
+            counts.clear(); last = now
+        }
+    }
+}

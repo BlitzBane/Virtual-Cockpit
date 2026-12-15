@@ -278,7 +278,9 @@ object FlightPackDownloader {
                     (s.key.startsWith("ad2:") || s.key.startsWith("taxi:") || s.key in setOf("typ", "cifp", "nat", "wx"))
             }.map { it.key }
             val gate = kotlinx.coroutines.sync.Semaphore(3)
-            kotlinx.coroutines.coroutineScope {
+            // The per-airport group runs alongside the ordered steps (airways, route, weather, terrain), so a slow
+            // taxi map never holds them back (build 237: airway and terrain never started behind a stuck Overpass).
+            val group = launch {
                 parallelKeys.forEach { key ->
                     launch {
                         gate.acquire()
@@ -308,6 +310,7 @@ object FlightPackDownloader {
                 }
                 runWithRetries(s.key)
             }
+            group.join()
             synchronized(lock) { mainDone = true; publish(PackState(plan.id, cur, false)) }
         }
     }
