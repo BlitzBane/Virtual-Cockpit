@@ -95,6 +95,8 @@ object GroundStore {
         // minutes, Fold test build 237); the pack step itself retries the round with backoff.
         for (attempt in 0 until SERVERS.size) {
             val server = SERVERS[attempt % SERVERS.size]
+            // The last mirror gets the plain aeroway query: the heavier buildings part must never cost the TAXI data.
+            if (attempt == SERVERS.size - 1) q = "$base);out geom;"
             val conn = (URL(server).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
