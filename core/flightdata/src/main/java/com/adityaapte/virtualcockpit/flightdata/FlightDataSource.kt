@@ -257,7 +257,7 @@ class FlightDataSource(context: Context) {
      * Inputs the user switched off on the Stats for nerds control panel ([DataSources] ids).
      * A switched-off source never feeds a derived value; the fallback takes over.
      */
-    @Volatile var disabledSources: Set<String> = emptySet()
+    @Volatile var disabledSources: Set<String> = setOf(DataSources.SENSOR_ATTITUDE) // GPS-first until the app pushes the user's switches
         private set
 
     fun setDisabledSources(ids: Set<String>) {

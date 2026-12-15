@@ -42,7 +42,8 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     G_METER("G-meter and turbulence log", "Accelerometer", "Not shown"),
     TAKEOFF_TOUCHDOWN("Takeoff and touchdown g", "Accelerometer", "Not logged"),
     VIBRATION_EVENTS("Gear / flap / reverser events (experimental)", "Accelerometer", "Not logged"),
-    SENSOR_ATTITUDE("Phone-sensor attitude", "Gyroscope", "GPS attitude", DataSources.SENSOR_ATTITUDE),
+    // Off by default (Aditya, 15 Dec: phone pitch/roll is jittery and useless on the ground; GPS attitude only).
+    SENSOR_ATTITUDE("Phone-sensor attitude", "Gyroscope", "GPS attitude", DataSources.SENSOR_ATTITUDE, defaultOn = false),
     COMPASS("Compass heading", "Magnetometer", "GPS track", DataSources.COMPASS),
     CRAB("Crab angle (compass vs track)", "Magnetometer", "Not shown"),
     LIGHT("Ambient light", "Light", "Not shown"),
@@ -69,6 +70,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
 object Features {
     private const val PREFS = "features"
     private const val KEY_OFF = "off"
+    private const val KEY_GPS_FIRST = "gps_first_219"
     private val _off = MutableStateFlow<Set<String>>(emptySet())
     val off: StateFlow<Set<String>> = _off.asStateFlow()
     private var loaded = false
@@ -78,6 +80,12 @@ object Features {
         loaded = true
         val saved = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_OFF, null)
         _off.value = saved?.toSet() ?: AppFeature.entries.filter { !it.defaultOn }.map { it.name }.toSet()
+        // 2.19 GPS-first: switch phone-sensor attitude off once on installs that saved their switches earlier.
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (saved != null && !prefs.getBoolean(KEY_GPS_FIRST, false)) {
+            _off.value = _off.value + AppFeature.SENSOR_ATTITUDE.name
+            prefs.edit().putStringSet(KEY_OFF, _off.value).putBoolean(KEY_GPS_FIRST, true).apply()
+        } else if (!prefs.getBoolean(KEY_GPS_FIRST, false)) prefs.edit().putBoolean(KEY_GPS_FIRST, true).apply()
         pushCore(ctx)
     }
 
@@ -91,7 +99,7 @@ object Features {
     }
 
     fun resetAll(ctx: Context) {
-        _off.value = emptySet()
+        _off.value = AppFeature.entries.filter { !it.defaultOn }.map { it.name }.toSet()
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_OFF).apply()
         pushCore(ctx)
     }

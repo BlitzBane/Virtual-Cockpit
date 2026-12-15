@@ -485,16 +485,21 @@ fun MapScreen(
             fun kindIn(vararg k: String) = Expression.raw("""["in",["get","kind"],["literal",[${k.joinToString(",") { q -> "\"" + q + "\"" }}]]]""")
             // Metres to screen pixels (512 px tiles, about 20° latitude): px = w * 0.89 * 2^(zoom-16).
             val width = Expression.raw("""["interpolate",["exponential",2],["zoom"],10,["*",["get","w"],0.0139],20,["*",["get","w"],14.24]]""")
+            // Pavement and buildings go under every label and under the route, trail and FIR lines (Aditya, 15 Dec:
+            // the magenta line and the airport name were hidden under the diagram): below the basemap's first
+            // label layer, or below the first of our overlay lines if one comes earlier.
+            val overlayIds = setOf(DIRECT_TO_LAYER_ID, TRAIL_LAYER_ID, "fir_line", "fir_label", ROUTE_FIX_LAYER_ID)
+            val geoBelow = style.layers.firstOrNull { it is SymbolLayer || it.id in overlayIds }?.id ?: below
             style.addLayerBelow(FillLayer("ground_apron", "ground_src").withProperties(fillColor("#3a414c"), fillOpacity(0.95f))
-                .withFilter(Expression.all(isPoly, kindIn("apron", "runway", "taxiway", "helipad"))).also { it.minZoom = 11f }, below)
+                .withFilter(Expression.all(isPoly, kindIn("apron", "runway", "taxiway", "helipad"))).also { it.minZoom = 11f }, geoBelow)
             style.addLayerBelow(FillLayer("ground_bldg", "ground_src").withProperties(fillColor("#2d4a6e"), fillOpacity(0.95f))
-                .withFilter(Expression.all(isPoly, kindIn("terminal", "hangar"))).also { it.minZoom = 12f }, below)
+                .withFilter(Expression.all(isPoly, kindIn("terminal", "hangar"))).also { it.minZoom = 12f }, geoBelow)
             style.addLayerBelow(LineLayer("ground_twy", "ground_src").withProperties(lineColor("#646d7b"), lineWidth(width), lineCap("round"), lineJoin("round"))
-                .withFilter(Expression.all(isLine, kindIn("taxiway", "taxilane"))).also { it.minZoom = 11f }, below)
+                .withFilter(Expression.all(isLine, kindIn("taxiway", "taxilane"))).also { it.minZoom = 11f }, geoBelow)
             style.addLayerBelow(LineLayer("ground_rwy", "ground_src").withProperties(lineColor("#a3acb9"), lineWidth(width))
-                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 8f }, below)
+                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 8f }, geoBelow)
             style.addLayerBelow(LineLayer("ground_rwy_cl", "ground_src").withProperties(lineColor("#ffffff"), lineWidth(1f), lineDasharray(arrayOf(6f, 6f)))
-                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 14f }, below)
+                .withFilter(Expression.all(isLine, kindIn("runway"))).also { it.minZoom = 14f }, geoBelow)
             style.addLayerBelow(SymbolLayer("ground_rwy_lbl", "ground_src").withProperties(
                 textField(get("ref")), textSize(13f), textColor("#ffffff"), textHaloColor("#05070a"), textHaloWidth(1.6f),
                 symbolPlacement("line-center"), textRotationAlignment("viewport")
