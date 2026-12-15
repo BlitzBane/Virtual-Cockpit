@@ -574,7 +574,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             // PAPI lamps show day and night, red or white from where the camera sits on the approach.
             // Colour from the aircraft's own eye (about 4 m above its reference point), not the camera: the chase
             // camera sits well above the glide path and saw all white (Fold test, build 232).
-            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), nightK), vp, fov, additive = true)
+            // Normal blending by day: additive red over sunlit concrete saturated to white (build 236 read all white).
+            drawPoints(airport.papiLights(doubleArrayOf(ax, ay + 4.0, az), nightK), vp, fov, additive = nightK > 0.5f)
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
@@ -606,6 +607,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
         // The aircraft keeps a floodlit floor at night (it was a dark shape against the night sky in TOWER, build 232).
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), max(dayL, 0.8f))
+        // Night: an even "apron floodlight" on the aircraft, so it reads as a lit shape, not a silhouette.
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uFlood"), (0.55 * (1.0 - ((night + 4) / 12).coerceIn(0.0, 1.0))).toFloat())
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
         val sc = sunColour(night)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
@@ -1021,6 +1024,7 @@ void main() { vCol = aCol; vN = mat3(uModel) * aNrm; vW = (uModel * vec4(aPos, 1
 precision mediump float;
 in vec3 vCol; in vec3 vN; in vec3 vW;
 uniform vec3 uSun; uniform float uLight; uniform vec3 uEye; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uHor;
+uniform float uFlood;
 out vec4 o;
 void main() {
   vec3 n = normalize(vN);
@@ -1038,7 +1042,7 @@ void main() {
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.22;
   // Camera-side fill (a spotter's view against the sun was a black silhouette in TOWER).
   float fill = max(dot(n, v), 0.0) * 0.30;
-  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80 + vec3(fill)) + uSunCol * spec + uHor * rim;
+  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80 + vec3(fill) + vec3(uFlood)) + uSunCol * spec + uHor * rim;
   o = vec4(c * mix(0.75, 1.0, uLight), 1.0);
 }"""
         private const val PTS_VS = """#version 300 es

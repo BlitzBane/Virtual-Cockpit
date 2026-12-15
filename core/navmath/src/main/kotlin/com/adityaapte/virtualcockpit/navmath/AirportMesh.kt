@@ -373,6 +373,19 @@ object AirportMesh {
         }
     }
 
+    /**
+     * What a PAPI unit shows to an eye at local [ex]/[ey]/[ez] (metres, same frame as the prop): true white
+     * (eye above the unit's setting angle), false red, null when the eye is behind the unit, closer than
+     * 30 m or beyond 15 km along its axis. The lamp centre is 0.5 m above the unit's ground point.
+     */
+    fun papiWhite(p: Prop, ex: Double, ey: Double, ez: Double): Boolean? {
+        if (p.papiDeg <= 0) return null
+        val vx = ex - p.x; val vz = ez - p.z; val vy = ey - (p.y + 0.5)
+        val along = vx * p.fx + vz * p.fz
+        if (along < 30 || along > 15_000) return null
+        return Math.toDegrees(atan2(vy, along)) > p.papiDeg
+    }
+
     /** Green taxiway centre-line lights every 30 m. */
     private fun taxiLights(out: FloatList, xz: List<Pair<Double, Double>>, gy: (Double, Double) -> Double) {
         var carry = 0.0

@@ -189,15 +189,10 @@ class SceneryKit(private val ctx: Context) {
     fun papiLights(props: List<AirportMesh.Prop>, eye: DoubleArray, nightK: Float): FloatArray {
         val out = ArrayList<Float>()
         for (p in props) {
-            if (p.papiDeg <= 0) continue
-            val vx = eye[0] - p.x; val vz = eye[2] - p.z; val vy = eye[1] - (p.y + 0.5)
-            val along = vx * p.fx + vz * p.fz
-            if (along < 30 || along > 15_000) continue
-            val elev = Math.toDegrees(atan2(vy, along))
-            val white = elev > p.papiDeg
+            val white = AirportMesh.papiWhite(p, eye[0], eye[1], eye[2]) ?: continue
             out += (p.x + p.fx * 0.6).toFloat(); out += (p.y + 0.5).toFloat(); out += (p.z + p.fz * 0.6).toFloat()
-            out += 1f; out += if (white) 1f else 0.12f; out += if (white) 0.95f else 0.08f
-            out += 0.75f + 0.25f * nightK; out += 2.2f + 2.0f * nightK
+            out += 1f; out += if (white) 1f else 0.1f; out += if (white) 0.95f else 0.06f
+            out += 1f; out += 2.2f + 2.0f * nightK
         }
         return out.toFloatArray()
     }

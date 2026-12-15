@@ -1167,17 +1167,17 @@ class FlightDataSource(context: Context) {
      */
     /**
      * Ground demo: taxi, take-off roll and climb from [lat0]/[lon0]. With [approach], [lat0]/[lon0] is the
-     * landing threshold instead: a 3 deg straight-in from 6 NM at 140 kt (aiming 300 m past the threshold),
+     * landing threshold instead: a 3 deg straight-in from 6 NM at 140 kt (aiming [aimM] past the threshold),
      * touchdown and roll-out, so PAPI, approach views and the runway can be checked without a real flight.
      */
-    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false) {
+    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false, aimM: Double = 300.0) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
         mainHandler.postDelayed({ updateKeepAlive() }, 1500)
         val kt = 0.514444
         val tan3 = kotlin.math.tan(Math.toRadians(3.0))
-        val apprM = 6 * 1852.0; val aimM = 300.0
+        val apprM = 6 * 1852.0
         val cycle = if (approach) (apprM + aimM) / (140 * kt) + 45.0 else 155.0
         // Approach start: 6 NM before the threshold on the extended centre line, on the 3 deg path.
         val sLat = if (approach) lat0 - apprM * cos(Math.toRadians(headingTrue)) / 111_320.0 else lat0

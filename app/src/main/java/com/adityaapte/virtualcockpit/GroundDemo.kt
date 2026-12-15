@@ -50,8 +50,22 @@ object GroundDemo {
             src = rwy?.le_ident?.let { "runway $it (approx.)" } ?: "airport reference point"
         }
         val s = start ?: return@withContext null
-        val elevM = runCatching { DemTiles.elevationsFt(ctx, listOf(s))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
-        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach) }
+        // Field height as the 3D view draws it (despiked 1' mesh), so the demo sits on the drawn runway and its
+        // 3 deg path matches the drawn PAPI; the raw tile value is the fallback.
+        val elevM = runCatching { meshElevM(ctx, s.first, s.second) }.getOrNull()
+            ?: runCatching { DemTiles.elevationsFt(ctx, listOf(s))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
+        // Aim where the PAPI and aiming point are: 400 m in on runways of 2,400 m or more, else 300 m.
+        val lenM = osm?.let { distanceNm(it.pts.first().first, it.pts.first().second, it.pts.last().first, it.pts.last().second) * 1852.0 }
+        val aimM = if ((lenM ?: 3000.0) >= 2400.0) 400.0 else 300.0
+        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM) }
         (if (approach) "APPROACH DEMO · " else "GROUND DEMO · ") + "$icao $src"
+    }
+
+    private fun meshElevM(ctx: Context, lat: Double, lon: Double): Double? {
+        val step = 1.0 / 60; val n = 7
+        val north = Math.round((lat + 3 * step) * 60) / 60.0; val west = Math.round((lon - 3 * step) * 60) / 60.0
+        val raw = DemTiles.gridM(ctx, north, west, n, n, step) ?: return null
+        val h = com.adityaapte.virtualcockpit.navmath.SpotGround.despike(raw, n)
+        return com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
     }
 }

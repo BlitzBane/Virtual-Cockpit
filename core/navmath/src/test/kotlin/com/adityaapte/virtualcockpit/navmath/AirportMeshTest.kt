@@ -53,4 +53,24 @@ class AirportMeshTest {
             assertTrue(dx * b.verts[i * s + 3] + dz * b.verts[i * s + 5] > 0, "wall normal points inward at vertex $i")
         }
     }
+
+    @Test fun papiOnThreeDegreesShowsTwoRedTwoWhite() {
+        val lat = 13.0; val lon = 80.0
+        // 3 km runway due east (first end west), flat 16 m field: PAPI abeam 400 m for the landing towards east.
+        val rw = AirportPart("runway", listOf(lat to lon, lat to lon + 3000.0 / (111_320.0 * kotlin.math.cos(Math.toRadians(lat)))), false, 45.0, null, "09/27")
+        val b = AirportMesh.build(listOf(rw), lat, lon) { _, _ -> 16.0 }
+        val west = b.props.filter { it.papiDeg > 0 && it.fx < 0 }   // units facing the approach from the west
+        assertEquals(4, west.size)
+        assertTrue(west.all { kotlin.math.abs(it.x - 400.0) < 1.0 && it.z < 0 }, "left of an eastbound landing = north = -z")
+        fun lamps(dist: Double, deg: Double): List<Boolean?> {
+            val ex = 400.0 - dist
+            val ey = 16.5 + dist * kotlin.math.tan(Math.toRadians(deg))
+            return west.sortedByDescending { it.papiDeg }.map { AirportMesh.papiWhite(it, ex, ey, 0.0) }
+        }
+        assertEquals(listOf(false, false, true, true), lamps(3704.0, 3.0))   // on path at 2 NM
+        assertEquals(listOf(false, false, true, true), lamps(800.0, 3.0))    // short final
+        assertEquals(listOf(true, true, true, true), lamps(3000.0, 4.0))     // high
+        assertEquals(listOf(false, false, false, false), lamps(3000.0, 2.0)) // low
+        assertEquals(null, AirportMesh.papiWhite(west[0], 1000.0, 100.0, 0.0)) // behind the units
+    }
 }
