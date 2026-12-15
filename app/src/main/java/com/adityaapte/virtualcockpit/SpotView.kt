@@ -585,7 +585,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val pilotEye = doubleArrayOf(ax, ay + 4.0, az)
             drawPoints(airport.papiLights(pilotEye, eye, nightK), vp, fov, additive = nightK > 0.5f)
             if (++papiFrame % 30 == 0) {
-                papiDiag = airport.papiDiag(pilotEye)?.let { "$it · pose alt %.1fm raw %.1fm".format(java.util.Locale.US, p.altM, p0.altM) }
+                papiDiag = airport.papiDiag(pilotEye)?.let { "$it · pose alt %.1fm raw %.1fm · demo gnd %s".format(java.util.Locale.US, p.altM, p0.altM, GroundDemo.aimGroundM?.let { g -> "%.1fm".format(java.util.Locale.US, g) } ?: "-") }
                 papiDiag?.let { android.util.Log.i("PapiDiag", it) }
             }
         }
@@ -765,6 +765,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         // A new window: the old imagery no longer lines up until its atlas arrives.
         if (mesh == null || abs(mesh!!.north - m.north) > 1e-9 || abs(mesh!!.west - m.west) > 1e-9) hasSat = false
         mesh = m
+        drawnGround = { la, lo -> m.groundM(la, lo) }
     }
 
     private var satSize = 0; private var satCells = 0; private var detSize = 0
@@ -974,6 +975,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     }
 
     companion object {
+        /** Terrain height (m) as the 3D view last drew it, for the APPROACH DEMO's glide path; null before any mesh. */
+        @Volatile var drawnGround: ((Double, Double) -> Double?)? = null
         /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
         private const val VS = 9
         private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE

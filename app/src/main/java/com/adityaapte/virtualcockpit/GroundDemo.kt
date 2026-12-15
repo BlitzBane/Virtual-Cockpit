@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
  * Returns a short description for a toast, or null when no airport was found.
  */
 object GroundDemo {
+    /** Ground height (m) the running APPROACH DEMO aims at, from the drawn terrain; shown in the PAPI readout. */
+    @Volatile var aimGroundM: Double? = null
     /** [approach]: a 3 deg straight-in to the same runway's first end instead (landing towards its far end). */
     suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData, approach: Boolean = false): String? = withContext(Dispatchers.IO) {
         val repo = AirportRepository.get(ctx)
@@ -60,7 +62,14 @@ object GroundDemo {
         val g = if (approach) destinationPoint(s.first, s.second, hdg, aimM).let { it.lat to it.lon } else s
         val elevM = runCatching { meshElevM(ctx, g.first, g.second) }.getOrNull()
             ?: runCatching { DemTiles.elevationsFt(ctx, listOf(g))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
-        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM) }
+        // The path ends on the ground the 3D view actually draws at the aiming point (its terrain mesh), so the
+        // drawn PAPI reads 2 red / 2 white all the way down; the tile height above is the fallback (build 250 read
+        // 3.35 deg on short final with the separate 7x7 sample).
+        aimGroundM = null
+        val groundAt: (() -> Double?)? = if (approach) ({
+            SpotRenderer.drawnGround?.invoke(g.first, g.second)?.also { aimGroundM = it }
+        }) else null
+        withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM, groundAt) }
         (if (approach) "APPROACH DEMO · " else "GROUND DEMO · ") + "$icao $src"
     }
 

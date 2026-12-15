@@ -1109,6 +1109,7 @@ class FlightDataSource(context: Context) {
             var track = 40.0
             var altM = 3000.0
             var lastFixS = -1.0
+            var gndM = elevM; var gndT = -10.0
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 val t = (nowMs - startMs) / 1000.0
@@ -1185,7 +1186,8 @@ class FlightDataSource(context: Context) {
      * landing threshold instead: a 3 deg straight-in from 6 NM at 140 kt (aiming [aimM] past the threshold),
      * touchdown and roll-out, so PAPI, approach views and the runway can be checked without a real flight.
      */
-    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false, aimM: Double = 300.0) {
+    fun startGroundDemo(lat0: Double, lon0: Double, elevM: Double, headingTrue: Double, approach: Boolean = false, aimM: Double = 300.0,
+                        groundAt: (() -> Double?)? = null) {
         stop()
         demoJob?.cancel()
         gpsAtt.reset()
@@ -1209,6 +1211,7 @@ class FlightDataSource(context: Context) {
             var lat = sLat; var lon = sLon; var altM = sAlt
             var flownM = 0.0; var touchT = -1.0
             var lastFixS = -1.0
+            var gndM = elevM; var gndT = -10.0
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 var t = (nowMs - startMs) / 1000.0
@@ -1225,10 +1228,12 @@ class FlightDataSource(context: Context) {
                 val gs = gsKt * kt
                 val vsFpm: Double
                 if (approach) {
-                    val target = elevM + ((apprM + aimM) - flownM) * tan3 - eyeM
+                    // Re-read the drawn ground once a second (the 3D view's terrain arrives after the demo starts).
+                    if (t - gndT >= 1.0 || t < gndT) { gndT = t; gndM = runCatching { groundAt?.invoke() }.getOrNull() ?: elevM }
+                    val target = gndM + ((apprM + aimM) - flownM) * tan3 - eyeM
                     vsFpm = if (touchT < 0) -gs * tan3 / 0.00508 else 0.0
-                    altM = if (touchT < 0) maxOf(elevM, target) else elevM
-                    if (touchT < 0 && target <= elevM) touchT = t
+                    altM = if (touchT < 0) maxOf(gndM, target) else gndM
+                    if (touchT < 0 && target <= gndM) touchT = t
                 } else {
                     vsFpm = if (t >= 95) 2000.0 else 0.0
                     altM += vsFpm * 0.00508 * dt
