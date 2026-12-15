@@ -106,31 +106,25 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.first, p.second) < 4.0 && (GroundStore.has(ctx, id) || AipStore.has(ctx, id))
     }
     val chartAirports = listOfNotNull(navUi.directTo.from?.ident, navUi.directTo.to?.ident).filter { it != "POS" }.distinct()
-    val debouncer = remember { PhaseDebouncer() }
-    var phase by remember { mutableStateOf<FlightPhase?>(null) }
-    var wasAirborne by remember { mutableStateOf(false) }
-    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne, navUi.takeoffRoll, navUi.indicatedAltitudeFt, navUi.landingRoll))
+    // Phase comes from FlightDataSource's PhaseMachine (hysteresis, resets on DEMO start/stop). Panels
+    // switch only on its edges; the first phase after start-up or a reset is taken silently.
+    val phase: FlightPhase? = navUi.phase?.let { FlightPhase.valueOf(it.name) }
     val nearNow by rememberUpdatedState(nearRouteAirport)
     val toNow by rememberUpdatedState(to?.ident)
     var dual by remember { mutableStateOf(false) }
     var chartsAutoFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val edge = debouncer.feed(phaseOf(inputs), android.os.SystemClock.elapsedRealtime())
-            if (edge != null) {
-                val (prev, next) = edge
-                phase = next
-                if (next.airborne) wasAirborne = true
-                if (next == FlightPhase.PREFLIGHT) wasAirborne = false
-                // Legacy GROUND needed a saved taxi map near a route airport: keep that gate.
-                val gated = next != FlightPhase.TAXI || nearNow
-                // The ILS chart opens by itself once per destination (it reopened on every DEMO approach, build 240).
-                val charts = toNow?.let { it != chartsAutoFor && ChartStore.list(ctx, it).isNotEmpty() } == true
-                if (gated) deck.onPhaseEdge(prev, next, autoSwitchPanes(ctx), charts, dual)
-                if (next == FlightPhase.APPROACH && deck.state.sheet is ActiveSheet.Charts) chartsAutoFor = toNow
-            }
-            delay(1_000)
-        }
+    var lastPhase by remember { mutableStateOf<FlightPhase?>(null) }
+    LaunchedEffect(phase) {
+        val prev = lastPhase
+        val next = phase ?: return@LaunchedEffect
+        lastPhase = next
+        if (prev == null || prev == next) return@LaunchedEffect
+        // Legacy GROUND needed a saved taxi map near a route airport: keep that gate.
+        val gated = next != FlightPhase.TAXI || nearNow
+        // The ILS chart opens by itself once per destination (it reopened on every DEMO approach, build 240).
+        val charts = toNow?.let { it != chartsAutoFor && ChartStore.list(ctx, it).isNotEmpty() } == true
+        if (gated) deck.onPhaseEdge(prev, next, autoSwitchPanes(ctx), charts, dual)
+        if (next == FlightPhase.APPROACH && deck.state.sheet is ActiveSheet.Charts) chartsAutoFor = toNow
     }
 
     // HSI inset for the Instruments sheet (same as AppRoot).
