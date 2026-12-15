@@ -40,4 +40,11 @@ class TakeoffRollTest {
         assertFalse(t.update(60.0, 10.0, 0.0, 50.0))
         assertTrue(t.update(600.0, 100.0, 0.0, 50.0))
     }
+
+    @Test fun approachAfterASlowStartIsNotARoll() {
+        val t = TakeoffRollTracker()
+        t.update(0.0, 0.0, 0.0, 2000.0)
+        assertFalse(t.update(5.0, 140.0, -700.0, 1700.0))
+        assertFalse(t.update(30.0, 135.0, 0.0, 1500.0))
+    }
 }

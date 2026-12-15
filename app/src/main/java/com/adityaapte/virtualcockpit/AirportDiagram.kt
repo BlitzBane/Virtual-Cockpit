@@ -193,7 +193,9 @@ fun AirportDiagram(
             val rot = if (trackUp && upDeg != null) -upDeg else 0.0
             val pivot = Offset(size.width / 2, size.height * (if (follow && trackUp && upDeg != null) 0.62f else 0.5f)) + if (follow) Offset.Zero else pan
             val view = DiagramView(centre, ppm.toDouble(), Math.toRadians(rot), pivot)
+            val t0 = System.nanoTime()
             drawDiagram(model, view, pal, txt, magVar, aip, hereS, sn?.validTrackDeg ?: lastUp, moving, geoCache)
+            if (BuildConfig.DEBUG) geoCache.stat(System.nanoTime() - t0)
         }
         // One short line (attribution + not for navigation); the rest only on demand.
         Accordion(
@@ -662,7 +664,20 @@ private class DiagramGeoCache {
         }
     }
 
+    // Debug timing (VCSmoke): frames, mean/max draw ms and bitmap renders, every 3 s.
+    private var nFrames = 0; private var sumNs = 0L; private var maxNs = 0L; private var renders = 0; private var lastLog = 0L
+    fun stat(ns: Long) {
+        nFrames++; sumNs += ns; if (ns > maxNs) maxNs = ns
+        val now = System.nanoTime()
+        if (lastLog == 0L) lastLog = now
+        if (now - lastLog > 3_000_000_000L) {
+            android.util.Log.i("VCSmoke", "diagram frames=$nFrames meanMs=${"%.1f".format(sumNs / 1e6 / nFrames)} maxMs=${"%.1f".format(maxNs / 1e6)} renders=$renders side=$side")
+            nFrames = 0; sumNs = 0; maxNs = 0; renders = 0; lastLog = now
+        }
+    }
+
     private fun DrawScope.render(m: DiagramModel, pal: DiagramPalette, v: DiagramView, need: Int) {
+        renders++
         if (bmp == null || side != need) {
             bmp = androidx.compose.ui.graphics.ImageBitmap(need, need, androidx.compose.ui.graphics.ImageBitmapConfig.Rgb565)
             side = need

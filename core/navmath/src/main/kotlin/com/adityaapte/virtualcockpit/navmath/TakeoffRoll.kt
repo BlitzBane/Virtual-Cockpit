@@ -25,7 +25,8 @@ class TakeoffRollTracker(
         if (!seenSlow) return false
         if (gsKt < rollKt) return false
         val since = fastSinceS ?: tS.also { fastSinceS = it }
-        if ((vsFpm ?: 0.0) > climbFpm || (altFt ?: 0.0) > highFt) climbed = true
+        // Descending is never a roll either (an approach read TAKEOFF at 1,700 ft, Fold test build 232).
+        if ((vsFpm ?: 0.0) > climbFpm || (vsFpm ?: 0.0) < -300.0 || (altFt ?: 0.0) > highFt) climbed = true
         return !climbed && tS - since <= maxRollS
     }
 }

@@ -108,7 +108,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val debouncer = remember { PhaseDebouncer() }
     var phase by remember { mutableStateOf<FlightPhase?>(null) }
     var wasAirborne by remember { mutableStateOf(false) }
-    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne, navUi.takeoffRoll))
+    val inputs by rememberUpdatedState(PhaseInputs(navUi.groundSpeedKt, navUi.vsiFpm, approaching, wasAirborne, navUi.takeoffRoll, navUi.indicatedAltitudeFt))
     val nearNow by rememberUpdatedState(nearRouteAirport)
     val toNow by rememberUpdatedState(to?.ident)
     var dual by remember { mutableStateOf(false) }
@@ -169,9 +169,11 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val world: @Composable (DeckMode, Modifier) -> Unit = { mode, m ->
         when (mode) {
             DeckMode.HUD -> Box(m.background(canvasBrush())) {
-                if (SpotView.supported(ctx)) SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
-                // The HUD belongs to the cockpit eye-point: not over the TOWER (spotter) camera.
-                if (spotCam != SpotView.Cam.TOWER) OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
+                // The HUD deck is the cockpit eye-point: CHASE or WING only. TOWER/TOP picked on the SPOT deck (the
+                // camera choice is shared) used to hide the whole HUD here (cover "no symbology", builds 227/233).
+                val hudCam = if (spotCam == SpotView.Cam.WING) SpotView.Cam.WING else SpotView.Cam.CHASE
+                if (SpotView.supported(ctx)) SpotPane(navUi, Modifier.fillMaxSize(), camOverride = hudCam, showChrome = false)
+                OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
                     onAltTap = { open(ActiveSheet.Qnh) },
                     onHeadingTap = { open(ActiveSheet.Fms) },
                     onSourceTap = { open(ActiveSheet.Instruments) })
@@ -342,7 +344,11 @@ private fun DualDeck(
         val density = LocalDensity.current
         // Hinge gutter width from the folding feature (occluding hinge), at least the crease clearance.
         // Fold: the hinge does not hide pixels (bounds width 0), so the gutter is just a thin grab bar.
-        val gutter = with(density) { (hinge?.bounds?.width() ?: 0).toFloat().toDp() }
+        // Only a VERTICAL hinge separates a left/right split. In unfolded landscape the Fold reports a horizontal
+        // hinge (bounds 2504 px wide, 0 high): its width became the gutter and left both decks 0 px wide
+        // (Fold test build 233, VCSmoke "dual left 0 x 2138").
+        val vertical = hinge?.orientation == androidx.window.layout.FoldingFeature.Orientation.VERTICAL
+        val gutter = with(density) { (if (vertical) hinge?.bounds?.width() ?: 0 else 0).toFloat().toDp() }
         if (hidden) {
             right(Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(28.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)

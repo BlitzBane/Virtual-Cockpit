@@ -457,8 +457,12 @@ private fun SelectedFlight(
         Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
         // A new plan used to sit at "PACK 1/11" until the button was tapped (Fold test, build 225): start it by
         // itself once, on an unmetered network (Wi-Fi) only, when nothing of the pack is on the phone yet.
-        LaunchedEffect(p.id) {
-            if (pack.done <= 1 && !pack.running && FlightPackDownloader.autoStartOnce(p.id) && unmeteredNetwork(ctx))
+        // Keyed on the airports, not only the plan id: a plan made in steps (From first, To later) started its
+        // pack for the first airport only and then sat at 4/10 (Fold test, build 233).
+        val packKey = "${p.id}|${p.from.ident}|${p.to.ident}|${p.flight}"
+        LaunchedEffect(packKey, pack.running) {
+            if (pack.done < pack.steps.size && pack.failed == 0 && !pack.running &&
+                FlightPackDownloader.autoStartOnce(packKey) && unmeteredNetwork(ctx))
                 FlightPackDownloader.start(ctx, p)
         }
         pack.steps.forEach { s ->

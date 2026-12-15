@@ -16,13 +16,22 @@ object TestHooks {
     fun apply(ctx: Context, i: Intent?) {
         if (!BuildConfig.DEBUG || i == null) return
         val shell = i.getStringExtra("vc_shell")
-        if (shell == null && i.getStringExtra("vc_demo") == null && i.getStringExtra("vc_pane") == null) return
+        if (shell == null && i.getStringExtra("vc_demo") == null && i.getStringExtra("vc_pane") == null && i.getStringExtra("vc_fetch") == null) return
         val p = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NOTICE_ACCEPTED, true)
         i.getStringExtra("vc_cam")?.let { p.putString("spot_cam", it) }
         p.commit()
         if (shell != null) UiShell.setGlassDeck(ctx, shell == "glass")
         pane = i.getStringExtra("vc_pane")
         deck = i.getStringExtra("vc_deck")
+        // vc_fetch=ICAO,lat,lon: the airport's taxi map (Overpass) and AD 2 for TAXI/CHARTS on the emulator.
+        i.getStringExtra("vc_fetch")?.split(",")?.takeIf { it.size == 3 }?.let { (icao, la, lo) ->
+            val app = ctx.applicationContext
+            Thread {
+                runCatching { GroundStore.fetch(app, icao, la.toDouble(), lo.toDouble()) }.onFailure { android.util.Log.i("VCSmoke", "fetch ground $icao failed: $it") }
+                runCatching { AipStore.ensure(app, icao) }.onFailure { android.util.Log.i("VCSmoke", "fetch aip $icao failed: $it") }
+                android.util.Log.i("VCSmoke", "fetch $icao ground=${GroundStore.has(app, icao)}")
+            }.start()
+        }
         val flight = (ctx.applicationContext as VirtualCockpitApp).flight
         when (i.getStringExtra("vc_demo")) {
             "air" -> flight.startDemo()

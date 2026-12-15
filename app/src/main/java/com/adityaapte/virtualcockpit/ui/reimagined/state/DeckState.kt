@@ -129,7 +129,11 @@ data class PhaseInputs(
     val wasAirborne: Boolean,
     /** NavData.takeoffRoll: fast on the ground before the first climb. */
     val takeoffRoll: Boolean = false,
+    /** Indicated altitude, ft: a descent below [APPROACH_BELOW_FT] reads APPROACH even without a route. */
+    val altFt: Double? = null,
 )
+
+const val APPROACH_BELOW_FT = 4000.0
 
 /** Same thresholds as the legacy rawPhase (AIR > 60 kt, GROUND < 40 kt). */
 fun phaseOf(i: PhaseInputs): FlightPhase {
@@ -141,6 +145,7 @@ fun phaseOf(i: PhaseInputs): FlightPhase {
         gs < 40 -> FlightPhase.TAXI
         gs <= 60 || i.takeoffRoll -> FlightPhase.TAKEOFF
         i.approaching -> FlightPhase.APPROACH
+        vs < -300 && gs <= 220 && (i.altFt ?: Double.MAX_VALUE) < APPROACH_BELOW_FT -> FlightPhase.APPROACH
         vs > 500 -> FlightPhase.CLIMB
         vs < -500 -> FlightPhase.DESCENT
         else -> FlightPhase.CRUISE
