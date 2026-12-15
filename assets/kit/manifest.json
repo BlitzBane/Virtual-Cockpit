@@ -1,0 +1,1191 @@
+{
+ "assets": [
+  {
+   "name": "atc_radar_dome",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": true,
+   "tags": [
+    "radar",
+    "radome",
+    "atc"
+   ],
+   "files": {
+    "lod0": "airport/atc_radar_dome_lod0.glb",
+    "lod1": "airport/atc_radar_dome_lod1.glb"
+   },
+   "tris": {
+    "lod0": 750,
+    "lod1": 84
+   },
+   "footprint_m": {
+    "x": 9.0,
+    "z": 8.863,
+    "height": 24.01
+   },
+   "nodes": [
+    "atc_radar_dome"
+   ],
+   "notes": "Equipment building + 16 m lattice tower + 9 m radome; obstruction light on top."
+  },
+  {
+   "name": "cargo_shed",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "cargo",
+    "warehouse"
+   ],
+   "files": {
+    "lod0": "airport/cargo_shed_lod0.glb",
+    "lod1": "airport/cargo_shed_lod1.glb"
+   },
+   "tris": {
+    "lod0": 276,
+    "lod1": 32
+   },
+   "footprint_m": {
+    "x": 70.4,
+    "z": 41.5,
+    "height": 11.575
+   },
+   "nodes": [
+    "cargo_shed"
+   ],
+   "notes": "60 x 36 m cargo shed with loading dock, six roller doors and canopy on +Z(glTF), office block on -X."
+  },
+  {
+   "name": "control_tower_a",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": true,
+   "tags": [
+    "tower",
+    "atc",
+    "obstruction_light"
+   ],
+   "files": {
+    "lod0": "airport/control_tower_a_lod0.glb",
+    "lod1": "airport/control_tower_a_lod1.glb"
+   },
+   "tris": {
+    "lod0": 492,
+    "lod1": 68
+   },
+   "footprint_m": {
+    "x": 18.4,
+    "z": 14.4,
+    "height": 45.03
+   },
+   "nodes": [
+    "control_tower_a"
+   ],
+   "notes": "Round shaft tower, cab glazing 34.5-38.6 m, red obstruction light (emissive) on the mast top at ~45 m."
+  },
+  {
+   "name": "control_tower_b",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": true,
+   "tags": [
+    "tower",
+    "atc",
+    "obstruction_light"
+   ],
+   "files": {
+    "lod0": "airport/control_tower_b_lod0.glb",
+    "lod1": "airport/control_tower_b_lod1.glb"
+   },
+   "tris": {
+    "lod0": 518,
+    "lod1": 88
+   },
+   "footprint_m": {
+    "x": 20.4,
+    "z": 20.4,
+    "height": 42.43
+   },
+   "nodes": [
+    "control_tower_b"
+   ],
+   "notes": "Tapered square shaft with separate stair core, octagonal two-tier cab and round base drum; obstruction light ~42 m."
+  },
+  {
+   "name": "fuel_farm_tank",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "fuel",
+    "tank",
+    "industrial"
+   ],
+   "files": {
+    "lod0": "airport/fuel_farm_tank_lod0.glb",
+    "lod1": "airport/fuel_farm_tank_lod1.glb"
+   },
+   "tris": {
+    "lod0": 695,
+    "lod1": 70
+   },
+   "footprint_m": {
+    "x": 28,
+    "z": 29.5,
+    "height": 13.6
+   },
+   "nodes": [
+    "fuel_farm_tank"
+   ],
+   "notes": "20 m diameter x 12 m fixed-roof tank with spiral stair, roof handrail, 28 x 28 m bund wall and two outlet pipes."
+  },
+  {
+   "name": "hangar_large",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "hangar",
+    "widebody",
+    "mro"
+   ],
+   "files": {
+    "lod0": "airport/hangar_large_lod0.glb",
+    "lod1": "airport/hangar_large_lod1.glb"
+   },
+   "tris": {
+    "lod0": 578,
+    "lod1": 32
+   },
+   "footprint_m": {
+    "x": 90.8,
+    "z": 67.3,
+    "height": 28.0
+   },
+   "nodes": [
+    "hangar_large"
+   ],
+   "notes": "80 x 64 m bow-roof widebody hangar with 72 x 20 m door on +Z(glTF), door header and 10 m office lean-to on +X."
+  },
+  {
+   "name": "hangar_small",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "hangar",
+    "ga"
+   ],
+   "files": {
+    "lod0": "airport/hangar_small_lod0.glb",
+    "lod1": "airport/hangar_small_lod1.glb"
+   },
+   "tris": {
+    "lod0": 202,
+    "lod1": 16
+   },
+   "footprint_m": {
+    "x": 25.2,
+    "z": 20.9,
+    "height": 10.116
+   },
+   "nodes": [
+    "hangar_small"
+   ],
+   "notes": "24 x 20 m GA/maintenance hangar, 10-degree gable, 20 m sliding door on +Z(glTF)."
+  },
+  {
+   "name": "jetbridge_cab",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "jetbridge",
+    "cab",
+    "drive_unit"
+   ],
+   "files": {
+    "lod0": "airport/jetbridge_cab_lod0.glb",
+    "lod1": "airport/jetbridge_cab_lod1.glb"
+   },
+   "tris": {
+    "lod0": 176,
+    "lod1": 32
+   },
+   "footprint_m": {
+    "x": 3.9,
+    "z": 4.0,
+    "height": 7.7
+   },
+   "nodes": [
+    "jetbridge_cab"
+   ],
+   "notes": "Aircraft-end cab with bellows canopy and wheeled drive column. Cab floor at y=4.2; rear (tunnel) face centre at (0, 4.2, 2.0) glTF; bellows face -Z. Renderer may raise/lower the cab group to match tunnel pitch.",
+   "attach_points_m": {
+    "tunnel_b_front": [
+     0,
+     4.2,
+     2.0
+    ]
+   }
+  },
+  {
+   "name": "jetbridge_rotunda",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "jetbridge",
+    "gate"
+   ],
+   "files": {
+    "lod0": "airport/jetbridge_rotunda_lod0.glb",
+    "lod1": "airport/jetbridge_rotunda_lod1.glb"
+   },
+   "tris": {
+    "lod0": 172,
+    "lod1": 38
+   },
+   "footprint_m": {
+    "x": 5.0,
+    "z": 6.4,
+    "height": 7.7
+   },
+   "nodes": [
+    "jetbridge_rotunda"
+   ],
+   "notes": "Fixed rotunda on a column, floor at y=4.0. Terminal stub faces +Z(glTF). Attach jetbridge_tunnel_a rear at (0, 4.0, -2.9) glTF; the rotunda drum (r=2.4) yaws about the column at (0, *, -0.5).",
+   "attach_points_m": {
+    "tunnel_a_rear": [
+     0,
+     4.0,
+     -2.9
+    ],
+    "pivot": [
+     0,
+     0,
+     -0.5
+    ]
+   }
+  },
+  {
+   "name": "jetbridge_tunnel_a",
+   "category": "airport",
+   "type": "model",
+   "anchor": "rear_floor_center",
+   "emissive": false,
+   "tags": [
+    "jetbridge",
+    "telescopic",
+    "segment"
+   ],
+   "files": {
+    "lod0": "airport/jetbridge_tunnel_a_lod0.glb",
+    "lod1": "airport/jetbridge_tunnel_a_lod1.glb"
+   },
+   "tris": {
+    "lod0": 88,
+    "lod1": 12
+   },
+   "footprint_m": {
+    "x": 3.2,
+    "z": 14.0,
+    "height": 3.2
+   },
+   "nodes": [
+    "jetbridge_tunnel_a"
+   ],
+   "notes": "Outer telescopic tunnel 14.0 m long, 3.0 x 3.0 m section, open ends. Origin = rear floor centre; extends along -Z.",
+   "segment_length_m": 14.0,
+   "section_m": [
+    3.0,
+    3.0
+   ]
+  },
+  {
+   "name": "jetbridge_tunnel_b",
+   "category": "airport",
+   "type": "model",
+   "anchor": "rear_floor_center",
+   "emissive": false,
+   "tags": [
+    "jetbridge",
+    "telescopic",
+    "segment"
+   ],
+   "files": {
+    "lod0": "airport/jetbridge_tunnel_b_lod0.glb",
+    "lod1": "airport/jetbridge_tunnel_b_lod1.glb"
+   },
+   "tris": {
+    "lod0": 88,
+    "lod1": 12
+   },
+   "footprint_m": {
+    "x": 2.8,
+    "z": 14.0,
+    "height": 2.9
+   },
+   "nodes": [
+    "jetbridge_tunnel_b"
+   ],
+   "notes": "Inner telescopic tunnel 14.0 m long, 2.6 x 2.7 m section; slides inside tunnel_a. Mount at +0.15 m above tunnel_a's floor, same axis. Extension = overlap 1..13 m, giving 15-27 m total tunnel length before the cab.",
+   "segment_length_m": 14.0,
+   "section_m": [
+    2.6,
+    2.7
+   ],
+   "mount_offset_in_tunnel_a_m": [
+    0,
+    0.15,
+    0
+   ],
+   "min_overlap_m": 1.0
+  },
+  {
+   "name": "terminal_corner",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "terminal",
+    "modular",
+    "corner"
+   ],
+   "files": {
+    "lod0": "airport/terminal_corner_lod0.glb",
+    "lod1": "airport/terminal_corner_lod1.glb"
+   },
+   "tris": {
+    "lod0": 162,
+    "lod1": 22
+   },
+   "footprint_m": {
+    "x": 33,
+    "z": 33,
+    "height": 15.8
+   },
+   "nodes": [
+    "terminal_corner"
+   ],
+   "notes": "30 x 30 m L-corner. Facades on -X and +Z(glTF) sides, open joints on +X (x=+15) and -Z (z=-15). Inner-corner roof overhangs of the two adjoining modules overlap by 3 x 3 m."
+  },
+  {
+   "name": "terminal_glass_facade",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "terminal",
+    "modular",
+    "atrium",
+    "glazing"
+   ],
+   "files": {
+    "lod0": "airport/terminal_glass_facade_lod0.glb",
+    "lod1": "airport/terminal_glass_facade_lod1.glb"
+   },
+   "tris": {
+    "lod0": 290,
+    "lod1": 48
+   },
+   "footprint_m": {
+    "x": 24,
+    "z": 40.2,
+    "height": 18.5
+   },
+   "nodes": [
+    "terminal_glass_facade"
+   ],
+   "notes": "Drop-in alternative to terminal_straight (same 24 m x 30 m envelope and joints) with full-height glazing, sun fins and a vaulted skylight."
+  },
+  {
+   "name": "terminal_pier_end",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "terminal",
+    "modular",
+    "pier",
+    "end_cap"
+   ],
+   "files": {
+    "lod0": "airport/terminal_pier_end_lod0.glb",
+    "lod1": "airport/terminal_pier_end_lod1.glb"
+   },
+   "tris": {
+    "lod0": 216,
+    "lod1": 40
+   },
+   "footprint_m": {
+    "x": 18.026,
+    "z": 36.0,
+    "height": 15.6
+   },
+   "nodes": [
+    "terminal_pier_end"
+   ],
+   "notes": "Semicircular pier/end cap, radius 15 m to the wall line. Open joint at x=-7.5 (glTF) matches the terminal_straight section."
+  },
+  {
+   "name": "terminal_straight",
+   "category": "airport",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "terminal",
+    "modular",
+    "airside",
+    "landside"
+   ],
+   "files": {
+    "lod0": "airport/terminal_straight_lod0.glb",
+    "lod1": "airport/terminal_straight_lod1.glb"
+   },
+   "tris": {
+    "lod0": 218,
+    "lod1": 38
+   },
+   "footprint_m": {
+    "x": 24,
+    "z": 40,
+    "height": 15.8
+   },
+   "nodes": [
+    "terminal_straight"
+   ],
+   "notes": "24 m module along X (joints open at x=+-12). Wall lines at z=+-15 (glTF), 3 m roof overhang, roof at y=14. -Z(glTF)=landside with kerb canopy, +Z=airside. Chain modules along X; cap with terminal_pier_end."
+  },
+  {
+   "name": "approach_light",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": true,
+   "tags": [
+    "light",
+    "approach",
+    "crossbar",
+    "frangible"
+   ],
+   "files": {
+    "lod0": "airside/approach_light_lod0.glb",
+    "lod1": "airside/approach_light_lod1.glb"
+   },
+   "tris": {
+    "lod0": 426,
+    "lod1": 30
+   },
+   "footprint_m": {
+    "x": 4.3,
+    "z": 0.6,
+    "height": 3.22
+   },
+   "nodes": [
+    "approach_light"
+   ],
+   "notes": "5-lamp approach crossbar (4.3 m wide) on a 3.0 m frangible mast; lamps aim +Z towards approaching aircraft. Scale the mast in Y for terrain. Lamp faces use kit_airside_emissive (atlas lens regions)."
+  },
+  {
+   "name": "bus",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": false,
+   "tags": [
+    "vehicle",
+    "gse",
+    "apron_bus"
+   ],
+   "files": {
+    "lod0": "airside/bus_lod0.glb",
+    "lod1": "airside/bus_lod1.glb"
+   },
+   "tris": {
+    "lod0": 248,
+    "lod1": 32
+   },
+   "footprint_m": {
+    "x": 3.6,
+    "z": 13.2,
+    "height": 3.38
+   },
+   "nodes": [
+    "bus"
+   ],
+   "notes": "Low-floor apron bus 13.1 x 3.0 m, doors both sides, no livery."
+  },
+  {
+   "name": "fuel_truck",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": false,
+   "tags": [
+    "vehicle",
+    "gse",
+    "fuel"
+   ],
+   "files": {
+    "lod0": "airside/fuel_truck_lod0.glb",
+    "lod1": "airside/fuel_truck_lod1.glb"
+   },
+   "tris": {
+    "lod0": 632,
+    "lod1": 68
+   },
+   "footprint_m": {
+    "x": 2.6,
+    "z": 10.25,
+    "height": 3.3
+   },
+   "nodes": [
+    "fuel_truck"
+   ],
+   "notes": "Cab-over refueller, ~10.2 m, elliptical aluminium tank, rear hose reel cabinet."
+  },
+  {
+   "name": "ils_localizer_array",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "ils",
+    "localizer",
+    "navaid",
+    "antenna"
+   ],
+   "files": {
+    "lod0": "airside/ils_localizer_array_lod0.glb",
+    "lod1": "airside/ils_localizer_array_lod1.glb"
+   },
+   "tris": {
+    "lod0": 1464,
+    "lod1": 176
+   },
+   "footprint_m": {
+    "x": 27.9,
+    "z": 2.2,
+    "height": 2.47
+   },
+   "nodes": [
+    "ils_localizer_array"
+   ],
+   "notes": "14-element log-periodic localizer array (24.7 m span) across X; booms point +Z towards the approach. The mast line is at z=-0.8 m (glTF). Place beyond the stop end of the runway, centred on the extended centreline."
+  },
+  {
+   "name": "papi_unit",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": true,
+   "tags": [
+    "light",
+    "papi",
+    "lha",
+    "approach_slope"
+   ],
+   "files": {
+    "lod0": "airside/papi_unit_lod0.glb",
+    "lod1": "airside/papi_unit_lod1.glb"
+   },
+   "tris": {
+    "lod0": 170,
+    "lod1": 24
+   },
+   "footprint_m": {
+    "x": 1.16,
+    "z": 0.9,
+    "height": 1.0
+   },
+   "nodes": [
+    "papi_unit"
+   ],
+   "notes": "Single PAPI light housing unit (two lamps) on frangible legs; place 4 units abeam the touchdown zone. Lens texture is white - the renderer chooses red/white per unit from the viewing angle vs the unit's setting angle. Lamp faces use kit_airside_emissive (atlas lens regions)."
+  },
+  {
+   "name": "runway_edge_light",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "emissive": true,
+   "tags": [
+    "light",
+    "runway",
+    "elevated",
+    "omni"
+   ],
+   "files": {
+    "lod0": "airside/runway_edge_light_lod0.glb",
+    "lod1": "airside/runway_edge_light_lod1.glb"
+   },
+   "tris": {
+    "lod0": 180,
+    "lod1": 18
+   },
+   "footprint_m": {
+    "x": 0.22,
+    "z": 0.22,
+    "height": 0.345
+   },
+   "nodes": [
+    "runway_edge_light"
+   ],
+   "notes": "Elevated runway edge light, 0.35 m. White lens; renderer may tint yellow in the caution zone. Lamp faces use kit_airside_emissive (atlas lens regions)."
+  },
+  {
+   "name": "stairs_truck",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": false,
+   "tags": [
+    "vehicle",
+    "gse",
+    "passenger_stairs"
+   ],
+   "files": {
+    "lod0": "airside/stairs_truck_lod0.glb",
+    "lod1": "airside/stairs_truck_lod1.glb"
+   },
+   "tris": {
+    "lod0": 518,
+    "lod1": 68
+   },
+   "footprint_m": {
+    "x": 2.4,
+    "z": 8.3,
+    "height": 4.825
+   },
+   "nodes": [
+    "stairs_truck"
+   ],
+   "notes": "Self-propelled passenger stairs; top platform at 3.8 m over the cab, overhanging the front (+Z)."
+  },
+  {
+   "name": "threshold_light",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": true,
+   "tags": [
+    "light",
+    "runway",
+    "threshold",
+    "bidirectional"
+   ],
+   "files": {
+    "lod0": "airside/threshold_light_lod0.glb",
+    "lod1": "airside/threshold_light_lod1.glb"
+   },
+   "tris": {
+    "lod0": 176,
+    "lod1": 20
+   },
+   "footprint_m": {
+    "x": 0.22,
+    "z": 0.24,
+    "height": 0.353
+   },
+   "nodes": [
+    "threshold_light"
+   ],
+   "notes": "Elevated bidirectional threshold/runway-end light: green lens faces +Z (approach), red lens faces -Z (runway end). Lamp faces use kit_airside_emissive (atlas lens regions)."
+  },
+  {
+   "name": "tug",
+   "category": "airside",
+   "type": "model",
+   "anchor": "ground_center",
+   "forward": "+Z",
+   "emissive": false,
+   "tags": [
+    "vehicle",
+    "gse",
+    "pushback"
+   ],
+   "files": {
+    "lod0": "airside/tug_lod0.glb",
+    "lod1": "airside/tug_lod1.glb"
+   },
+   "tris": {
+    "lod0": 304,
+    "lod1": 44
+   },
+   "footprint_m": {
+    "x": 2.62,
+    "z": 7.2,
+    "height": 2.6
+   },
+   "nodes": [
+    "tug"
+   ],
+   "notes": "Conventional pushback tug 6.9 x 2.6 m, tow coupling at the front. Roof beacon is base colour only (no emissive)."
+  },
+  {
+   "name": "windsock",
+   "category": "airside",
+   "type": "model",
+   "anchor": "mast_base",
+   "emissive": false,
+   "tags": [
+    "windsock",
+    "wind"
+   ],
+   "files": {
+    "lod0": "airside/windsock_lod0.glb",
+    "lod1": "airside/windsock_lod1.glb"
+   },
+   "tris": {
+    "lod0": 306,
+    "lod1": 32
+   },
+   "footprint_m": {
+    "x": 4.84,
+    "z": 1.6,
+    "height": 6.424
+   },
+   "nodes": [
+    "windsock_mast",
+    "windsock_sock"
+   ],
+   "notes": "6 m mast. Node 'windsock_sock' pivots at (0, 6.0, 0) glTF; its axis points +X. Rotate the node about Y to the downwind heading and optionally scale its X by wind strength.",
+   "animated_nodes": {
+    "windsock_sock": {
+     "pivot_m": [
+      0,
+      6.0,
+      0
+     ],
+     "axis": "+X",
+     "rotate_about": "Y"
+    }
+   }
+  },
+  {
+   "name": "facade_commercial",
+   "category": "city",
+   "type": "facade_set",
+   "anchor": "n/a (texture)",
+   "emissive": false,
+   "tags": [
+    "facade",
+    "wall_tile",
+    "seamless",
+    "office",
+    "retail"
+   ],
+   "files": {},
+   "tris": {},
+   "atlas": "atlas/city.png",
+   "regions": {
+    "upper": "facade_commercial",
+    "ground": "facade_commercial_ground"
+   },
+   "tile_m": {
+    "upper": [
+     8.0,
+     4.0
+    ],
+    "ground": [
+     8.0,
+     5.0
+    ]
+   },
+   "notes": "Skin extruded footprints: ground tile once at the base (height 5.00 m), then repeat the upper tile every 4.00 m. Both tiles repeat horizontally every 8.00 / 8.00 m. In the shader: uv = rect.xy + fract(vec2(s/tile_w, h/tile_h)) * rect.wh using the region rect from atlas/city.json."
+  },
+  {
+   "name": "facade_highrise",
+   "category": "city",
+   "type": "facade_set",
+   "anchor": "n/a (texture)",
+   "emissive": false,
+   "tags": [
+    "facade",
+    "wall_tile",
+    "seamless",
+    "curtain_wall",
+    "tower"
+   ],
+   "files": {},
+   "tris": {},
+   "atlas": "atlas/city.png",
+   "regions": {
+    "upper": "facade_highrise",
+    "ground": "facade_highrise_ground"
+   },
+   "tile_m": {
+    "upper": [
+     4.5,
+     3.75
+    ],
+    "ground": [
+     4.5,
+     6.0
+    ]
+   },
+   "notes": "Skin extruded footprints: ground tile once at the base (height 6.00 m), then repeat the upper tile every 3.75 m. Both tiles repeat horizontally every 4.50 / 4.50 m. In the shader: uv = rect.xy + fract(vec2(s/tile_w, h/tile_h)) * rect.wh using the region rect from atlas/city.json."
+  },
+  {
+   "name": "facade_industrial",
+   "category": "city",
+   "type": "facade_set",
+   "anchor": "n/a (texture)",
+   "emissive": false,
+   "tags": [
+    "facade",
+    "wall_tile",
+    "seamless",
+    "warehouse",
+    "corrugated"
+   ],
+   "files": {},
+   "tris": {},
+   "atlas": "atlas/city.png",
+   "regions": {
+    "upper": "facade_industrial",
+    "ground": "facade_industrial_ground"
+   },
+   "tile_m": {
+    "upper": [
+     6.0,
+     6.0
+    ],
+    "ground": [
+     6.0,
+     6.0
+    ]
+   },
+   "notes": "Skin extruded footprints: ground tile once at the base (height 6.00 m), then repeat the upper tile every 6.00 m. Both tiles repeat horizontally every 6.00 / 6.00 m. In the shader: uv = rect.xy + fract(vec2(s/tile_w, h/tile_h)) * rect.wh using the region rect from atlas/city.json."
+  },
+  {
+   "name": "facade_residential",
+   "category": "city",
+   "type": "facade_set",
+   "anchor": "n/a (texture)",
+   "emissive": false,
+   "tags": [
+    "facade",
+    "wall_tile",
+    "seamless",
+    "housing",
+    "balcony"
+   ],
+   "files": {},
+   "tris": {},
+   "atlas": "atlas/city.png",
+   "regions": {
+    "upper": "facade_residential",
+    "ground": "facade_residential_ground"
+   },
+   "tile_m": {
+    "upper": [
+     6.0,
+     3.0
+    ],
+    "ground": [
+     6.0,
+     3.5
+    ]
+   },
+   "notes": "Skin extruded footprints: ground tile once at the base (height 3.50 m), then repeat the upper tile every 3.00 m. Both tiles repeat horizontally every 6.00 / 6.00 m. In the shader: uv = rect.xy + fract(vec2(s/tile_w, h/tile_h)) * rect.wh using the region rect from atlas/city.json."
+  },
+  {
+   "name": "roof_flat_parapet",
+   "category": "city",
+   "type": "roof",
+   "anchor": "roof_base_center",
+   "emissive": false,
+   "tags": [
+    "roof",
+    "flat",
+    "parapet",
+    "rooftop_equipment"
+   ],
+   "files": {
+    "lod0": "city/roof_flat_parapet_lod0.glb",
+    "lod1": "city/roof_flat_parapet_lod1.glb"
+   },
+   "tris": {
+    "lod0": 226,
+    "lod1": 36
+   },
+   "footprint_m": {
+    "x": 10,
+    "z": 10,
+    "height": 2.72
+   },
+   "nodes": [
+    "roof_flat_parapet"
+   ],
+   "notes": "Anchor roof_base_center: y=0 is the top of the walls. Scale X/Z non-uniformly to the building's oriented bounding rectangle (designed footprint 10 x 10 m). For irregular footprints the renderer should fall back to a procedural flat roof. Includes stair housing, AC units and a rooftop water tank (common in India).",
+   "design_footprint_m": [
+    10,
+    10
+   ]
+  },
+  {
+   "name": "roof_gable",
+   "category": "city",
+   "type": "roof",
+   "anchor": "roof_base_center",
+   "emissive": false,
+   "tags": [
+    "roof",
+    "pitched",
+    "gable",
+    "tiles"
+   ],
+   "files": {
+    "lod0": "city/roof_gable_lod0.glb",
+    "lod1": "city/roof_gable_lod1.glb"
+   },
+   "tris": {
+    "lod0": 152,
+    "lod1": 6
+   },
+   "footprint_m": {
+    "x": 12.6,
+    "z": 8.8,
+    "height": 4.231
+   },
+   "nodes": [
+    "roof_gable"
+   ],
+   "notes": "Anchor roof_base_center: y=0 is the top of the walls. Scale X/Z non-uniformly to the building's oriented bounding rectangle (designed footprint 12 x 8 m, ridge along X, 35-degree pitch, 0.4 m eaves). For irregular footprints the renderer should fall back to a procedural flat roof. Includes gable end walls and a chimney.",
+   "design_footprint_m": [
+    12,
+    8
+   ]
+  },
+  {
+   "name": "roof_hip",
+   "category": "city",
+   "type": "roof",
+   "anchor": "roof_base_center",
+   "emissive": false,
+   "tags": [
+    "roof",
+    "pitched",
+    "hip",
+    "slate"
+   ],
+   "files": {
+    "lod0": "city/roof_hip_lod0.glb",
+    "lod1": "city/roof_hip_lod1.glb"
+   },
+   "tris": {
+    "lod0": 162,
+    "lod1": 6
+   },
+   "footprint_m": {
+    "x": 12.956,
+    "z": 8.956,
+    "height": 2.81
+   },
+   "nodes": [
+    "roof_hip"
+   ],
+   "notes": "Anchor roof_base_center: y=0 is the top of the walls. Scale X/Z non-uniformly to the building's oriented bounding rectangle (designed footprint 12 x 8 m, ridge along X, 30-degree pitch, 0.4 m eaves). For irregular footprints the renderer should fall back to a procedural flat roof.",
+   "design_footprint_m": [
+    12,
+    8
+   ]
+  },
+  {
+   "name": "tree_broadleaf",
+   "category": "nature",
+   "type": "tree",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "tree",
+    "broadleaf",
+    "deciduous",
+    "rain_tree"
+   ],
+   "files": {
+    "lod0": "nature/tree_broadleaf_lod0.glb",
+    "lod1": "nature/tree_broadleaf_lod1.glb",
+    "impostor": "nature/tree_broadleaf_impostor.glb"
+   },
+   "tris": {
+    "lod0": 288,
+    "lod1": 48,
+    "impostor": 4
+   },
+   "footprint_m": {
+    "x": 7.188,
+    "z": 6.229,
+    "height": 9.184
+   },
+   "nodes": [
+    "tree_broadleaf"
+   ],
+   "notes": "Broadleaf shade tree ~9.5 m (rain tree / banyan-like canopy).",
+   "impostor": {
+    "type": "crossed_quads",
+    "atlas_region": "impostor_broadleaf",
+    "size_m": 9.459,
+    "note": "Use beyond LOD1 distance. Square quads, bottom edge on the ground; alpha MASK cutoff 0.5."
+   }
+  },
+  {
+   "name": "tree_conifer",
+   "category": "nature",
+   "type": "tree",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "tree",
+    "conifer",
+    "pine",
+    "hill_station"
+   ],
+   "files": {
+    "lod0": "nature/tree_conifer_lod0.glb",
+    "lod1": "nature/tree_conifer_lod1.glb",
+    "impostor": "nature/tree_conifer_impostor.glb"
+   },
+   "tris": {
+    "lod0": 174,
+    "lod1": 28,
+    "impostor": 4
+   },
+   "footprint_m": {
+    "x": 5.6,
+    "z": 5.6,
+    "height": 13.6
+   },
+   "nodes": [
+    "tree_conifer"
+   ],
+   "notes": "Tiered conifer ~13 m.",
+   "impostor": {
+    "type": "crossed_quads",
+    "atlas_region": "impostor_conifer",
+    "size_m": 14.008,
+    "note": "Use beyond LOD1 distance. Square quads, bottom edge on the ground; alpha MASK cutoff 0.5."
+   }
+  },
+  {
+   "name": "tree_palm",
+   "category": "nature",
+   "type": "tree",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "tree",
+    "palm",
+    "tropical",
+    "coastal"
+   ],
+   "files": {
+    "lod0": "nature/tree_palm_lod0.glb",
+    "lod1": "nature/tree_palm_lod1.glb",
+    "impostor": "nature/tree_palm_impostor.glb"
+   },
+   "tris": {
+    "lod0": 246,
+    "lod1": 56,
+    "impostor": 4
+   },
+   "footprint_m": {
+    "x": 7.256,
+    "z": 7.423,
+    "height": 8.588
+   },
+   "nodes": [
+    "tree_palm"
+   ],
+   "notes": "Coconut-style palm ~8.5 m with curved trunk; fronds use kit_nature_cutout (alpha MASK, double-sided).",
+   "impostor": {
+    "type": "crossed_quads",
+    "atlas_region": "impostor_palm",
+    "size_m": 8.846,
+    "note": "Use beyond LOD1 distance. Square quads, bottom edge on the ground; alpha MASK cutoff 0.5."
+   }
+  },
+  {
+   "name": "tree_shrub",
+   "category": "nature",
+   "type": "tree",
+   "anchor": "ground_center",
+   "emissive": false,
+   "tags": [
+    "shrub",
+    "bush",
+    "hedge"
+   ],
+   "files": {
+    "lod0": "nature/tree_shrub_lod0.glb",
+    "lod1": "nature/tree_shrub_lod1.glb",
+    "impostor": "nature/tree_shrub_impostor.glb"
+   },
+   "tris": {
+    "lod0": 240,
+    "lod1": 40,
+    "impostor": 4
+   },
+   "footprint_m": {
+    "x": 2.437,
+    "z": 2.069,
+    "height": 1.543
+   },
+   "nodes": [
+    "tree_shrub"
+   ],
+   "notes": "Shrub ~1.6 m; also usable as hedge segments.",
+   "impostor": {
+    "type": "crossed_quads",
+    "atlas_region": "impostor_shrub",
+    "size_m": 2.51,
+    "note": "Use beyond LOD1 distance. Square quads, bottom edge on the ground; alpha MASK cutoff 0.5."
+   }
+  }
+ ],
+ "kit": "Virtual Cockpit synthetic-vision scenery kit",
+ "version": 1,
+ "license": "CC0-1.0 (see LICENSE)",
+ "generator": "tools/assets (Blender 4.2.3 LTS)",
+ "units": "metres",
+ "up_axis": "+Y (glTF)",
+ "forward_axis": "+Z (glTF) for directional assets (vehicles face +Z, lamps emit toward +Z)",
+ "anchor_definitions": {
+  "ground_center": "origin at the centre of the footprint bounding box, y=0 is the ground",
+  "rear_floor_center": "origin at the centre of the rear (terminal-side) floor edge; piece extends along -Z",
+  "roof_base_center": "origin at the centre of the roof footprint, y=0 is the wall top the roof sits on",
+  "mast_base": "origin at the foot of the mast on the ground (y=0); the asset's footprint extends to one side (windsock)"
+ },
+ "materials": {
+  "kit_<category>": "baseColorTexture = category atlas, metallic 0, roughness 0.85, single-sided",
+  "kit_<category>_emissive": "same + emissiveTexture = atlas, emissiveFactor 1 (light fixtures only)",
+  "kit_<category>_cutout": "same + alphaMode MASK (cutoff 0.5), double-sided (palm fronds, impostors)"
+ },
+ "lod_rules": {
+  "lod0_max_tris": 1500,
+  "tree_lod0_max_tris": 300,
+  "lod1_max_fraction_of_lod0": 0.25
+ }
+}
