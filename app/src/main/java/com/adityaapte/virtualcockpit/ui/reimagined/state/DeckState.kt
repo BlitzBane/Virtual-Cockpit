@@ -105,7 +105,8 @@ class DeckController(initial: DeckUiState = DeckUiState()) {
         state = when {
             next == FlightPhase.TAXI && target == DeckMode.MAP -> setTarget(DeckMode.TAXI)
             next.airborne && !prev.airborne && target == DeckMode.TAXI -> setTarget(DeckMode.MAP)
-            next == FlightPhase.APPROACH && chartsAvailable && target == DeckMode.MAP && s.sheet == ActiveSheet.None ->
+            // Only from the FLY lens on MAP, like the classic shell (the ILS chart opened over BRIEF, Fold test build 240).
+            next == FlightPhase.APPROACH && chartsAvailable && s.lens == Lens.FLY && target == DeckMode.MAP && s.sheet == ActiveSheet.None ->
                 s.copy(sheet = ActiveSheet.Charts(auto = "ILS"), detent = SheetDetent.HALF)
             else -> s
         }
@@ -167,7 +168,10 @@ class PhaseDebouncer(private val holdMs: Long = 10_000) {
         if (raw == phase) { candidate = null; return null }
         if (raw != candidate) { candidate = raw; since = nowMs }
         // The very first phase after start-up is taken at once (silently: prev == null).
-        if (phase == null || nowMs - since >= holdMs) {
+        // Leaving LANDED for an airborne phase needs only 3 s: after a real landing that cannot happen by
+        // jitter, and the DEMO loop's jump back to 2,000 ft kept LANDED on screen ~20 s (Fold test build 240).
+        val hold = if (phase == FlightPhase.LANDED && raw.airborne) minOf(holdMs, 3_000L) else holdMs
+        if (phase == null || nowMs - since >= hold) {
             val prev = phase
             phase = raw; candidate = null
             return prev to raw

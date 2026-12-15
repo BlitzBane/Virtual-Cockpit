@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -321,7 +322,9 @@ object FlightPackDownloader {
     fun terrainLoading(planId: String): String? =
         state.value[planId]?.steps?.firstOrNull { it.key == "terrain" && it.st == St.RUNNING }?.let { it.detail ?: "Loading…" }
 
-    private fun publish(s: PackState) { _state.value = _state.value + (s.planId to s) }
+    // Atomic: two plans' packs (auto-start + a new plan) publish from different threads, and a plain
+    // read-modify-write could put back an older map (the card badge stuck at PACK 4/10, build 240).
+    private fun publish(s: PackState) { _state.update { it + (s.planId to s) } }
 
     private fun steps(ctx: Context, p: FlightPlan): List<Step> = buildList {
         for (w in listOf(p.from, p.to).distinctBy { it.ident }) {

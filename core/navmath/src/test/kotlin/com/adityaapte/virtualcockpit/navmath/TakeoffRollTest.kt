@@ -74,4 +74,27 @@ class LandingRollTest {
         t.update(0.0, 140.0, -700.0, 500.0)
         assertFalse(t.update(1.0, 140.0, 1500.0, 520.0))
     }
+
+    @Test fun demoJumpBackToAltitudeEndsTheRollAtOnce() {
+        val t = LandingRollTracker()
+        var s = 0.0
+        repeat(30) { t.update(s, 140.0, -700.0, 1500.0 - s * 40); s += 1 }
+        var gs = 135.0
+        var on = false
+        repeat(10) { on = t.update(s, gs, 0.0, 50.0) || on; gs -= 4; s += 1 }
+        assertTrue(on)
+        // The loop jumps back to 2,000 ft at approach speed, VS still smoothed near 0.
+        assertFalse(t.update(s, 140.0, 0.0, 2000.0))
+        assertFalse(t.update(s + 1, 140.0, -700.0, 1960.0))
+    }
+
+    @Test fun resetClearsTheRoll() {
+        val t = LandingRollTracker()
+        var s = 0.0
+        repeat(30) { t.update(s, 140.0, -700.0, 1500.0 - s * 40); s += 1 }
+        var gs = 135.0
+        repeat(10) { t.update(s, gs, 0.0, 50.0); gs -= 4; s += 1 }
+        t.reset()
+        assertFalse(t.update(s, gs, 0.0, 50.0))
+    }
 }
