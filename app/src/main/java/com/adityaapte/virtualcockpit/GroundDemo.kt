@@ -52,11 +52,14 @@ object GroundDemo {
         val s = start ?: return@withContext null
         // Field height as the 3D view draws it (despiked 1' mesh), so the demo sits on the drawn runway and its
         // 3 deg path matches the drawn PAPI; the raw tile value is the fallback.
-        val elevM = runCatching { meshElevM(ctx, s.first, s.second) }.getOrNull()
-            ?: runCatching { DemTiles.elevationsFt(ctx, listOf(s))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
         // Aim where the PAPI and aiming point are: 400 m in on runways of 2,400 m or more, else 300 m.
         val lenM = osm?.let { distanceNm(it.pts.first().first, it.pts.first().second, it.pts.last().first, it.pts.last().second) * 1852.0 }
         val aimM = if ((lenM ?: 3000.0) >= 2400.0) 400.0 else 300.0
+        // For the approach, the ground is taken at the aiming point (abeam the PAPI), where the 3 deg path ends;
+        // the threshold can sit a metre or two higher or lower on a sloping runway.
+        val g = if (approach) destinationPoint(s.first, s.second, hdg, aimM).let { it.lat to it.lon } else s
+        val elevM = runCatching { meshElevM(ctx, g.first, g.second) }.getOrNull()
+            ?: runCatching { DemTiles.elevationsFt(ctx, listOf(g))?.firstOrNull() }.getOrNull()?.let { it * 0.3048 } ?: 0.0
         withContext(Dispatchers.Main) { flight.startGroundDemo(s.first, s.second, elevM, hdg, approach, aimM) }
         (if (approach) "APPROACH DEMO · " else "GROUND DEMO · ") + "$icao $src"
     }

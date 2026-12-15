@@ -1196,7 +1196,11 @@ class FlightDataSource(context: Context) {
         // Approach start: 6 NM before the threshold on the extended centre line, on the 3 deg path.
         val sLat = if (approach) lat0 - apprM * cos(Math.toRadians(headingTrue)) / 111_320.0 else lat0
         val sLon = if (approach) lon0 - apprM * sin(Math.toRadians(headingTrue)) / (111_320.0 * cos(Math.toRadians(lat0))) else lon0
-        val sAlt = if (approach) elevM + (apprM + aimM) * tan3 else elevM
+        // The PAPI is set for the pilot's eye, not the wheels: the 3D view puts the eye 4 m above the aircraft's
+        // reference point and the lamps 0.5 m above the ground, so the reference flies 3.5 m below the eye's path
+        // (build 247 read 3.6 deg on short final with the reference on the path).
+        val eyeM = 3.5
+        val sAlt = if (approach) elevM + (apprM + aimM) * tan3 - eyeM else elevM
         demoJob = scope.launch {
             var startMs = SystemClock.elapsedRealtime()
             var lastT = 0.0
@@ -1219,7 +1223,7 @@ class FlightDataSource(context: Context) {
                 val gs = gsKt * kt
                 val vsFpm: Double
                 if (approach) {
-                    val target = elevM + ((apprM + aimM) - flownM) * tan3
+                    val target = elevM + ((apprM + aimM) - flownM) * tan3 - eyeM
                     vsFpm = if (touchT < 0) -gs * tan3 / 0.00508 else 0.0
                     altM = if (touchT < 0) maxOf(elevM, target) else elevM
                     if (touchT < 0 && target <= elevM) touchT = t

@@ -145,7 +145,10 @@ class AirportLayer(private val ctx: Context) {
     fun papiDiag(eye: DoubleArray): String? {
         val front = props.filter { it.papiDeg > 0 }.mapNotNull { p ->
             val along = (eye[0] - p.x) * p.fx + (eye[2] - p.z) * p.fz
-            if (along > 30) p to along else null
+            // Only the PAPI of the runway the aircraft is lined up with (a crossing runway's set can be nearer
+            // along its own axis: the 2 NM readout of build 247 probably read one).
+            val cross = kotlin.math.abs((eye[0] - p.x) * -p.fz + (eye[2] - p.z) * p.fx)
+            if (along > 30 && cross < 150 + 0.15 * along) p to along else null
         }
         if (front.isEmpty()) return null
         val (near, d) = front.minBy { it.second }
