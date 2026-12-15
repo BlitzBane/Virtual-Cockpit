@@ -3,7 +3,6 @@ package com.adityaapte.virtualcockpit
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.transform
 
 /**
@@ -73,7 +72,7 @@ object Recomp {
 @androidx.compose.runtime.Composable
 fun com.adityaapte.virtualcockpit.flightdata.FlightDataSource.navForUi(periodMs: Long = 66L): androidx.compose.runtime.State<com.adityaapte.virtualcockpit.flightdata.NavData> {
     val flow = androidx.compose.runtime.remember(this) {
-        nav.conflate().transform { emit(it); kotlinx.coroutines.delay(periodMs) }
+        nav.transform { emit(it); kotlinx.coroutines.delay(periodMs) }   // StateFlow is conflated: the latest value follows the pause
     }
     return flow.collectAsState(initial = nav.value)
 }
