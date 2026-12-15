@@ -569,6 +569,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 for (i in 6 until lit.size step 8) lit[i] = nightK
                 drawPoints(lit, vp, fov, additive = true)
             }
+            // PAPI lamps show day and night, red or white from where the camera sits on the approach.
+            drawPoints(airport.papiLights(eye, nightK), vp, fov, additive = true)
         }
 
         // Pass 2: the aircraft with a near range of its own (sharp depth up close).

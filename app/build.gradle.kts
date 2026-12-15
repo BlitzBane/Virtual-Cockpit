@@ -78,6 +78,13 @@ android {
     androidResources {
         // Keep the large CSVs uncompressed-friendly; default is fine for now
         noCompress += listOf("csv", "pmtiles")
+        // Scenery kit QA contact sheets (assets/kit/previews) are for people, not the app.
+        ignoreAssetsPatterns += listOf("!previews")
+    }
+
+    // The CC0 scenery kit (glTF models + atlases) lives at the repo root as assets/kit and ships as kit/.
+    sourceSets {
+        getByName("main") { assets.srcDir("../assets") }
     }
 }
 

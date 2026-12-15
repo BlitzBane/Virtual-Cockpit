@@ -147,7 +147,12 @@ object GroundStore {
             val e = els.getJSONObject(i)
             val tags = e.optJSONObject("tags") ?: continue
             val bld = tags.optString("building")
-            val kind = tags.optString("aeroway").ifBlank { if (bld == "terminal") "terminal" else if (bld.isNotBlank() && bld != "no") "building" else "" }
+            val kind = tags.optString("aeroway").ifBlank { when {
+                bld == "terminal" -> "terminal"
+                bld == "control_tower" || (tags.optString("man_made") == "tower" && tags.optString("service") == "aircraft_control") -> "tower"
+                bld.isNotBlank() && bld != "no" -> "building"
+                else -> ""
+            } }
             if (kind.isBlank()) continue
             val name = tags.optString("name").ifBlank { null }
             val ref = tags.optString("ref").ifBlank { null } ?: if (kind == "runway" || kind == "taxiway") null else name

@@ -25,6 +25,11 @@ class AirportLayer(private val ctx: Context) {
     private var flat = 0
     private var total = 0
     private var prog = 0
+    /** The bundled CC0 scenery kit: facade textures for walls, models for towers, windsocks and PAPIs. */
+    private val kit = SceneryKit(ctx)
+    @Volatile private var kitDecoded: SceneryKit.Decoded? = null
+    private var kitRequested = false
+    private var props: List<AirportMesh.Prop> = emptyList()
     /** Light sprites (x y z r g b a size), alpha scaled by the renderer at night. */
     var lights: FloatArray = FloatArray(0)
         private set
@@ -36,7 +41,8 @@ class AirportLayer(private val ctx: Context) {
     /** GL context (re)created: all GL names are gone. */
     fun glInit() {
         prog = makeProgram()
-        vbo = 0; flat = 0; total = 0; builtFor = null; requestedFor = null; lights = FloatArray(0)
+        kit.glInit(); kitRequested = false; kitDecoded = null
+        vbo = 0; flat = 0; total = 0; builtFor = null; requestedFor = null; lights = FloatArray(0); props = emptyList()
     }
 
     /**
@@ -44,11 +50,15 @@ class AirportLayer(private val ctx: Context) {
      * the geometry is in that window's local metres and draped on its triangles via [ground].
      */
     fun update(key: Any, lat0: Double, lon0: Double, spanDeg: Double, ground: (Double, Double) -> Double?) {
+        kitDecoded?.let { kit.upload(it); kitDecoded = null }
         ready?.let { (k, b) -> if (k === key) { upload(b); builtFor = k }; ready = null }
         if (key === builtFor || key === requestedFor || !building.compareAndSet(false, true)) return
         requestedFor = key
+        val needKit = !kitRequested
+        kitRequested = true
         worker.execute {
             try {
+                if (needKit) kitDecoded = kit.decode()
                 val radiusKm = spanDeg * 111.0
                 val ids = GroundStore.savedNear(ctx, lat0, lon0, radiusKm)
                 val parts = ArrayList<AirportPart>()
@@ -73,7 +83,7 @@ class AirportLayer(private val ctx: Context) {
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, b.verts.size * 4, fbuf, GLES30.GL_STATIC_DRAW)
         }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        flat = b.flatVerts; total = b.vertexCount; lights = b.lights
+        flat = b.flatVerts; total = b.vertexCount; lights = b.lights; props = b.props
     }
 
     /**
@@ -93,6 +103,18 @@ class AirportLayer(private val ctx: Context) {
         GLES30.glUniform3f(u("uSun"), sun[0], sun[1], sun[2])
         GLES30.glUniform3f(u("uSunCol"), sunCol[0], sunCol[1], sunCol[2])
         GLES30.glUniform1f(u("uNight"), nightK)
+        val k = kit.ready
+        GLES30.glUniform1f(u("uHasKit"), if (k) 1f else 0f)
+        if (k) {
+            GLES30.glUniform4fv(u("uRect"), kit.rects.size / 4, kit.rects, 0)
+            GLES30.glUniform2fv(u("uTile"), kit.tiles.size / 2, kit.tiles, 0)
+            val names = listOf("airport", "airport_night", "city", "city_night")
+            names.forEachIndexed { i, n ->
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, kit.texture(n))
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glUniform1i(u("uAtA"), 0); GLES30.glUniform1i(u("uAtAN"), 1); GLES30.glUniform1i(u("uAtC"), 2); GLES30.glUniform1i(u("uAtCN"), 3)
+        }
         val st = AirportMesh.STRIDE * 4
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
@@ -107,7 +129,14 @@ class AirportLayer(private val ctx: Context) {
         if (total > flat) GLES30.glDrawArrays(GLES30.GL_TRIANGLES, flat, total - flat)
         GLES30.glDisableVertexAttribArray(1); GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        if (k) {
+            for (i in 3 downTo 0) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
+        }
+        kit.drawProps(props, vp, eye, fogM, fogCol, light, sun, sunCol, nightK)
     }
+
+    /** PAPI lamp sprites for this frame (colour from the camera's angle). */
+    fun papiLights(eye: DoubleArray, nightK: Float): FloatArray = kit.papiLights(props, eye, nightK)
 
     fun release() { worker.shutdownNow() }
 
@@ -150,7 +179,21 @@ precision highp float;
 precision highp int;
 in vec3 vN; in vec4 vSt; flat in vec2 vK; in float vDist; in vec3 vW;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform vec3 uSun; uniform vec3 uSunCol; uniform float uNight;
+uniform float uHasKit; uniform vec4 uRect[8]; uniform vec2 uTile[8];
+uniform sampler2D uAtA; uniform sampler2D uAtAN; uniform sampler2D uAtC; uniform sampler2D uAtCN;
 out vec4 o;
+
+// Kit atlas tile [i] (0-2 airport atlas, 3-7 city atlas) repeated over p metres (x along, y up); night colour in nt.
+// Explicit gradients from the unwrapped coordinate: no mip seams at the tile wrap.
+vec3 atl(int i, vec2 p, out vec3 nt) {
+  vec4 r = uRect[i]; vec2 wh = r.zw - r.xy;
+  vec2 f = p / uTile[i];
+  vec2 g = clamp(vec2(fract(f.x), 1.0 - fract(f.y)), 0.003, 0.997);
+  vec2 uv = r.xy + g * wh;
+  vec2 dx = dFdx(f) * wh; vec2 dy = dFdy(f) * wh;
+  if (i < 3) { nt = textureGrad(uAtAN, uv, dx, dy).rgb; return textureGrad(uAtA, uv, dx, dy).rgb; }
+  nt = textureGrad(uAtCN, uv, dx, dy).rgb; return textureGrad(uAtC, uv, dx, dy).rgb;
+}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float band(float v, float lo, float hi, float aa) { return smoothstep(lo - aa, lo + aa, v) * (1.0 - smoothstep(hi - aa, hi + aa, v)); }
@@ -251,6 +294,19 @@ void main() {
   } else if (kind == 3) {
     // Walls: class in W (0 terminal, 1 hangar, 2 other, 3 tower), height in L.
     int cls = int(W + 0.5);
+    if (uHasKit > 0.5 && cls != 3) {
+      // Kit facades: ground storey tile once, then the upper tile repeated (terminal, hangar cladding, city sets).
+      int style = int(vK.y + 0.5);
+      int gi = cls == 0 ? 0 : (cls == 1 ? 2 : (style == 0 ? 3 : 5));
+      int ui = cls == 0 ? 1 : (cls == 1 ? 2 : (style == 0 ? 4 : 6));
+      float gH = uTile[gi].y;
+      vec3 nt;
+      c = (t < gH || gi == ui) ? atl(gi, vec2(s, t), nt) : atl(ui, vec2(s, t - gH), nt);
+      vec3 colk = c * lit * uLight + nt * uNight;
+      float fk = clamp(1.0 - exp(-vDist / uFog), 0.0, 1.0);
+      o = vec4(mix(colk, uFogCol, fk), 1.0);
+      return;
+    }
     float floorH = cls == 0 ? 4.5 : 3.5;
     float fy = fract(t / floorH); float fx = fract(s / (cls == 0 ? 3.0 : 4.0));
     float win = band(fy, 0.3, 0.85, fwidth(t / floorH)) * band(fx, 0.15, 0.85, fwidth(s / 3.0));
@@ -273,6 +329,7 @@ void main() {
     // Roofs.
     int cls = int(W + 0.5);
     c = cls == 1 ? vec3(0.62, 0.64, 0.66) : vec3(0.42, 0.42, 0.43);
+    if (uHasKit > 0.5) { vec3 nt; c = atl(7, vW.xz, nt) * (cls == 1 ? 1.15 : 1.0); }
   }
   vec3 col = c * lit * uLight + glow * uNight;
   float f = clamp(1.0 - exp(-vDist / uFog), 0.0, 1.0);

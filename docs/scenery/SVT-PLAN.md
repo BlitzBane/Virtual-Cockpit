@@ -26,7 +26,14 @@ exact Overture queries before the pack workflow is written.
 1. **3D airports from existing OSM data** (no new downloads). Runways with ICAO markings (designators,
    threshold keys, aiming point, TDZ, centre line, edges), taxiways with centre lines, aprons, extruded
    terminals/hangars/buildings mapped inside the airport, runway/taxiway lights at night. Drawn in the spot
-   view in a near pass over a terrain depth pre-pass. Status: built on this branch.
+   view in a near pass over a terrain depth pre-pass. Status: built on this branch (CI 228).
+   **1b (kit, merged from grok/assets a4a99f7):** own GLB parser (navmath/Glb.kt, all 68 kit files parse in
+   tests), facades from the kit atlases on terminals / hangars / other buildings with night atlases for lit
+   windows, kit control towers (OSM tower outlines), windsocks (OSM nodes; stream along the main runway
+   until live wind is wired) and PAPI (4 units left of each landing direction abeam the aiming point,
+   red/white from the camera's elevation angle). Kit ships from assets/kit (previews excluded).
+   Not yet: jet bridges (need gate orientation), approach lights (OSM rarely says which ends have ALS),
+   trees (need land cover, phase 2).
 2. **Scenery pack workflow** (`.github/workflows/scenery.yml`, `tools/scenery/build_cell.py`): per 1x1 deg
    cell, Overture buildings (footprint + height/levels), major roads, water polygons, WorldCover forest
    mask, quantised to int16 local coordinates, gzip. Budget about 1-4 MB per urban cell. Fetched by the

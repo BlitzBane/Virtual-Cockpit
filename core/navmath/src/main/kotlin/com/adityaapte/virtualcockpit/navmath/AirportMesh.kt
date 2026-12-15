@@ -46,8 +46,17 @@ object AirportMesh {
     const val B_OTHER = 2f
     const val B_TOWER = 3f
 
+    /**
+     * A kit model placed in the scene ([id] from the asset manifest). Position in local metres (y = ground),
+     * [yawDeg] for a rotation about +y (OpenGL sense), applied after moving the asset's design origin to
+     * the point. A PAPI unit has its setting angle [papiDeg] (> 0) and faces the approach along [fx]/[fz].
+     */
+    class Prop(val id: String, val x: Double, val y: Double, val z: Double, val yawDeg: Double,
+               val papiDeg: Double = 0.0, val fx: Double = 0.0, val fz: Double = 0.0)
+
     /** Built scene: [verts] with pavement first ([flatVerts] of them, painter's order), then buildings. */
-    class Built(val verts: FloatArray, val flatVerts: Int, val lights: FloatArray, val runways: Int, val buildings: Int) {
+    class Built(val verts: FloatArray, val flatVerts: Int, val lights: FloatArray, val runways: Int, val buildings: Int,
+                val props: List<Prop> = emptyList()) {
         val vertexCount get() = verts.size / STRIDE
     }
 
@@ -69,6 +78,16 @@ object AirportMesh {
 
         val aprons = FloatList(); val taxis = FloatList(); val rwys = FloatList(); val bldg = FloatList(); val lights = FloatList()
         var nRwy = 0; var nBldg = 0
+        val props = ArrayList<Prop>()
+        // Runways first: towers face them, windsocks and PAPIs need them.
+        class Rwy(val xz: List<Pair<Double, Double>>, val w: Double, val bearing: Double) {
+            val len = hypot(xz.last().first - xz.first().first, xz.last().second - xz.first().second)
+        }
+        val rwyList = parts.filter { it.kind == "runway" && !it.closed && it.pts.size >= 2 }.map { p ->
+            Rwy(p.pts.map { x(it.second) to z(it.first) }, p.widthM ?: 45.0, bearingDeg(p.pts.first(), p.pts.last()))
+        }
+        val main = rwyList.maxByOrNull { it.len }
+        for (r in rwyList) papis(props, r.xz, r.w, ::gy)
 
         for (p in parts) {
             val k = p.kind
@@ -87,10 +106,23 @@ object AirportMesh {
                     taxiLights(lights, xz, ::gy)
                 }
                 p.closed && xz.size >= 4 && k in AREA_KINDS -> polygon(aprons, xz.dropLast(1), LIFT_APRON, ::gy)
+                k in TOWER_KINDS && xz.isNotEmpty() -> {
+                    // A kit control tower at the outline's centre (or the node), facing the nearest runway.
+                    val ring = if (p.closed && xz.size > 1) xz.dropLast(1) else xz
+                    val cx = ring.sumOf { it.first } / ring.size; val cz = ring.sumOf { it.second } / ring.size
+                    val tgt = rwyList.minByOrNull { r -> hypot(r.xz.sumOf { it.first } / r.xz.size - cx, r.xz.sumOf { it.second } / r.xz.size - cz) }
+                    val b = tgt?.let { r -> Math.toDegrees(atan2(r.xz.sumOf { it.first } / r.xz.size - cx, -(r.xz.sumOf { it.second } / r.xz.size - cz))) } ?: 0.0
+                    props += Prop("control_tower_a", cx, ring.minOf { gy(it.first, it.second) }, cz, 180.0 - b)
+                }
+                k == "windsock" && xz.size == 1 -> {
+                    // No live wind in the scene yet: every sock streams along the main runway (from its first end).
+                    val w = main?.bearing ?: 0.0
+                    props += Prop("windsock", xz[0].first, gy(xz[0].first, xz[0].second), xz[0].second, 90.0 - w)
+                }
                 p.closed && xz.size >= 4 && k in BUILDING_KINDS -> {
                     val cls = when (k) { "terminal" -> B_TERMINAL; "hangar" -> B_HANGAR; "tower", "control_tower" -> B_TOWER; else -> B_OTHER }
                     val h = p.heightM ?: when (cls) { B_TERMINAL -> 18.0; B_HANGAR -> 16.0; B_TOWER -> 40.0; else -> 9.0 }
-                    if (extrude(bldg, xz.dropLast(1), h, cls, ::gy)) nBldg++
+                    if (extrude(bldg, xz.dropLast(1), h, cls, (nBldg % 2).toFloat(), ::gy)) nBldg++
                 }
             }
         }
@@ -98,11 +130,12 @@ object AirportMesh {
         val all = FloatArray(flat + bldg.size)
         var o = 0
         for (l in listOf(aprons, taxis, rwys, bldg)) { l.copyInto(all, o); o += l.size }
-        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg)
+        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props)
     }
 
     private val AREA_KINDS = setOf("apron", "helipad", "taxiway", "taxilane", "runway", "stopway", "blast_pad")
-    private val BUILDING_KINDS = setOf("terminal", "hangar", "tower", "control_tower", "building")
+    private val BUILDING_KINDS = setOf("terminal", "hangar", "building")
+    private val TOWER_KINDS = setOf("tower", "control_tower")
 
     /** Initial great-circle-ish bearing (deg true) from a to b; fine over a runway's length. */
     fun bearingDeg(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
@@ -201,13 +234,14 @@ object AirportMesh {
     }
 
     /** Extruded building: walls from the lowest ground under it, flat roof at that + [h]. */
-    private fun extrude(out: FloatList, ring0: List<Pair<Double, Double>>, h: Double, cls: Float, gy: (Double, Double) -> Double): Boolean {
+    private fun extrude(out: FloatList, ring0: List<Pair<Double, Double>>, h: Double, cls: Float, style: Float,
+                        gy: (Double, Double) -> Double): Boolean {
         if (ring0.size < 3) return false
         val ring = if (signedArea(ring0) < 0) ring0.reversed() else ring0   // counter-clockwise seen from above
         val tri = earClip(ring) ?: return false
         val base = ring.minOf { gy(it.first, it.second) }
         val top = base + h
-        for (i in tri) out.vert(ring[i].first, top, ring[i].second, 0f, 1f, 0f, 0.0, h, h, cls.toDouble(), K_ROOF, 0f)
+        for (i in tri) out.vert(ring[i].first, top, ring[i].second, 0f, 1f, 0f, 0.0, h, h, cls.toDouble(), K_ROOF, style)
         var along = 0.0
         for (i in ring.indices) {
             val (ax, az) = ring[i]; val (bx, bz) = ring[(i + 1) % ring.size]
@@ -216,12 +250,12 @@ object AirportMesh {
             // Ring is counter-clockwise on the map (north up), so the outward normal is to the right of travel.
             val nx = (-(bz - az) / len).toFloat(); val nz = ((bx - ax) / len).toFloat()
             val s0 = along; val s1 = along + len
-            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, 0f)
-            out.vert(bx, base - 0.5, bz, nx, 0f, nz, s1, -0.5, h, cls.toDouble(), K_WALL, 0f)
-            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, 0f)
-            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, 0f)
-            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, 0f)
-            out.vert(ax, top, az, nx, 0f, nz, s0, h, h, cls.toDouble(), K_WALL, 0f)
+            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, base - 0.5, bz, nx, 0f, nz, s1, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, style)
+            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, style)
+            out.vert(ax, top, az, nx, 0f, nz, s0, h, h, cls.toDouble(), K_WALL, style)
             along = s1
         }
         return true
@@ -310,6 +344,32 @@ object AirportMesh {
             run { val (x, y, z) = at(-1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             run { val (x, y, z) = at(len + 1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             s += 3.0
+        }
+    }
+
+    /**
+     * PAPI on the left of each landing direction, abeam the aiming point: four units 15 m from the edge,
+     * 9 m apart, set at 3.5, 3.17, 2.83 and 2.5 deg from the runway side out (on a 3 deg path: two red,
+     * two white). Runways under 1,200 m get none.
+     */
+    private fun papis(out: MutableList<Prop>, xz: List<Pair<Double, Double>>, w: Double, gy: (Double, Double) -> Double) {
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        if (len < 1200) return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len; val rx = -dz; val rz = dx
+        val ap = if (len >= 2400) 400.0 else 300.0
+        val set = doubleArrayOf(3.5, 3.0 + 1.0 / 6, 2.0 + 5.0 / 6, 2.5)
+        for (end in 0..1) {
+            // End 0 lands towards +t: left is -s; end 1 lands towards -t: left is +s.
+            val t = if (end == 0) ap else len - ap
+            val side = if (end == 0) -1.0 else 1.0
+            val fx = if (end == 0) -dx else dx; val fz = if (end == 0) -dz else dz   // facing the approach
+            val yaw = Math.toDegrees(atan2(fx, fz))   // rotates the asset's +z front onto (fx, fz)
+            for (i in 0..3) {
+                val s = side * (w / 2 + 15.0 + 9.0 * i)
+                val x = ax + dx * t + rx * s; val z = az + dz * t + rz * s
+                out += Prop("papi_unit", x, gy(x, z), z, yaw, set[i], fx, fz)
+            }
         }
     }
 
