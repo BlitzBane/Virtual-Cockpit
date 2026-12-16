@@ -69,3 +69,14 @@ In the QA renders back faces are drawn magenta (camera rays only), so any magent
 - `budget_class`: `prop` assets are capped at 300 LOD0 triangles; LOD1 <= 25 % of LOD0.
 - Parts (`is_part: true`) have their pivot at their origin but keep min y = 0 so the app's GlbTest passes;
   `attach_points_m` are in the part's own frame and `assemblies.jet_bridge_2` lists the assembly steps.
+
+
+## Section 5 (terrain detail) rebuild order
+
+```
+python3 tools/assets2/terrain_detail.py           # assets/terrain/*_albedo.png, *_normal.png, water_normal_[ab].png
+python3 tools/assets2/qa_terrain.py <src_dir> <out.png>   # QA sheet; defaults assets/terrain and /workspace/vc-studio/previews/assets2/terrain_sheet.png
+python3 tools/assets2/validate.py --report
+```
+
+terrain_classes.json is maintained by hand (class codes and names from the ESA WorldCover PUM V2.0, Table 3).

@@ -17,6 +17,11 @@ Checks
     padding to the edge and >= 8 px between rects; glyph JSON rects in bounds.
   * every .json / .geojson parses; .json.gz / .geojson.gz under 20 MB decompress and parse; .csv rows rectangular.
   * data/approach_lights/*.json: schema fields per light.
+  * assets/terrain/ (section 5): expected files present; 1024x1024 RGB; seamlessness by 2x2 tiling (wrap vs interior
+    neighbour-difference ratio <= 3.0 on both axes); albedos neutral grey and mid-grey-ish; normal maps mostly +Z,
+    unit length, not flat, and OpenGL Y+ / +X orientation checked against the albedo as a height cue, plus a
+    synthetic-dome test of the convention; terrain_classes.json covers the 11 ESA WorldCover 2021 codes with the
+    PUM V2.0 Table 3 names, valid tints, tile sizes and existing texture files.
   * assets/kit/manifest.json: version 2; required fields per asset; tris/bytes match the files; referenced files
     exist; no orphan .glb; parts reference existing ids; ids/file names lowercase a-z0-9_.
   * size caps per section, assets/+media/ <= 60 MB, no file > 50 MB, no Git LFS.
@@ -585,6 +590,243 @@ def check_sky(rep):
             rep.check(os.path.isfile(os.path.join(sky, fn)), "sky.json: %s exists" % fn)
 
 
+
+# ------------------------------------------------------------------ section 5 terrain
+TERRAIN_MATERIALS = ["rock", "sand", "snow", "cropland", "grassland", "shrubland", "forest_canopy",
+                     "wetland", "urban", "bare_ground"]
+TERRAIN_WATER = ["water_normal_a", "water_normal_b"]
+WORLDCOVER_2021 = {   # ESA WorldCover PUM V2.0, Table 3 (pp. 15-16)
+    "10": "Tree cover", "20": "Shrubland", "30": "Grassland", "40": "Cropland", "50": "Built-up",
+    "60": "Bare / sparse vegetation", "70": "Snow and Ice", "80": "Permanent water bodies",
+    "90": "Herbaceous wetland", "95": "Mangroves", "100": "Moss and lichen",
+}
+SEAM_MAX_RATIO = 3.0
+
+
+def _terrain_rgb(path):
+    from PIL import Image
+    import numpy as np
+    with Image.open(path) as im:
+        return np.asarray(im.convert("RGB")).astype(np.float64)
+
+
+def terrain_seam_ratio(rgb, axis):
+    import numpy as np
+    """Tiling seam metric for one axis (axis=1: left/right wrap, axis=0: top/bottom wrap).
+
+    The tile is laid out 2x2 and the mean absolute difference between the pixels on either side of
+    the wrap join is divided by the mean absolute difference between all other neighbouring pixel
+    pairs along that axis. About 1.0 means the join looks like any interior neighbour pair; a hard
+    seam gives a large ratio. The wrap may fall on a real high-contrast feature (a field border, a
+    building wall), so the limit is set well above 1 and the 2x2 views are also checked by eye."""
+    a = rgb.mean(axis=-1) if rgb.ndim == 3 else rgb
+    b = np.moveaxis(a, axis, 1)
+    t = np.concatenate([b, b], axis=1)
+    n = b.shape[1]
+    dif = np.abs(np.diff(t, axis=1)).mean(axis=0)
+    seam = dif[n - 1]
+    interior = np.delete(dif, n - 1).mean()
+    return float(seam / max(interior, 1e-9))
+
+
+def terrain_normal_stats(rgb):
+    import numpy as np
+    """Decode an 8-bit tangent-space normal map; returns dict of sanity numbers."""
+    v = rgb / 255.0 * 2.0 - 1.0
+    ln = np.sqrt((v * v).sum(axis=-1))
+    return {
+        "len_mean": float(ln.mean()),
+        "len_maxdev": float(np.abs(ln - 1.0).max()),
+        "frac_nz_pos": float((v[..., 2] > 0.5).mean()),
+        "mean_nz": float(v[..., 2].mean()),
+        "mean_blue": float(rgb[..., 2].mean()),
+    }
+
+
+def _terrain_blur(a, s):
+    import numpy as np
+    f = np.fft.fftfreq(a.shape[0])[:, None]
+    g = np.fft.fftfreq(a.shape[1])[None, :]
+    k = np.exp(-2 * np.pi ** 2 * s * s * (f * f + g * g))
+    return np.real(np.fft.ifft2(np.fft.fft2(a) * k))
+
+
+def terrain_orientation(albedo, normal, sigma=3.0, win=21, dist=6):
+    import numpy as np
+    """OpenGL Y+ / +X check that uses the albedo as an independent height cue.
+
+    Local maxima of the blurred albedo are taken as bump tops (and local minima as pit bottoms).
+    In an OpenGL (Y+) normal map the upper flank of a bump faces up, so green is higher above the
+    top than below it; the lower flank of a pit faces up as well, so green is higher below the pit
+    than above it. Likewise the left flank of a bump faces left, so red (nx) is lower on the left
+    than on the right. Returns (y_score, x_score, n_features): y_score > 0 means Y+ (OpenGL),
+    x_score > 0 means +X to the right (red higher on the right flank of a bump)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    h = _terrain_blur(albedo.mean(axis=-1), sigma)
+    hs = (h - h.mean()) / (h.std() + 1e-9)
+    hp = np.pad(h, win // 2, mode="wrap")
+    w = sliding_window_view(hp, (win, win))
+    tops = (h >= w.max(axis=(-1, -2)) - 1e-9) & (hs > 0.7)
+    bots = (h <= w.min(axis=(-1, -2)) + 1e-9) & (hs < -0.7)
+    v = normal / 255.0 * 2.0 - 1.0
+    nx, ny = v[..., 0], v[..., 1]
+    n = h.shape[0]
+    ys_scores, xs_scores, cnt = [], [], 0
+    for mask, sgn in ((tops, 1.0), (bots, -1.0)):
+        ys, xs = np.nonzero(mask)
+        if len(ys) == 0:
+            continue
+        cnt += len(ys)
+        ys_scores.append(sgn * (ny[(ys - dist) % n, xs] - ny[(ys + dist) % n, xs]))
+        xs_scores.append(sgn * (nx[ys, (xs + dist) % n] - nx[ys, (xs - dist) % n]))
+    if not ys_scores:
+        return 0.0, 0.0, 0
+    return float(np.concatenate(ys_scores).mean()), float(np.concatenate(xs_scores).mean()), cnt
+
+
+def terrain_synthetic_orientation_test():
+    import numpy as np
+    """Encode a synthetic dome with the documented convention and check the green/red pattern:
+    OpenGL Y+ => green > 128 on the upper flank of a bump and < 128 on the lower flank;
+    red < 128 on the left flank and > 128 on the right flank."""
+    n = 256
+    y, x = np.mgrid[0:n, 0:n]
+    h = np.exp(-((x - 128.0) ** 2 + (y - 128.0) ** 2) / (2 * 20.0 ** 2))
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
+    nx, ny, nz = -dx * 8.0, dy * 8.0, np.ones_like(h)
+    l = np.sqrt(nx * nx + ny * ny + nz * nz)
+    rgb = np.clip(np.round((np.stack([nx / l, ny / l, nz / l], -1) * 0.5 + 0.5) * 255), 0, 255)
+    g_up, g_dn = rgb[108, 128, 1], rgb[148, 128, 1]
+    r_lf, r_rt = rgb[128, 108, 0], rgb[128, 148, 0]
+    ok = g_up > 128 and g_dn < 128 and r_lf < 128 and r_rt > 128
+    alb = np.dstack([h * 255] * 3)
+    ys, xs, cnt = terrain_orientation(alb, rgb, sigma=2.0, win=15, dist=10)
+    return ok and ys > 0 and xs > 0, (g_up, g_dn, r_lf, r_rt, ys, xs)
+
+
+def check_terrain(rep):
+    import numpy as np
+    try:
+        import numpy as np  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        rep.bad("terrain checks need numpy and Pillow")
+        return
+    tdir = os.path.join(ROOT, "assets", "terrain")
+    if not os.path.isdir(tdir):
+        rep.info("assets/terrain/ absent (terrain checks skipped)")
+        return
+    rep.info("")
+    rep.info("Section 5 terrain checks:")
+    expected = set()
+    for m in TERRAIN_MATERIALS:
+        expected.add(m + "_albedo.png")
+        expected.add(m + "_normal.png")
+    expected.update(w + ".png" for w in TERRAIN_WATER)
+    expected.add("terrain_classes.json")
+    present = set(os.listdir(tdir))
+    rep.check(expected <= present, "assets/terrain: all %d expected files present (missing: %s)" % (
+        len(expected), ", ".join(sorted(expected - present)) or "none"))
+    extra = sorted(f for f in present - expected if not f.startswith("."))
+    if extra:
+        rep.warning("assets/terrain: extra files not in the section 5 list: " + ", ".join(extra))
+    ok, det = terrain_synthetic_orientation_test()
+    rep.check(ok, "normal convention test: synthetic dome encodes OpenGL Y+ (green up/down %.0f/%.0f, red left/right %.0f/%.0f; "
+              "albedo-cue scores y %+.3f, x %+.3f)" % det)
+    alb_means = {}
+    for f in sorted(present):
+        if not f.endswith(".png"):
+            continue
+        p = os.path.join(tdir, f)
+        r = "assets/terrain/" + f
+        with Image.open(p) as im:
+            size, mode = im.size, im.mode
+        rep.check(size == (1024, 1024), "%s: 1024x1024 (got %dx%d)" % (r, size[0], size[1]))
+        rep.check(mode == "RGB", "%s: 8-bit RGB (mode %s)" % (r, mode))
+        if size != (1024, 1024):
+            continue
+        rgb = _terrain_rgb(p)
+        sx, sy = terrain_seam_ratio(rgb, 1), terrain_seam_ratio(rgb, 0)
+        rep.check(sx <= SEAM_MAX_RATIO and sy <= SEAM_MAX_RATIO,
+                  "%s: seamless in 2x2 tiling, wrap/interior neighbour-difference ratio x %.2f, y %.2f (limit %.1f)" % (
+                      r, sx, sy, SEAM_MAX_RATIO))
+        line = "seam x %.2f y %.2f" % (sx, sy)
+        if f.endswith("_normal.png") or f.startswith("water_normal_"):
+            st0 = terrain_normal_stats(rgb)
+            v0 = rgb / 255.0 * 2.0 - 1.0
+            line += ", |n| %.4f (max dev %.4f), nz>0.5 %.1f%%, mean blue %.1f, tilt %.3f" % (
+                st0["len_mean"], st0["len_maxdev"], 100 * st0["frac_nz_pos"], st0["mean_blue"],
+                float(np.sqrt(v0[..., 0] ** 2 + v0[..., 1] ** 2).mean()))
+            m0 = f[:-len("_normal.png")]
+            if m0 in TERRAIN_MATERIALS and os.path.isfile(os.path.join(tdir, m0 + "_albedo.png")):
+                y0, x0, c0 = terrain_orientation(_terrain_rgb(os.path.join(tdir, m0 + "_albedo.png")), rgb)
+                line += ", orientation y %+.3f x %+.3f (%d features)" % (y0, x0, c0)
+        else:
+            line += ", mean %.3f" % (rgb.mean() / 255.0)
+        rep.info("%s: %s" % (r, line))
+        if f.endswith("_albedo.png"):
+            spread = float(np.abs(rgb - rgb[..., :1]).max())
+            rep.check(spread == 0, "%s: neutral grey albedo (max channel spread %.0f)" % (r, spread))
+            mean = float(rgb.mean() / 255.0)
+            alb_means[f[:-len("_albedo.png")]] = mean
+            rep.check(0.35 <= mean <= 0.75, "%s: mid-grey-ish albedo, mean %.3f in [0.35, 0.75]" % (r, mean))
+        if f.endswith("_normal.png") or f.startswith("water_normal_"):
+            st = terrain_normal_stats(rgb)
+            rep.check(st["frac_nz_pos"] >= 0.85 and st["mean_blue"] >= 200,
+                      "%s: normal mostly +Z (%.1f%% of px with nz > 0.5, mean blue %.1f)" % (
+                          r, 100 * st["frac_nz_pos"], st["mean_blue"]))
+            rep.check(abs(st["len_mean"] - 1.0) <= 0.01 and st["len_maxdev"] <= 0.03,
+                      "%s: unit-length normals (mean |n| %.4f, max deviation %.4f)" % (r, st["len_mean"], st["len_maxdev"]))
+            v = rgb / 255.0 * 2.0 - 1.0
+            tilt = float(np.sqrt(v[..., 0] ** 2 + v[..., 1] ** 2).mean())
+            rep.check(tilt >= 0.015, "%s: normal has relief, not flat (mean lateral tilt %.3f)" % (r, tilt))
+            m = f[:-len("_normal.png")]
+            ap = os.path.join(tdir, m + "_albedo.png")
+            if m in TERRAIN_MATERIALS and os.path.isfile(ap):
+                ys, xs, cnt = terrain_orientation(_terrain_rgb(ap), rgb)
+                rep.check(ys > 0.01 and cnt >= 20,
+                          "%s: OpenGL Y+ orientation vs its albedo height cue (score %+.3f over %d bump/pit features)" % (r, ys, cnt))
+                rep.check(xs > 0.005, "%s: +X red orientation vs its albedo height cue (score %+.3f)" % (r, xs))
+            elif m in TERRAIN_WATER:
+                rep.info("%s: no albedo to use as height cue; orientation covered by the shared encoder and the synthetic test" % r)
+    # terrain_classes.json
+    cp = os.path.join(tdir, "terrain_classes.json")
+    if not os.path.isfile(cp):
+        return
+    try:
+        d = json.load(open(cp, encoding="utf-8"))
+    except Exception as e:  # already counted as a JSON parse failure above
+        rep.bad("assets/terrain/terrain_classes.json: cannot read (%s)" % e)
+        return
+    cls = d.get("classes", {})
+    rep.check(set(cls) == set(WORLDCOVER_2021), "terrain_classes.json: maps exactly the 11 ESA WorldCover 2021 codes (%s)" %
+              ", ".join(sorted(cls, key=lambda k: int(k) if k.isdigit() else 0)))
+    tex = d.get("textures", {})
+    for code, name in WORLDCOVER_2021.items():
+        c = cls.get(code)
+        if not isinstance(c, dict):
+            continue
+        rep.check(c.get("name") == name, "terrain_classes.json: class %s named %r (PUM V2.0 Table 3: %r)" % (code, c.get("name"), name))
+        t = c.get("texture")
+        rep.check(t in tex, "terrain_classes.json: class %s texture %r defined" % (code, t))
+        tint = c.get("tint", "")
+        rep.check(isinstance(tint, str) and re.match(r"^#[0-9A-Fa-f]{6}$", tint) is not None,
+                  "terrain_classes.json: class %s tint %r is #RRGGBB" % (code, tint))
+        ts = c.get("tile_size_m")
+        rep.check(isinstance(ts, (int, float)) and ts > 0, "terrain_classes.json: class %s tile_size_m %r > 0" % (code, ts))
+    for key, t in tex.items():
+        files = [t.get("albedo")] + (t["normal"] if isinstance(t.get("normal"), list) else [t.get("normal")])
+        for fn in files:
+            if fn is None and key == "water":
+                continue
+            rep.check(isinstance(fn, str) and fn in present, "terrain_classes.json: texture %s file %r exists" % (key, fn))
+        if key in alb_means and "albedo_mean" in t:
+            rep.check(abs(t["albedo_mean"] - alb_means[key]) <= 0.002,
+                      "terrain_classes.json: %s albedo_mean %.4f matches file (%.4f)" % (key, t["albedo_mean"], alb_means[key]))
+    rep.check("80" in cls and cls["80"].get("texture") == "water", "terrain_classes.json: class 80 (permanent water) uses the water normals")
+
+
 def main():
     write = "--report" in sys.argv
     rep = Report()
@@ -656,6 +898,7 @@ def main():
         except Exception as e:
             rep.bad("%s: %s: %s" % (r, type(e).__name__, e))
     check_sky(rep)
+    check_terrain(rep)
     referenced = check_manifest(rep, glb_cache)
     for g in glb_cache:
         if g.startswith(os.path.normpath(KIT) + os.sep):

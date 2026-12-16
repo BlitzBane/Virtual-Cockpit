@@ -15,6 +15,30 @@
       data/approach_lights/malsr.json: contains 1 unverified item(s) (flagged in the file)
       data/approach_lights/odals.json: contains 2 unverified item(s) (flagged in the file)
       data/approach_lights/ssalr.json: contains 1 unverified item(s) (flagged in the file)
+      
+      Section 5 terrain checks:
+      assets/terrain/bare_ground_albedo.png: seam x 0.98 y 1.15, mean 0.519
+      assets/terrain/bare_ground_normal.png: seam x 0.93 y 1.36, |n| 1.0005 (max dev 0.0058), nz>0.5 100.0%, mean blue 254.1, tilt 0.087, orientation y +0.177 x +0.178 (1701 features)
+      assets/terrain/cropland_albedo.png: seam x 1.08 y 1.10, mean 0.500
+      assets/terrain/cropland_normal.png: seam x 1.09 y 1.70, |n| 1.0003 (max dev 0.0057), nz>0.5 100.0%, mean blue 252.6, tilt 0.157, orientation y +0.273 x +0.287 (1747 features)
+      assets/terrain/forest_canopy_albedo.png: seam x 1.02 y 0.98, mean 0.464
+      assets/terrain/forest_canopy_normal.png: seam x 1.04 y 0.97, |n| 1.0007 (max dev 0.0058), nz>0.5 100.0%, mean blue 254.5, tilt 0.074, orientation y +0.128 x +0.126 (855 features)
+      assets/terrain/grassland_albedo.png: seam x 0.98 y 0.99, mean 0.500
+      assets/terrain/grassland_normal.png: seam x 1.02 y 1.03, |n| 1.0007 (max dev 0.0048), nz>0.5 100.0%, mean blue 254.7, tilt 0.063, orientation y +0.036 x +0.040 (1018 features)
+      assets/terrain/rock_albedo.png: seam x 1.53 y 1.70, mean 0.480
+      assets/terrain/rock_normal.png: seam x 0.93 y 0.91, |n| 1.0001 (max dev 0.0061), nz>0.5 100.0%, mean blue 252.1, tilt 0.183, orientation y +0.045 x +0.043 (1796 features)
+      assets/terrain/sand_albedo.png: seam x 1.04 y 0.96, mean 0.560
+      assets/terrain/sand_normal.png: seam x 1.03 y 0.98, |n| 1.0003 (max dev 0.0055), nz>0.5 100.0%, mean blue 252.6, tilt 0.164, orientation y +0.540 x +0.021 (788 features)
+      assets/terrain/shrubland_albedo.png: seam x 1.26 y 1.08, mean 0.490
+      assets/terrain/shrubland_normal.png: seam x 1.10 y 1.00, |n| 1.0002 (max dev 0.0059), nz>0.5 100.0%, mean blue 253.7, tilt 0.091, orientation y +0.143 x +0.146 (1265 features)
+      assets/terrain/snow_albedo.png: seam x 0.99 y 1.02, mean 0.660
+      assets/terrain/snow_normal.png: seam x 1.05 y 0.89, |n| 1.0005 (max dev 0.0044), nz>0.5 100.0%, mean blue 254.9, tilt 0.037, orientation y +0.077 x +0.023 (475 features)
+      assets/terrain/urban_albedo.png: seam x 0.50 y 0.91, mean 0.497
+      assets/terrain/urban_normal.png: seam x 2.65 y 0.10, |n| 1.0000 (max dev 0.0057), nz>0.5 88.4%, mean blue 242.9, tilt 0.123, orientation y +0.146 x +0.138 (1323 features)
+      assets/terrain/water_normal_a.png: seam x 1.04 y 1.14, |n| 1.0005 (max dev 0.0049), nz>0.5 100.0%, mean blue 254.4, tilt 0.090
+      assets/terrain/water_normal_b.png: seam x 1.00 y 1.22, |n| 1.0005 (max dev 0.0051), nz>0.5 100.0%, mean blue 254.4, tilt 0.090
+      assets/terrain/wetland_albedo.png: seam x 1.04 y 0.92, mean 0.470
+      assets/terrain/wetland_normal.png: seam x 0.99 y 1.04, |n| 1.0004 (max dev 0.0052), nz>0.5 100.0%, mean blue 254.7, tilt 0.042, orientation y +0.047 x +0.056 (1115 features)
       jetbridge_cab: part (pivot at its own origin) - centring check skipped, min y = 0.000
       jetbridge_tunnel_a: part (pivot at its own origin) - centring check skipped, min y = -0.000
       jetbridge_tunnel_b: part (pivot at its own origin) - centring check skipped, min y = -0.000
@@ -31,13 +55,13 @@ WARN  tug: grok/assets item kept under the old 1500-tri rule (LOD0 304 tris); an
       Section sizes (committed files on disk):
         section 6 airport extras                 62 files     3.36 MB (cap 12 MB) ok
         section 4 sky                            16 files     4.74 MB (cap 12 MB) ok
-        section 5 terrain                      absent
+        section 5 terrain                        23 files    19.77 MB (cap 20 MB) ok
         section 3 landmark                     absent
         section 7 media                        absent
         section 9 night lights                 absent
         grok/assets base kit (pre-assets2)       83 files     6.28 MB (cap  8 MB) ok
-        assets/ + media/ total                    14.21 MB (cap 60 MB)
-        data/ total                                0.26 MB
-      File counts by extension: (none)=1, glb=112, json=22, png=28
+        assets/ + media/ total                    33.97 MB (cap 60 MB)
+        data/ total                               11.05 MB
+      File counts by extension: (none)=1, csv=4, glb=112, json=24, png=50
       
-RESULT: PASS - 2274 checks, 0 failed, 4 warnings, 163 files scanned
+RESULT: PASS - 2597 checks, 0 failed, 4 warnings, 191 files scanned

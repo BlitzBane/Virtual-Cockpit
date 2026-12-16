@@ -1,0 +1,212 @@
+{
+  "_comment": "Section 5 terrain detail: ESA WorldCover 2021 class code -> detail texture, tint and tile size. Class codes and names are from the ESA WorldCover Product User Manual V2.0 (WorldCover_PUM_v2.0, issue 2.0 dated 2022-10-24), Table 3 'Coding of the Map layer and definition of the classes', pp. 15-16. Only the codes, names and legend colours are taken from the manual; no WorldCover raster data is used. Tints and tile sizes are art-directed design choices.",
+  "source": {
+    "document": "ESA WorldCover Product User Manual, Version 2.0 (Document Ref: WorldCover_PUM_v2.0), Table 3, pages 15-16",
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf",
+    "sha256": "4301a3d95260d88bd4315f43ccf2a12ef74ad391109b9f36e22b6e51d8490107",
+    "licence": "CC BY 4.0 (manual section 5.1)"
+  },
+  "conventions": {
+    "textures": "1024x1024, seamless (periodic). Albedos are neutral grey RGB (R=G=B) so they can be tinted; normals are tangent-space, OpenGL convention (Y+), 8-bit RGB. The normal is derived from height with wrapped central differences, so it tiles with the albedo.",
+    "tint": "sRGB hex colour. Suggested shading: out = tint * (albedo / albedo_mean), with albedo_mean the mean of the albedo map given below, so the average colour of a class is its tint.",
+    "tile_size_m": "Suggested ground size of one texture repeat, in metres [design].",
+    "water": "Class 80 has no albedo detail texture: use the tint as the base colour and blend/scroll water_normal_a and water_normal_b for ripple animation."
+  },
+  "textures": {
+    "rock": {
+      "albedo": "rock_albedo.png",
+      "normal": "rock_normal.png",
+      "note": "Not a WorldCover class; for steep slopes / cliff overlays [design].",
+      "albedo_mean": 0.4798
+    },
+    "sand": {
+      "albedo": "sand_albedo.png",
+      "normal": "sand_normal.png",
+      "note": "Sandy bare ground / desert variant of class 60 [design].",
+      "albedo_mean": 0.56
+    },
+    "snow": {
+      "albedo": "snow_albedo.png",
+      "normal": "snow_normal.png",
+      "albedo_mean": 0.6598
+    },
+    "cropland": {
+      "albedo": "cropland_albedo.png",
+      "normal": "cropland_normal.png",
+      "albedo_mean": 0.5004
+    },
+    "grassland": {
+      "albedo": "grassland_albedo.png",
+      "normal": "grassland_normal.png",
+      "albedo_mean": 0.5003
+    },
+    "shrubland": {
+      "albedo": "shrubland_albedo.png",
+      "normal": "shrubland_normal.png",
+      "albedo_mean": 0.4897
+    },
+    "forest_canopy": {
+      "albedo": "forest_canopy_albedo.png",
+      "normal": "forest_canopy_normal.png",
+      "albedo_mean": 0.4645
+    },
+    "wetland": {
+      "albedo": "wetland_albedo.png",
+      "normal": "wetland_normal.png",
+      "albedo_mean": 0.4699
+    },
+    "urban": {
+      "albedo": "urban_albedo.png",
+      "normal": "urban_normal.png",
+      "albedo_mean": 0.4973
+    },
+    "bare_ground": {
+      "albedo": "bare_ground_albedo.png",
+      "normal": "bare_ground_normal.png",
+      "albedo_mean": 0.519
+    },
+    "water": {
+      "albedo": null,
+      "normal": [
+        "water_normal_a.png",
+        "water_normal_b.png"
+      ]
+    }
+  },
+  "classes": {
+    "10": {
+      "name": "Tree cover",
+      "worldcover_colour": [
+        0,
+        100,
+        0
+      ],
+      "texture": "forest_canopy",
+      "tint": "#3E5A2E",
+      "tile_size_m": 160
+    },
+    "20": {
+      "name": "Shrubland",
+      "worldcover_colour": [
+        255,
+        187,
+        34
+      ],
+      "texture": "shrubland",
+      "tint": "#6B6A45",
+      "tile_size_m": 90
+    },
+    "30": {
+      "name": "Grassland",
+      "worldcover_colour": [
+        255,
+        255,
+        76
+      ],
+      "texture": "grassland",
+      "tint": "#7C8449",
+      "tile_size_m": 60
+    },
+    "40": {
+      "name": "Cropland",
+      "worldcover_colour": [
+        240,
+        150,
+        255
+      ],
+      "texture": "cropland",
+      "tint": "#8A8A52",
+      "tile_size_m": 640
+    },
+    "50": {
+      "name": "Built-up",
+      "worldcover_colour": [
+        250,
+        0,
+        0
+      ],
+      "texture": "urban",
+      "tint": "#8C8780",
+      "tile_size_m": 520
+    },
+    "60": {
+      "name": "Bare / sparse vegetation",
+      "worldcover_colour": [
+        180,
+        180,
+        180
+      ],
+      "texture": "bare_ground",
+      "tint": "#9A8870",
+      "tile_size_m": 70,
+      "variants": {
+        "sand_desert": {
+          "texture": "sand",
+          "tint": "#C9B28A",
+          "tile_size_m": 45
+        }
+      }
+    },
+    "70": {
+      "name": "Snow and Ice",
+      "worldcover_colour": [
+        240,
+        240,
+        240
+      ],
+      "texture": "snow",
+      "tint": "#E8EEF2",
+      "tile_size_m": 120
+    },
+    "80": {
+      "name": "Permanent water bodies",
+      "worldcover_colour": [
+        0,
+        100,
+        200
+      ],
+      "texture": "water",
+      "tint": "#2C4F66",
+      "tile_size_m": 40
+    },
+    "90": {
+      "name": "Herbaceous wetland",
+      "worldcover_colour": [
+        0,
+        150,
+        160
+      ],
+      "texture": "wetland",
+      "tint": "#5C6E52",
+      "tile_size_m": 140
+    },
+    "95": {
+      "name": "Mangroves",
+      "worldcover_colour": [
+        0,
+        207,
+        117
+      ],
+      "texture": "forest_canopy",
+      "tint": "#2F5238",
+      "tile_size_m": 110
+    },
+    "100": {
+      "name": "Moss and lichen",
+      "worldcover_colour": [
+        250,
+        230,
+        160
+      ],
+      "texture": "grassland",
+      "tint": "#8C8A62",
+      "tile_size_m": 40
+    }
+  },
+  "slope_override": {
+    "texture": "rock",
+    "tint": "#7A736B",
+    "tile_size_m": 80,
+    "rule": "Suggestion [design]: blend in rock where the terrain slope exceeds about 35 degrees, regardless of class."
+  }
+}

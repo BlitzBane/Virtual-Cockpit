@@ -93,7 +93,11 @@ def composite(out):
         paste(img, tc, 1380, hy + 4, 0.22, fog=(hor, 0.30))
         sc, _ = sprite(atlas, meta, "stratocumulus", pi)
         paste(img, sc, 800, hy + 2, 0.35, fog=(hor, 0.45))
-        for j, (x, y, s) in enumerate([(200, 470, 0.22), (620, 430, 0.30), (980, 480, 0.20), (1250, 420, 0.42), (450, 380, 0.55)]):
+        # cumulus kept apart from the stratocumulus bar, the towering cumulus and the cumulonimbus:
+        # stacked sprites hid each other's middles and left arch/bridge shapes that are not in the atlases
+        cumulus_spots = ([(130, 480, 0.20), (720, 505, 0.24), (1110, 440, 0.26)] if pname == "clear"
+                         else [(250, 470, 0.24), (1130, 440, 0.26)])
+        for j, (x, y, s) in enumerate(cumulus_spots):
             cu, _ = sprite(atlas, meta, "cumulus", (j + pi) % 8)
             paste(img, cu, x, y, s, fog=(hor, max(0, 0.45 - s * 0.6)))
         fb, _ = sprite(atlas, meta, "fog_bank", pi)

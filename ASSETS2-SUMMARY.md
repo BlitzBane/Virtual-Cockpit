@@ -181,3 +181,42 @@ Open / needs Aditya:
   disclaimer). Full text and URL in docs/licences/ASSETS2.md, Section 8c. Please confirm it is acceptable for the app.
 - DSM, not bare earth: thresholds next to tall structures or vegetation may read high; spot checks (EGLL, KDEN) are within ~3 m.
 <!-- END section 8c -->
+<!-- BEGIN section 5 -->
+## Section 5: terrain detail
+
+Status: done. Original CC0 procedural work; no satellite imagery. Class codes and names cited from the ESA WorldCover PUM (see docs/licences/ASSETS2.md).
+
+| Item | Location | Count |
+|---|---|---|
+| Seamless 1024x1024 neutral-grey albedo maps (RGB, R=G=B) | assets/terrain/{rock, sand, snow, cropland, grassland, shrubland, forest_canopy, wetland, urban, bare_ground}_albedo.png | 10 |
+| Matching tangent-space normal maps, OpenGL Y+, 8-bit RGB | assets/terrain/<material>_normal.png | 10 |
+| Water ripple normal maps (2 variants for animation), no albedo | assets/terrain/water_normal_a.png, water_normal_b.png | 2 |
+| ESA WorldCover 2021 class code -> texture, tint, tile size (m) | assets/terrain/terrain_classes.json | 11 classes |
+
+- Section 5 size: 19.77 MB in 23 files (cap 20 MB), plain RGB PNG, no quantisation.
+- Generation: tools/assets2/terrain_detail.py. Every map is built from periodic functions (Fourier-domain spectral
+  noise, periodic Worley noise, integer-frequency waves, periodic stamps), so it tiles exactly. Normals come from the
+  periodic height with wrapped central differences.
+- Class mapping: 10 forest_canopy, 20 shrubland, 30 grassland, 40 cropland, 50 urban, 60 bare_ground (sand_desert
+  variant: sand), 70 snow, 80 water (normals only), 90 wetland, 95 forest_canopy with a mangrove tint, 100 grassland
+  with a pale tint. rock is not a WorldCover class; it is offered as a steep-slope override.
+- Integration notes for Claude Code:
+  - Suggested tint: out = tint * albedo / albedo_mean (albedo_mean is stored per texture in terrain_classes.json).
+  - Normals are OpenGL Y+: green > 128 on the upper side of a bump. Flip green if the renderer expects DirectX.
+  - Water: base colour = tint of class 80; blend or scroll water_normal_a and water_normal_b for ripples.
+- QA sheet (studio box, not in the repo): /workspace/vc-studio/previews/assets2/terrain_sheet.png
+  (tools/assets2/qa_terrain.py).
+
+Unverified / deviations:
+
+- Tints, tile sizes in metres, the class-to-texture choices for 95 and 100, the sand variant of 60 and the rock
+  slope override are art-directed design choices, not data.
+- urban_normal.png is only 45 KB because roofs, yards and streets are flat; 86 % of its pixels are exactly
+  (128, 128, 255). The building walls carry the relief. It is intended, not broken.
+- Snow, wetland and grassland normals are deliberately low-relief (soft surfaces).
+- The seam metric compares the wrap join with interior neighbour differences. Where the wrap falls on a real edge
+  (urban_normal x 2.65, rock_albedo y 1.70, cropland_normal y 1.70) the ratio is above 1 without a visible seam;
+  the 2x2 views were checked by eye.
+- The water normals have no albedo, so their Y+ orientation is not checked against an albedo cue; they use the same
+  encoder as the others, which the synthetic-dome test covers.
+<!-- END section 5 -->

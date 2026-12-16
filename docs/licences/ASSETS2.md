@@ -92,3 +92,13 @@ notice: "The organisations in charge of the Copernicus programme by law or by de
 any use of the Copernicus WorldDEM-30"; do not imply endorsement; pass the same obligations on to subsequent users.
 The app's credits screen should carry both sentences if thresholds.csv ships.
 
+
+## Section 5
+
+Own work, CC0 1.0: assets/terrain/*.png (procedural, no imagery) and the generator, QA and validator code in
+tools/assets2/. terrain_classes.json uses only the class codes, class names and legend colours (facts) from the
+manual below; no WorldCover raster data is included or redistributed.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| ESA WorldCover Product User Manual V2.0 (WorldCover_PUM_v2.0, issue 2.0, 2022-10-24), Table 3 "Coding of the Map layer and definition of the classes", pp. 15-16 (sha256 4301a3d9...d8490107) | https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf | CC BY 4.0 (manual section 5.1); facts only, no text copied | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | 2026-12-16 |
