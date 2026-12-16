@@ -499,9 +499,9 @@ internal fun AircraftSection(p: FlightPlan, showLabel: Boolean = true) {
     LaunchedEffect(p.id, p.aircraft) { AircraftType.set(ctx, p.aircraft) }
     if (showLabel) Label("AIRCRAFT")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val cur = p.aircraft?.let { SpotView.shapeFor(it) }
+        val cur = AircraftType.family(p.aircraft)
         AircraftType.CHOICES.forEach { (code, label) ->
-            val on = cur == SpotView.shapeFor(code)
+            val on = cur == code
             AvChip(label, selected = on) { FlightPlanStore.update(ctx, p.copy(aircraft = if (on) null else code)) }
         }
     }

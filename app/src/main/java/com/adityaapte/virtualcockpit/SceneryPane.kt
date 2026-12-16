@@ -61,9 +61,9 @@ fun SceneryPane(modifier: Modifier = Modifier) {
         }
         AvCard(title = "AIRCRAFT MODEL", subtitle = "Also set per flight on PLAN.") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val cur = (ac ?: AircraftType.get(ctx))?.let { SpotView.shapeFor(it) }
+                val cur = AircraftType.family(ac ?: AircraftType.get(ctx))
                 AircraftType.CHOICES.forEach { (code, label) ->
-                    val on = cur == SpotView.shapeFor(code)
+                    val on = cur == code
                     AvChip(label, selected = on) { AircraftType.set(ctx, if (on) null else code) }
                 }
             }

@@ -259,7 +259,7 @@ private fun MoreAboutFlight(nav: NavData, p: FlightPlan, pack: FlightPackDownloa
             }
         }
         val acType by AircraftType.code.collectAsState()
-        Accordion("AIRCRAFT  ·  " + SpotView.shapeFor(acType ?: AircraftType.get(LocalContext.current)).label) {
+        Accordion("AIRCRAFT  ·  " + (AircraftType.family(acType ?: AircraftType.get(LocalContext.current))?.let { f -> AircraftType.CHOICES.first { it.first == f }.second } ?: "A320")) {
             Column { AircraftSection(p, showLabel = false) }
         }
         WeatherSection(p, pack)

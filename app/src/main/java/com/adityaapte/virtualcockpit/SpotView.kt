@@ -53,30 +53,12 @@ object SpotView {
         GA_SINGLE("GA single"),
     }
 
-    private val GA_TYPES = listOf(
-        "C150", "C152", "C170", "C172", "C175", "C177", "C182", "C185", "C206", "C207", "C210", "C72R", "C77R",
-        "SR20", "SR22", "PA28", "PA24", "PA32", "PA46", "P28", "DA40", "M20", "BE33", "BE35", "BE36", "AA5", "RV", "TB20",
-    )
-
-    /** Aircraft class from the ICAO type designator (A20N, B77W, AT76 ...). Unknown = narrowbody. */
-    fun shapeFor(type: String?): Shape {
-        val t = type?.uppercase() ?: return Shape.NARROW
-        return when {
-            t.startsWith("A38") || t.startsWith("B74") || t.startsWith("A34") || t == "C17" || t.startsWith("IL76") -> Shape.QUAD
-            t.startsWith("B77") || t.startsWith("B78") || t.startsWith("A33") || t.startsWith("A35") || t.startsWith("B76") ||
-                t.startsWith("A30") || t.startsWith("A31") || t.startsWith("MD11") -> Shape.WIDE
-            t.startsWith("AT4") || t.startsWith("AT7") || t.startsWith("DH8") || t.startsWith("Q4") || t.startsWith("SF34") ||
-                t.startsWith("C208") || t.startsWith("B350") || t.startsWith("PC12") || t.startsWith("DHC6") -> Shape.TURBOPROP
-            t.startsWith("CRJ") || t.startsWith("E1") || t.startsWith("E7") || t.startsWith("E9") || t.startsWith("E2") ||
-                t.startsWith("SU95") || t.startsWith("BCS") || t.startsWith("AJ27") -> Shape.REGIONAL
-            // Single-engine piston GA. Exact type prefixes, placed before BIZJET so C72R/C77R are not read as C7xx Citations.
-            GA_TYPES.any { t.startsWith(it) } -> Shape.GA_SINGLE
-            t.startsWith("GLF") || t.startsWith("GL") || t.startsWith("C25") || t.startsWith("C5") || t.startsWith("C68") ||
-                t.startsWith("C7") || t.startsWith("FA") || t.startsWith("LJ") || t.startsWith("CL3") || t.startsWith("CL6") ||
-                t.startsWith("H25") || t.startsWith("E55") || t.startsWith("PC24") -> Shape.BIZJET
-            else -> Shape.NARROW
-        }
-    }
+    /**
+     * Aircraft class from the ICAO type. Only the narrowbody (A320 / 737) model ships (Aditya 16 Dec);
+     * the other classes stay in [PlaneMesh] as procedural fallbacks but are no longer picked.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun shapeFor(type: String?): Shape = Shape.NARROW
 
     /** What the renderer draws this frame (written by the UI, read on the GL thread). */
     data class Pose(
@@ -84,6 +66,8 @@ object SpotView {
         val onGround: Boolean, val shape: Shape, val sunAzDeg: Double, val sunElDeg: Double,
         /** For the landing gear (navmath GearLogic). */
         val vsFpm: Double = 0.0, val gsKt: Double = 0.0, val approach: Boolean = false,
+        /** ICAO type, for per-type details of the shared model (a 737 has no main-gear doors). */
+        val type: String? = null,
     )
 }
 
@@ -327,6 +311,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
     // Gear alone (the gear-down mesh minus the gear-up one, when it starts with it): animated, not swapped.
     private var gearOnlyVbo = 0; private var gearOnlyCount = 0; private var gearTopY = 0f
+    // Hinged gear (Skunkworks rig, narrowbody): body in aVbo, one VBO per gear leg / door, posed by GearRig.
+    private var rig: com.adityaapte.virtualcockpit.navmath.GearRig.Rig? = null
+    private var partVbo = IntArray(0); private var partCount = IntArray(0)
     private val gearLogic = com.adityaapte.virtualcockpit.navmath.GearLogic()
     private var lightsAt: PlaneMesh.Lights? = null
     @Volatile private var studioGearM: Double? = null
@@ -359,7 +346,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progPts = program(PTS_VS, PTS_FS)
         progShadow = program(SHADOW_VS, SHADOW_FS)
         airport.glInit()
-        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false
+        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
@@ -635,8 +622,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         // 50 ft, down below 2,000 ft on the approach or slow and descending; 8 s travel. Wheels on the ground =
         // within 2 m of the drawn ground.
         val gearPos = gearLogic.update(tS, agl < 2.0, agl * 3.28084, p.vsFpm, p.gsKt, p.approach)
-        val animated = gearOnlyVbo != 0
-        val gearDown = !animated && gearPos > 0.5 && gVbo != 0
+        val hinged = rig
+        val animated = hinged == null && gearOnlyVbo != 0
+        val gearDown = hinged == null && !animated && gearPos > 0.5 && gVbo != 0
         GLES30.glEnable(GLES30.GL_CULL_FACE); GLES30.glCullFace(GLES30.GL_BACK); GLES30.glFrontFace(GLES30.GL_CCW)
         fun drawMesh(vbo: Int, count: Int) {
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
@@ -646,6 +634,21 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
         }
         drawMesh(if (gearDown) gVbo else aVbo, if (gearDown) gCount else aCount)
+        if (hinged != null) {
+            // Each leg and door swings about its hinge: doors open, gear travels, doors close (t 0 = down, 1 = up).
+            val t = 1.0 - gearPos
+            val pm = FloatArray(16); val pmvp = FloatArray(16)
+            hinged.parts.forEachIndexed { i, part ->
+                if (com.adityaapte.virtualcockpit.navmath.GearRig.hidden(part, p.type)) return@forEachIndexed
+                Matrix.multiplyMM(pm, 0, model, 0, com.adityaapte.virtualcockpit.navmath.GearRig.matrix(part, t), 0)
+                Matrix.multiplyMM(pmvp, 0, vp, 0, pm, 0)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, pmvp, 0)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, pm, 0)
+                drawMesh(partVbo[i], partCount[i])
+            }
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
+        }
         if (animated && gearPos > 0.02) {
             // Retraction: the legs fold up into the wells (scaled towards the top of the gear about its attach height).
             val gm = FloatArray(16); val gmvp = FloatArray(16)
@@ -853,9 +856,26 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             while (i < gearOnly.size) { top = maxOf(top, gearOnly[i]); i += 9 }
             gearTopY = top
         } else if (gearOnlyVbo != 0) { val x = intArrayOf(gearOnlyVbo); GLES30.glDeleteBuffers(1, x, 0); gearOnlyVbo = 0 }
-        if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "gear mesh ${s}: up=${up.size / 9} down=${down.size / 9} animated=$prefix top=$gearTopY")
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         aCount = up.size / 9; gCount = down.size / 9
+        // Hinged gear for the narrowbody: the body (with wheel wells) replaces the gear-up mesh.
+        if (partVbo.isNotEmpty()) { GLES30.glDeleteBuffers(partVbo.size, partVbo, 0); partVbo = IntArray(0); partCount = IntArray(0) }
+        rig = null
+        val h = if (s == SpotView.Shape.NARROW) AircraftModels.loadHinged(ctx) else null
+        if (h != null) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, h.body.size * 4, fb(h.body), GLES30.GL_STATIC_DRAW)
+            aCount = h.body.size / 9
+            partVbo = IntArray(h.parts.size).also { GLES30.glGenBuffers(it.size, it, 0) }
+            partCount = IntArray(h.parts.size) { h.parts[it].size / 9 }
+            h.parts.forEachIndexed { i, m ->
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, partVbo[i])
+                GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.size * 4, fb(m), GLES30.GL_STATIC_DRAW)
+            }
+            rig = h.rig
+            modelSource = "asset:models/aircraft_manifest.json"
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "gear mesh ${s}: up=${up.size / 9} down=${down.size / 9} animated=$prefix hinged=${h?.parts?.size ?: 0}")
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         aShape = s
         trail.clear()
     }

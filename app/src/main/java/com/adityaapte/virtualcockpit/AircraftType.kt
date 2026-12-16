@@ -16,11 +16,11 @@ object AircraftType {
     val code: StateFlow<String?> = _code
     private var loaded = false
 
-    /** Representative type per 3D model class, offered as chips on PLAN. */
-    val CHOICES = listOf(
-        "A20N" to "A320 / 737", "A359" to "A350 / 787 / 777", "B748" to "747 / A380", "E190" to "E-Jet / CRJ",
-        "AT76" to "ATR / Q400", "C25B" to "Bizjet", "C172" to "Cessna 172",
-    )
+    /** The two aircraft the 3D view draws (Aditya 16 Dec: only the A320 and the 737). */
+    val CHOICES = listOf("A20N" to "A320", "B738" to "737")
+
+    /** The chip a type code belongs to: B73x is the 737, everything else the A320. */
+    fun family(type: String?): String? = type?.let { if (com.adityaapte.virtualcockpit.navmath.GearRig.is737(it)) "B738" else "A20N" }
 
     fun get(ctx: Context): String? {
         if (!loaded) { loaded = true; _code.value = prefs(ctx).getString(KEY, null) }
@@ -35,7 +35,7 @@ object AircraftType {
     }
 
     /** Short label for HUDs: the class name, or GENERIC when no type is set. */
-    fun label(ctx: Context): String = get(ctx)?.let { SpotView.shapeFor(it).label.uppercase() } ?: "GENERIC"
+    fun label(ctx: Context): String = get(ctx)?.let { t -> CHOICES.first { it.first == family(t) }.second } ?: "GENERIC"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE)
 }

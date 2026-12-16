@@ -190,8 +190,10 @@ fun SettingsScreen(
                         "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
                         "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
                         "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
-                        "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
+                        "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
                         "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
+                        "Airport layouts, taxi routes and 3D airport scenery: contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL). © OpenStreetMap contributors.\n" +
+                        "3D aircraft (generic A320 / 737 class with hinged landing gear): original generic models, CC0 1.0. No airline liveries or brands.\n" +
                         "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                         "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
                         "Map labels: Noto Sans (SIL Open Font License).\n" +
