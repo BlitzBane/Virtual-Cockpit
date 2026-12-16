@@ -56,10 +56,15 @@ and keep this attribution (the app should show "© OpenStreetMap contributors" w
 
 ## Section 9
 
-No inputs used (section skipped: NASA Black Marble VNP46A4 and EOG VNL downloads need a sign-in). When run, the input
-will be NASA Black Marble VNP46A4 (https://ladsweb.modaps.eosdis.nasa.gov/missions-and-measurements/products/VNP46A4/),
-NASA data, no copyright restrictions (public domain per NASA Earthdata data use policy); suggested credit
-"NASA Black Marble VNP46A4, NASA LAADS DAAC".
+assets/night/*.png and index.json are derived from NASA imagery (resampled and cut into blocks), public domain in the
+United States as NASA content. Processing script: own work, CC0 1.0.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| NASA Earth Observatory "Earth at Night" Black Marble 2016 Grayscale, 500 m, tiles BlackMarble_2016_A1..D2_geo_gray.tif | https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/ and https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144897/ | NASA imagery: "generally not subject to copyright in the United States"; NASA should be acknowledged as the source (https://www.nasa.gov/nasa-brand-center/images-and-media/) | NASA Earth Observatory / Black Marble (Suomi NPP VIIRS), 2016 | 2026-12-16 |
+
+The source is a tone-mapped display image, not radiance (stated in index.json). Not used: NASA Black Marble VNP46A4
+(needs Earthdata Login) and EOG VNL (needs an EOG account).
 
 ## Section 8b
 
@@ -75,9 +80,9 @@ Script: own work, CC0 1.0.
 
 ## Section 8c
 
-data/thresholds.csv: values sampled from Copernicus DEM (adapted), plus OurAirports/OSM coordinates from 8b. **Flag for
-Aditya: the Copernicus DEM licence is not one of the spec's listed licences (public domain, CC0, CC BY, ODbL) and needs
-his acceptance.**
+data/thresholds.csv: values sampled from Copernicus DEM (adapted), plus OurAirports/OSM coordinates from 8b. The Copernicus DEM licence is not one of the spec's listed licences (public domain, CC0, CC BY, ODbL).
+**Aditya accepted the Copernicus DEM licence on 16 Dec 2026, with the required credit** (the notices and the liability
+sentence below).
 
 | Input | URL | Licence | Attribution | Fetched |
 |---|---|---|---|---|

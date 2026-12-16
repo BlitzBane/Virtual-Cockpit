@@ -78,8 +78,14 @@ Copernicus DEM COGs read through GDAL `/vsicurl/` range requests from the public
 1x1 degree tiles containing thresholds are opened, and only their needed internal blocks are fetched.
 Nearest-pixel value, EGM2008 heights of the surface model (DSM). See the script docstring for notes.
 
-## 9 status
+## 9 night city lights
 
-Skipped on 16 Dec 2026: VNP46A4 files on LAADS redirect to NASA Earthdata Login, and EOG's VNL
-composites need an EOG account. With a free Earthdata token: `EARTHDATA_TOKEN=... python s9_night_lights_check.py --year 2024`
-(the build path is written but has not been run end to end).
+Built from the public NASA Earth Observatory "Earth at Night" Black Marble 2016 **Grayscale** maps, 500 m
+(15 arc-seconds), eight 90x90 degree GeoTIFF tiles BlackMarble_2016_<Q>_geo_gray.tif (A1-D2), no login:
+run s9_night_lights_2016.py; it downloads the tiles into WORK/night and writes assets/night/lights_*.png
+and assets/night/index.json. The source is a tone-mapped 8-bit display image, **not radiance**; output values
+are the source display values after area-average resampling to 1024x1024 (no log, no gamma, no inverse tone curve).
+Blocks with max < 2 are skipped. See the script docstring.
+
+Earlier attempt (kept for reference): s9_night_lights_check.py checks access to VNP46A4 on LAADS and EOG VNL,
+which both need a sign-in.

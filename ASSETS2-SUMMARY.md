@@ -114,19 +114,34 @@ Open / unverified:
 <!-- BEGIN section 9 -->
 ## Section 9: night city lights
 
-Status: skipped (no files in assets/night/). Both allowed sources need a sign-in for the data files, and no accounts were created.
+Status: done, from the public 2016 NASA Black Marble grayscale maps (Aditya's decision, 16 Dec 2026 12:00 IST).
+Script: tools/assets2/data/s9_night_lights_2016.py.
 
-- NASA Black Marble VNP46A4 (VIIRS DNB annual composite, collection 2, year 2024 checked) on NASA LAADS DAAC: the
-  directory listing is public (540 tiles for 2024), but every .h5 download answers HTTP 303 to the Earthdata Login
-  licence/profile page. Needed: a free NASA Earthdata Login account (https://urs.earthdata.nasa.gov) and an
-  Earthdata user token, passed as EARTHDATA_TOKEN.
-- Earth Observation Group VIIRS annual VNL v2.2 (eogdata.mines.edu): HTTP 401 / redirect to the EOG Keycloak sign-in
-  (eogauth.mines.edu). Needed: a free EOG account.
-- Ready to run once a token exists: `EARTHDATA_TOKEN=... python tools/assets2/data/s9_night_lights_check.py --year 2024`
-  (10x10 degree VNP46A4 tiles -> 1024x1024 8-bit PNG, value = 255 * (log10(1+R)/log10(1001))^(1/2.2), R in nW/cm2/sr
-  clipped to 1000; blocks with max < 8 skipped; index.json). The build path is written but has not run end to end.
-- Checked 16 Dec 2026 06:00 UTC; result in the script log.
-- Validator: not applicable (no files); tools/assets2/validate.py PASS on the tree at push.
+| Item | Location | Count / size |
+|---|---|---|
+| 10x10 degree blocks, 1024x1024 8-bit greyscale PNG | assets/night/lights_<S\|N><lat>_<W\|E><lon>.png (committed to git) | 494 blocks, 13.39 MB (largest block well under 1 MB) |
+| Index | assets/night/index.json (committed) | 0.19 MB |
+| Section total | assets/night/ | 13.58 MB, under the 40 MB cap, so nothing went to the release |
+
+- Source: NASA Earth Observatory "Earth at Night" Black Marble 2016, **Grayscale** maps, full resolution 500 m
+  (15 arc-seconds, 86400x43200 global) in eight 90x90 degree GeoTIFF tiles A1-D2, from
+  https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/ (files on assets.science.nasa.gov, no login).
+- **Not radiance.** The source is a tone-mapped 8-bit display image (saved from Photoshop); NASA does not publish the
+  tone curve. The PNGs carry display brightness. Do not read or convert them as radiance.
+- Conversion: read band 1 (2400x2400 source px per block), area-average resample to 1024x1024 (Pillow BOX), round to
+  integer, save 8-bit grey PNG. No log scaling, no gamma change, no inverse tone curve.
+- 154 of 648 blocks skipped as "no lights" (maximum output value < 2). One kept block has max < 8.
+- Resolution: source ~0.46 km/px, output ~0.98 km/px at the equator (102.4 px per degree).
+- Validator: tools/assets2/validate.py PASS (4,576 checks, 0 failed, 4 warnings, all pre-existing Section 6 legacy items);
+  section 9 = 495 files, 13.58 MB; assets/ + media/ = 47.55 MB of 60 MB.
+- Earlier skip (VNP46A4 and EOG need sign-in) is superseded by this build.
+
+Open / unverified:
+
+- The tone curve of the NASA display image is unpublished, so brightness is relative only.
+- Bright city cores are saturated at 255 in the source (0.07% of source pixels), so the brightest cores cannot be told apart.
+- Gas flares and fishing fleets show as lights (e.g. Persian Gulf, offshore West Africa), as in the source.
+- File names keep the upper-case hemisphere letters of the spec pattern (lights_N20_E070.png).
 <!-- END section 9 -->
 
 <!-- BEGIN section 8b -->
@@ -174,11 +189,14 @@ Status: done. Script tools/assets2/data/s8c_thresholds_dem.py.
   differs from the OurAirports elevation by more than 100 ft (flagged, not changed).
 - Validator: tools/assets2/validate.py PASS before push (CSV rows rectangular).
 
-Open / needs Aditya:
+Licence:
 
-- **Licence to accept:** Copernicus DEM is not CC BY/ODbL. It is the "Copernicus WorldDEM-30 / GLO-90 Full, Free & Open
-  Licence" (free, worldwide, allows reproduction, distribution, adaptation; requires the notice below and a liability
-  disclaimer). Full text and URL in docs/licences/ASSETS2.md, Section 8c. Please confirm it is acceptable for the app.
+- Copernicus DEM is not CC BY/ODbL. It is the "Copernicus WorldDEM-30 / GLO-90 Full, Free & Open Licence" (free,
+  worldwide, allows reproduction, distribution, adaptation; requires the attribution notice and a liability disclaimer).
+  **Aditya accepted the Copernicus DEM licence on 16 Dec 2026, with the required credit.** Notices:
+  docs/licences/ASSETS2.md, Section 8c.
+
+Open:
 - DSM, not bare earth: thresholds next to tall structures or vegetation may read high; spot checks (EGLL, KDEN) are within ~3 m.
 <!-- END section 8c -->
 <!-- BEGIN section 5 -->

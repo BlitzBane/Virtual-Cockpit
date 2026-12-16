@@ -20,7 +20,7 @@ $PY s8a_03_areas.py
 $PY s8a_04_build.py
 $PY s8b_runways_clean.py
 $PY s8c_thresholds_dem.py
-$PY s9_night_lights_check.py || true
+$PY s9_night_lights_2016.py
 if [ "${1:-}" = "--upload" ]; then
   bash s8a_05_release_upload.sh
 fi
