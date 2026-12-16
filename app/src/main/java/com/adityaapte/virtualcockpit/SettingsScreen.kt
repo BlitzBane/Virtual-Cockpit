@@ -194,6 +194,9 @@ fun SettingsScreen(
                         "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
                         "Airport layouts, taxi routes and 3D airport scenery: contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL). © OpenStreetMap contributors.\n" +
                         "3D aircraft (generic A320 / 737 class with hinged landing gear): original generic models, CC0 1.0. No airline liveries or brands.\n" +
+                        "Night city lights: NASA Earth Observatory / Black Marble (Suomi NPP VIIRS), 2016 (public domain).\n" +
+                        "Stars: Hoffleit, D. and Warren, W. H. Jr., 1991, The Bright Star Catalogue, 5th Revised Ed. (preliminary); data via NASA HEASARC.\n" +
+                        "Approach-light layouts: typical FAA (Order 6850.2C) and ICAO (Annex 14) systems, drawn per runway size, not surveyed per airport. Star map, layouts and 3D props: CC0 1.0.\n" +
                         "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                         "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
                         "Map labels: Noto Sans (SIL Open Font License).\n" +

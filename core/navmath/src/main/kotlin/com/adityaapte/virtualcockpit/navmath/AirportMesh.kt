@@ -65,7 +65,29 @@ object AirportMesh {
     private const val LIFT_TAXI = 0.45f
     private const val LIFT_RWY = 0.55f
 
-    fun build(parts: List<AirportPart>, lat0: Double, lon0: Double, ground: (Double, Double) -> Double?): Built {
+    /**
+     * One approach-light layout (Grok assets2 data/approach_lights): per light x along the extended centre line
+     * from the threshold (negative = in the approach), y right of an aircraft on final, z up (metres),
+     * colour 0 white / 1 red / 2 green, and [flash] true for sequenced flashers ("rabbit").
+     */
+    class AlsLight(val x: Double, val y: Double, val z: Double, val colour: Int, val flash: Boolean)
+
+    /**
+     * The approach-light system drawn for a runway end. No worldwide per-runway ALS data exists, so it is the
+     * typical one for the runway's size and region (FAA systems in the Americas, ICAO elsewhere).
+     */
+    fun alsFor(lengthM: Double, americas: Boolean): String? = when {
+        americas && lengthM >= 2700 -> "alsf_2"
+        americas && lengthM >= 1800 -> "malsr"
+        americas && lengthM >= 1200 -> "odals"
+        lengthM >= 3000 -> "icao_cat_2_3"
+        lengthM >= 1800 -> "icao_cat_1"
+        lengthM >= 1200 -> "icao_simple"
+        else -> null
+    }
+
+    fun build(parts: List<AirportPart>, lat0: Double, lon0: Double, als: Map<String, List<AlsLight>> = emptyMap(),
+              ground: (Double, Double) -> Double?): Built {
         val mx = 111_320.0 * cos(Math.toRadians(lat0))
         fun x(lon: Double) = (lon - lon0) * mx
         fun z(lat: Double) = -(lat - lat0) * M_PER_DEG_LAT
@@ -98,6 +120,7 @@ object AirportMesh {
                     val code = designatorCode(p.ref, bearingDeg(p.pts.first(), p.pts.last()))
                     ribbon(rwys, xz, w, K_RUNWAY, code, LIFT_RWY, ::gy, joints = false)
                     runwayLights(lights, xz, w, ::gy)
+                    approachLights(lights, xz, w, ::gy, als, lon0 in -170.0..-50.0)
                     nRwy++
                 }
                 (k == "taxiway" || k == "taxilane") && !p.closed && xz.size >= 2 -> {
@@ -344,6 +367,34 @@ object AirportMesh {
             run { val (x, y, z) = at(-1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             run { val (x, y, z) = at(len + 1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             s += 3.0
+        }
+    }
+
+    /** Approach lights before both thresholds, from the layout [alsFor] picks; size and colour as runway lights. */
+    private fun approachLights(out: FloatList, xz: List<Pair<Double, Double>>, w: Double, gy: (Double, Double) -> Double,
+                               als: Map<String, List<AlsLight>>, americas: Boolean) {
+        if (als.isEmpty()) return
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        val sys = als[alsFor(len, americas) ?: return] ?: return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len
+        for (end in 0..1) {
+            // End 0: threshold at the first point, landing along +d; end 1: at the last point, landing along -d.
+            val tx = if (end == 0) ax else bx; val tz = if (end == 0) az else bz
+            val fx = if (end == 0) dx else -dx; val fz = if (end == 0) dz else -dz
+            val rx = -fz; val rz = fx
+            for (l in sys) {
+                // The runway's own threshold row is drawn already: skip the layout's green lights across the runway.
+                if (l.colour == 2 && abs(l.y) <= w / 2 + 1) continue
+                val x = tx + fx * l.x + rx * l.y; val z = tz + fz * l.x + rz * l.y
+                val y = gy(x, z) + 1.0 + l.z
+                when {
+                    l.flash -> out.light(x, y, z, 0.85f, 0.9f, 1f, 3.2f)
+                    l.colour == 1 -> out.light(x, y, z, 1f, 0.15f, 0.1f, 2.2f)
+                    l.colour == 2 -> out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f)
+                    else -> out.light(x, y, z, 1f, 0.95f, 0.8f, 2.2f)
+                }
+            }
         }
     }
 

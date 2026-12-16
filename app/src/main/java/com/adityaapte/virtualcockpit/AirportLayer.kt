@@ -46,6 +46,21 @@ class AirportLayer(private val ctx: Context) {
         private set
     val hasGeometry get() = total > 0
 
+    /** Approach-light layouts (assets/scenery/approach_lights.json, from Grok's assets2), read once on the worker. */
+    private val als: Map<String, List<AirportMesh.AlsLight>> by lazy {
+        runCatching {
+            val sys = org.json.JSONObject(ctx.assets.open("scenery/approach_lights.json").bufferedReader().use { it.readText() }).getJSONObject("systems")
+            sys.keys().asSequence().associateWith { id ->
+                val a = sys.getJSONArray(id)
+                (0 until a.length()).map { i ->
+                    val l = a.getJSONArray(i)
+                    AirportMesh.AlsLight(l.getDouble(0), l.getDouble(1), l.getDouble(2),
+                        when (l.getString(3)) { "red" -> 1; "green" -> 2; else -> 0 }, l.getInt(4) >= 0)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
     /** GL context (re)created: all GL names are gone. */
     fun glInit() {
         prog = makeProgram()
@@ -75,7 +90,7 @@ class AirportLayer(private val ctx: Context) {
                     for (f in g.features) if (f.pts.size >= 2) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
                 }
                 airports = ids.sorted()
-                val built = AirportMesh.build(parts, lat0, lon0, ground)
+                val built = AirportMesh.build(parts, lat0, lon0, als, ground)
                 val papis = built.props.filter { it.papiDeg > 0 }
                 AirportGlide.ref = if (papis.isEmpty()) null else { la, lo ->
                     val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)

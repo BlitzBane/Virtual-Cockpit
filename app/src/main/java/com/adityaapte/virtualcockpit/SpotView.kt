@@ -3,6 +3,7 @@ package com.adityaapte.virtualcockpit
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -293,6 +294,53 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         return Detail(bmp, (key.first + 2) / 8.0, (key.second - 1) / 8.0, key)
     }
 
+    // ---------- night city lights + stars (Grok assets2, fetched on demand at night) ----------
+    private class NightBlock(val bmp: Bitmap?, val south: Int, val west: Int)
+    private val nightWorker = Executors.newSingleThreadExecutor()
+    private val nightBusy = AtomicBoolean(false)
+    @Volatile private var readyNight: NightBlock? = null
+    @Volatile private var nightKey: Pair<Int, Int>? = null
+    private var nlTex = 0; private var nl: NightBlock? = null
+    @Volatile private var readyStars: Bitmap? = null
+    @Volatile private var starsAsked = false
+    private var starTex = 0
+
+    /** NASA Black Marble 10-degree block under the aircraft (none over open sea), and the star map; only at night. */
+    private fun requestNight(lat: Double, lon: Double, nightK: Float) {
+        if (nightK <= 0f) return
+        if (!starsAsked && !nightBusy.get()) {
+            starsAsked = true
+            nightWorker.execute {
+                val f = Assets2.get(ctx, "assets/sky/stars_equirect.png")
+                readyStars = f?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+                if (readyStars == null) starsAsked = false
+            }
+        }
+        val key = (floor(lat / 10).toInt() * 10) to (floor(lon / 10).toInt() * 10)
+        if (key == nightKey || !nightBusy.compareAndSet(false, true)) return
+        nightKey = key
+        nightWorker.execute {
+            try {
+                val (s, w) = key
+                val name = "assets/night/lights_%s%02d_%s%03d.png".format(java.util.Locale.US, if (s < 0) "S" else "N", abs(s), if (w < 0) "W" else "E", abs(w))
+                val f = Assets2.get(ctx, name)
+                if (f == null && !Assets2.local(ctx, "$name.none").exists() && SatStore.online(ctx)) nightKey = null   // retry later
+                readyNight = NightBlock(f?.let { BitmapFactory.decodeFile(it.path) }, s, w)
+            } catch (_: Throwable) { nightKey = null } finally { nightBusy.set(false) }
+        }
+    }
+
+    /** Local ENU (world x east, y up, z south) to J2000 equatorial, column-major, for the star map. */
+    private fun eqMatrix(lat: Double, lon: Double): FloatArray {
+        val jd = System.currentTimeMillis() / 86_400_000.0 + 2_440_587.5
+        val th = Math.toRadians(((280.46061837 + 360.98564736629 * (jd - 2_451_545.0) + lon) % 360 + 360) % 360)
+        val ph = Math.toRadians(lat)
+        val e = floatArrayOf(-sin(th).toFloat(), cos(th).toFloat(), 0f)
+        val u = floatArrayOf((cos(ph) * cos(th)).toFloat(), (cos(ph) * sin(th)).toFloat(), sin(ph).toFloat())
+        val n = floatArrayOf((-sin(ph) * cos(th)).toFloat(), (-sin(ph) * sin(th)).toFloat(), cos(ph).toFloat())
+        return floatArrayOf(e[0], e[1], e[2], u[0], u[1], u[2], -n[0], -n[1], -n[2])
+    }
+
     /** Elevation colour (metres): lowland green, upland olive, mountain brown, rock grey, snow. */
     private fun tint(m: Float): Triple<Float, Float, Float> {
         val stops = floatArrayOf(0f, 300f, 1200f, 2600f, 4200f)
@@ -350,6 +398,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
+        nlTex = 0; nl = null; nightKey = null; starTex = 0; starsAsked = false
         val mt = IntArray(1); GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mt, 0); maxTex = mt[0]
         val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         maxAniso = if ("texture_filter_anisotropic" in ext) {
@@ -388,6 +437,19 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         requestTerrain(p.lat, p.lon, p.altM)
         requestDetail(p.lat, p.lon, p.altM)
         readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
+        val nightGlow = (1.0 - (((p0.sunElDeg) + 4) / 12).coerceIn(0.0, 1.0)).toFloat()
+        requestNight(p.lat, p.lon, nightGlow)
+        readyNight?.let { b ->
+            if (b.bmp != null) {
+                if (nlTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); nlTex = t[0] }
+                uploadTexture(nlTex, b.bmp)
+            }
+            nl = b; readyNight = null
+        }
+        readyStars?.let { b ->
+            if (starTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); starTex = t[0] }
+            uploadTexture(starTex, b); readyStars = null
+        }
         ready?.let { uploadTerrain(it); ready = null }
         readyAtlas?.let { a ->
             val cur = mesh
@@ -525,6 +587,20 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             }
             GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uDet"), 1)
+            // City lights at night (Black Marble block under the aircraft), on texture unit 2.
+            val nb = nl
+            val nlOn = nb?.bmp != null && nlTex != 0 && m != null && nightGlow > 0f
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uNlK"), if (nlOn) nightGlow else 0f)
+            if (nlOn) {
+                val mx = mPerDegLon(m!!.lat0)
+                val x0 = ((nb!!.west - m.lon0) * mx).toFloat(); val x1 = ((nb.west + 10 - m.lon0) * mx).toFloat()
+                val z0 = (-(nb.south + 10 - m.lat0) * mPerDegLat).toFloat(); val z1 = (-(nb.south - m.lat0) * mPerDegLat).toFloat()
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(progTerrain, "uNlRect"), x0, z0, 1f / (x1 - x0), 1f / (z1 - z0))
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nlTex)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uNl"), 2)
             val st = VS * 4
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
@@ -534,6 +610,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
             GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -779,7 +856,15 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uHor"), horizon[0], horizon[1], horizon[2])
         val sEl = Math.toRadians(p.sunElDeg); val sAz = Math.toRadians(p.sunAzDeg)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
+        // Stars once the sun is 6 deg down (civil dusk), full by -12.
+        val starK = if (starTex != 0) ((-p.sunElDeg - 6.0) / 6.0).coerceIn(0.0, 1.0).toFloat() else 0f
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progSky, "uStarK"), starK)
+        GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(progSky, "uEq"), 1, false, eqMatrix(p.lat, p.lon), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (starK > 0f) starTex else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(progSky, "uStars"), 0)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
@@ -1061,6 +1146,7 @@ precision highp float;
 in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
 uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;
+uniform float uNlK; uniform sampler2D uNl; uniform vec4 uNlRect;
 out vec4 o;
 // Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
 vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
@@ -1090,8 +1176,14 @@ void main() {
       c = mix(c, sat(t), k);
     }
   }
+  vec3 lit = c * uLight;
+  if (uNlK > 0.0) {
+    // Night city lights: a sodium glow from the Black Marble radiance (brightness is relative, cores saturate).
+    vec2 u = (vXz - uNlRect.xy) * uNlRect.zw;
+    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) lit += vec3(1.0, 0.72, 0.38) * pow(texture(uNl, u).r, 1.5) * uNlK * 0.9;
+  }
   float f = 1.0 - exp(-vDist / uFog);
-  o = vec4(mix(c * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);
+  o = vec4(mix(lit, uFogCol, clamp(f, 0.0, 1.0) * (1.0 - 0.6 * uNlK)), 1.0);
 }"""
         private const val PLANE_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec3 aNrm;
@@ -1158,6 +1250,7 @@ void main() {
 precision highp float;
 in vec2 vNdc;
 uniform mat4 uInv; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uSun;
+uniform float uStarK; uniform sampler2D uStars; uniform mat3 uEq;
 out vec4 o;
 void main() {
   vec4 a = uInv * vec4(vNdc, -1.0, 1.0); vec4 b = uInv * vec4(vNdc, 1.0, 1.0);
@@ -1169,6 +1262,12 @@ void main() {
   c = mix(c, uHor * 1.06 + vec3(0.06, 0.04, 0.0) * sunSide * step(-0.1, uSun.y), exp(-abs(e) * 18.0) * 0.55);
   float s = max(dot(d, normalize(uSun)), 0.0);
   c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 1.5 + pow(s, 12.0) * 0.18) * step(-0.05, uSun.y);
+  if (uStarK > 0.0 && d.y > 0.0) {
+    // Stars (J2000 equirect, u = RA / 360, v = (90 - Dec) / 180), turned to the local sky by sidereal time.
+    vec3 q = uEq * d;
+    vec2 su = vec2(fract(atan(q.y, q.x) / 6.2831853), acos(clamp(q.z, -1.0, 1.0)) / 3.1415927);
+    c += texture(uStars, su).rgb * uStarK * smoothstep(0.0, 0.12, d.y);
+  }
   o = vec4(c, 1.0);
 }"""
     }
