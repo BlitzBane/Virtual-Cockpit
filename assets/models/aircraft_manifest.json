@@ -415,6 +415,418 @@
    "retract_s": 9.0,
    "extend_s": 10.0,
    "timing_source": "retract_s 9.0 / extend_s 10.0 are the spec's \"typical 8-10 s\" default. UNVERIFIED for this type: no type-specific published timing was found; S11 (9 s retraction on a different jet) is only a plausibility reference. Phase split doors-open 0-0.15, gear 0.15-0.85, doors-close 0.85-1.0 is generic (S12 puts real door travel at ~3 s, i.e. longer than the 1.35 s used here)."
+  },
+  {
+   "id": "regional",
+   "name_generic": "Generic regional twinjet",
+   "category": "regional_jet",
+   "aircraft_class": "regional_jet",
+   "gear_type": "retractable",
+   "length_m": 32.089,
+   "span_m": 27.505,
+   "ground_plane_y_gear_down": -2.49,
+   "body": "aircraft/regional/body.obj",
+   "body_glb": "aircraft/regional/body.glb",
+   "body_mtl": "aircraft/regional/body.mtl",
+   "atlas": "aircraft/regional/atlas.png",
+   "body_tris": 4578,
+   "parts": [
+    {
+     "id": "gear_nose",
+     "file": "aircraft/regional/gear_nose.obj",
+     "glb": "aircraft/regional/gear_nose.glb",
+     "mtl": "aircraft/regional/gear_nose.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      0.0,
+      -1.05,
+      -12.16
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "retract_deg": 96.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       96.0
+      ]
+     ],
+     "tris": 324
+    },
+    {
+     "id": "gear_main_l",
+     "file": "aircraft/regional/gear_main_l.obj",
+     "glb": "aircraft/regional/gear_main_l.glb",
+     "mtl": "aircraft/regional/gear_main_l.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      -2.9,
+      -0.58,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 78.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       78.0
+      ]
+     ],
+     "tris": 388
+    },
+    {
+     "id": "gear_main_r",
+     "file": "aircraft/regional/gear_main_r.obj",
+     "glb": "aircraft/regional/gear_main_r.glb",
+     "mtl": "aircraft/regional/gear_main_r.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      2.9,
+      -0.58,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": -78.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       -78.0
+      ]
+     ],
+     "tris": 388
+    },
+    {
+     "id": "door_nose_l",
+     "file": "aircraft/regional/door_nose_l.obj",
+     "glb": "aircraft/regional/door_nose_l.glb",
+     "mtl": "aircraft/regional/door_nose_l.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.42,
+      -1.4014,
+      -13.172
+     ],
+     "axis": [
+      0.0,
+      -0.061704,
+      0.998094
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       -85.0
+      ],
+      [
+       0.85,
+       -85.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_nose_r",
+     "file": "aircraft/regional/door_nose_r.obj",
+     "glb": "aircraft/regional/door_nose_r.glb",
+     "mtl": "aircraft/regional/door_nose_r.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.42,
+      -1.4008,
+      -13.172
+     ],
+     "axis": [
+      0.0,
+      -0.062273,
+      0.998059
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       85.0
+      ],
+      [
+       0.85,
+       85.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_nose_aft_l",
+     "file": "aircraft/regional/door_nose_aft_l.obj",
+     "glb": "aircraft/regional/door_nose_aft_l.glb",
+     "mtl": "aircraft/regional/door_nose_aft_l.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.42,
+      -1.4428,
+      -12.258
+     ],
+     "axis": [
+      0.0,
+      -0.017718,
+      0.999843
+     ],
+     "retract_deg": 85.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       85.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_nose_aft_r",
+     "file": "aircraft/regional/door_nose_aft_r.obj",
+     "glb": "aircraft/regional/door_nose_aft_r.glb",
+     "mtl": "aircraft/regional/door_nose_aft_r.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.42,
+      -1.4426,
+      -12.258
+     ],
+     "axis": [
+      0.0,
+      -0.018074,
+      0.999837
+     ],
+     "retract_deg": -85.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       -85.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_main_l_inner",
+     "file": "aircraft/regional/door_main_l_inner.obj",
+     "glb": "aircraft/regional/door_main_l_inner.glb",
+     "mtl": "aircraft/regional/door_main_l_inner.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.58,
+      -1.502,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       90.0
+      ],
+      [
+       0.85,
+       90.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_main_l_outer",
+     "file": "aircraft/regional/door_main_l_outer.obj",
+     "glb": "aircraft/regional/door_main_l_outer.glb",
+     "mtl": "aircraft/regional/door_main_l_outer.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -3.39,
+      -0.691,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.053174,
+      0.998585
+     ],
+     "retract_deg": 88.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       88.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_main_r_inner",
+     "file": "aircraft/regional/door_main_r_inner.obj",
+     "glb": "aircraft/regional/door_main_r_inner.glb",
+     "mtl": "aircraft/regional/door_main_r_inner.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.58,
+      -1.502,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       -90.0
+      ],
+      [
+       0.85,
+       -90.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_main_r_outer",
+     "file": "aircraft/regional/door_main_r_outer.obj",
+     "glb": "aircraft/regional/door_main_r_outer.glb",
+     "mtl": "aircraft/regional/door_main_r_outer.mtl",
+     "kind": "door",
+     "hinge_m": [
+      3.39,
+      -0.691,
+      0.55
+     ],
+     "axis": [
+      0.0,
+      0.053174,
+      0.998585
+     ],
+     "retract_deg": -88.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       -88.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    }
+   ],
+   "retract_s": 9.0,
+   "extend_s": 10.0,
+   "timing_source": "retract_s 9.0 / extend_s 10.0 are the spec's \"typical 8-10 s\" default. UNVERIFIED for this type: no type-specific published timing was found; S11 (9 s retraction on a different jet) is only a plausibility reference. Phase split doors-open 0-0.15, gear 0.15-0.85, doors-close 0.85-1.0 is generic (S12 puts real door travel at ~3 s, i.e. longer than the 1.35 s used here)."
   }
  ]
 }

@@ -1,6 +1,6 @@
 # GEAR-SUMMARY - split landing-gear aircraft models
 
-Branch grok/aircraft-gear (based on main 4308c92). Built by Skunkworks (vc-studio) for Claude Code integration. Generated 2026-12-16 16:16 IST.
+Branch grok/aircraft-gear (based on main 4308c92). Built by Skunkworks (vc-studio) for Claude Code integration. Generated 2026-12-16 16:20 IST.
 
 ## Status
 
@@ -12,13 +12,13 @@ Inputs: every aircraft model on main in app/src/main/assets/models/ (read-only; 
 | ga_single | - | - | pending | - | - | - | - | - | - |
 | narrow | narrowbody | retractable | done | 4590 | 11 | 388 | 76 | 603,579 | PASS |
 | quad | - | - | pending | - | - | - | - | - | - |
-| regional | - | - | pending | - | - | - | - | - | - |
+| regional | regional_jet | retractable | done | 4578 | 11 | 388 | 76 | 604,108 | PASS |
 | turboprop | - | - | pending | - | - | - | - | - | - |
 | wide | - | - | pending | - | - | - | - | - | - |
 
-Validator (tools/assets2/validate_gear.py, report in tools/assets2/validate_gear-report.txt): **RESULT: PASS - 1 aircraft, 789 checks, 0 failures**
+Validator (tools/assets2/validate_gear.py, report in tools/assets2/validate_gear-report.txt): **RESULT: PASS - 2 aircraft, 1577 checks, 0 failures**
 
-Branch addition so far: 0.82 MB (limit 15 MB).
+Branch addition so far: 1.61 MB (limit 15 MB).
 
 ## Frame and file layout (read this first)
 
@@ -65,6 +65,34 @@ Retraction directions and sources:
 - Note: Added a belly / wing-root fairing (belly_grey pod under the wing box) so the main wheels have somewhere to stow. Real types have one, but the body silhouette changes a little.
 
 Preview: docs/gear-previews/narrow.png
+
+### regional - Generic regional twinjet
+
+| part | kind | tris | obj bytes | glb bytes | hinge_m | axis | retract_deg | keys |
+|---|---|---|---|---|---|---|---|---|
+| body | body | 4578 | 277,024 | 146,312 | - | - | - | - |
+| gear_nose | gear | 324 | 14,581 | 14,700 | [0.0, -1.05, -12.16] | [1.0, 0.0, 0.0] | 96.0 | [[0.15, 0.0], [0.85, 96.0]] |
+| gear_main_l | gear | 388 | 16,855 | 17,140 | [-2.9, -0.58, 0.55] | [0.0, 0.0, 1.0] | 78.0 | [[0.15, 0.0], [0.85, 78.0]] |
+| gear_main_r | gear | 388 | 16,639 | 17,136 | [2.9, -0.58, 0.55] | [0.0, 0.0, 1.0] | -78.0 | [[0.15, 0.0], [0.85, -78.0]] |
+| door_nose_l | door | 76 | 4,687 | 4,528 | [-0.42, -1.401, -13.172] | [0.0, -0.062, 0.998] | 0.0 | [[0.0, 0.0], [0.15, -85.0], [0.85, -85.0], [1.0, 0.0]] |
+| door_nose_r | door | 76 | 4,659 | 4,528 | [0.42, -1.401, -13.172] | [0.0, -0.062, 0.998] | 0.0 | [[0.0, 0.0], [0.15, 85.0], [0.85, 85.0], [1.0, 0.0]] |
+| door_nose_aft_l | door, open when down | 76 | 4,713 | 4,528 | [-0.42, -1.443, -12.258] | [0.0, -0.018, 1.0] | 85.0 | [[0.85, 0.0], [1.0, 85.0]] |
+| door_nose_aft_r | door, open when down | 76 | 4,671 | 4,524 | [0.42, -1.443, -12.258] | [0.0, -0.018, 1.0] | -85.0 | [[0.85, 0.0], [1.0, -85.0]] |
+| door_main_l_inner | door | 76 | 4,178 | 4,528 | [-0.58, -1.502, 0.55] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, 90.0], [0.85, 90.0], [1.0, 0.0]] |
+| door_main_l_outer | door, open when down | 76 | 4,648 | 4,528 | [-3.39, -0.691, 0.55] | [0.0, 0.053, 0.999] | 88.0 | [[0.85, 0.0], [1.0, 88.0]] |
+| door_main_r_inner | door | 76 | 4,114 | 4,528 | [0.58, -1.502, 0.55] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, -90.0], [0.85, -90.0], [1.0, 0.0]] |
+| door_main_r_outer | door, open when down | 76 | 4,610 | 4,528 | [3.39, -0.691, 0.55] | [0.0, 0.053, 0.999] | -88.0 | [[0.85, 0.0], [1.0, -88.0]] |
+
+Retraction directions and sources:
+
+- gear_nose: forward (about +X, +96 deg). Source: S5 (ERJ-190 training manual); verified.
+- gear_main_l/r: sideways inboard (about +Z, +/-78 deg). Source: S5 "twin wheels retracting sideways"; inboard is the only stowage possible for wing-mounted legs, so the direction is inferred; verified as sideways.
+- doors: nose front doors close after the gear moves and rear doors stay open while down (S5, verified); main inner doors open and close, main outer leg doors stay open while down (generic simplification, UNVERIFIED in detail). Source: S5.
+- Timing: retract_s 9.0 / extend_s 10.0 are the spec's "typical 8-10 s" default. UNVERIFIED for this type: no type-specific published timing was found; S11 (9 s retraction on a different jet) is only a plausibility reference. Phase split doors-open 0-0.15, gear 0.15-0.85, doors-close 0.85-1.0 is generic (S12 puts real door travel at ~3 s, i.e. longer than the 1.35 s used here).
+
+- Note: Added a belly / wing-root fairing (belly_grey) so the main wheels can stow inside the skin.
+
+Preview: docs/gear-previews/regional.png
 
 ## Sources
 

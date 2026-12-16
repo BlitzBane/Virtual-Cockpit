@@ -1,4 +1,6 @@
 validate_gear.py report - manifest assets/models/aircraft_manifest.json
 == narrow (Generic narrowbody twinjet)
   body 4590 tris; parts gear_nose:324, gear_main_l:388, gear_main_r:388, door_nose_l:76, door_nose_r:76, door_nose_aft_l:76, door_nose_aft_r:76, door_main_l_inner:76, door_main_l_outer:76, door_main_r_inner:76, door_main_r_outer:76; PASS
-RESULT: PASS - 1 aircraft, 789 checks, 0 failures
+== regional (Generic regional twinjet)
+  body 4578 tris; parts gear_nose:324, gear_main_l:388, gear_main_r:388, door_nose_l:76, door_nose_r:76, door_nose_aft_l:76, door_nose_aft_r:76, door_main_l_inner:76, door_main_l_outer:76, door_main_r_inner:76, door_main_r_outer:76; PASS
+RESULT: PASS - 2 aircraft, 1577 checks, 0 failures
