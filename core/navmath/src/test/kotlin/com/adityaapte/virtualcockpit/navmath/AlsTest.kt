@@ -26,4 +26,14 @@ class AlsTest {
         // End 1: south of nothing, i.e. 300 m north of the far threshold, and its right is west.
         assertTrue(extra[16 + 2] < -2900f); assertEquals(-10.0, extra[24].toDouble(), 0.1)
     }
+
+    @Test fun standsGetPropsFacingTheTerminal() {
+        // A terminal ~100 m north of a parking position: the stop board sits ahead (north, -z), the cart aft (+z).
+        val term = AirportPart("terminal", listOf(0.0009 to -0.0002, 0.0009 to 0.0002, 0.0011 to 0.0002, 0.0011 to -0.0002, 0.0009 to -0.0002), true, null, null, null)
+        val stand = AirportPart("parking_position", listOf(0.0 to 0.0), false, null, null, "12")
+        val props = AirportMesh.build(listOf(term, stand), 0.0, 0.0) { _, _ -> 0.0 }.props
+        val board = props.first { it.id == "stand_stop_board" }; val cart = props.first { it.id == "baggage_cart" }
+        assertTrue(board.z < -9 && cart.z > 19)
+        assertEquals(2, props.count { it.id == "cone" })
+    }
 }

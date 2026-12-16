@@ -149,6 +149,7 @@ object AirportMesh {
                 }
             }
         }
+        standProps(props, parts, ::x, ::z, ::gy)
         val flat = aprons.size + taxis.size + rwys.size
         val all = FloatArray(flat + bldg.size)
         var o = 0
@@ -367,6 +368,38 @@ object AirportMesh {
             run { val (x, y, z) = at(-1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             run { val (x, y, z) = at(len + 1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             s += 3.0
+        }
+    }
+
+    /**
+     * Stand furniture and apron clutter (assets2 airport2 kit) at OSM parking positions (gates where an airport
+     * maps none): the stand faces the nearest terminal within 250 m; a stop board ahead of the nose, a ground
+     * power unit by the nose, a baggage cart and ULD dolly aft on the left, cones at the wingtips.
+     * Stands with no terminal nearby (remote stands) get the clutter facing north.
+     */
+    private fun standProps(out: MutableList<Prop>, parts: List<AirportPart>, x: (Double) -> Double, z: (Double) -> Double,
+                           gy: (Double, Double) -> Double) {
+        val terms = parts.filter { it.closed && it.pts.size >= 4 && it.kind in BUILDING_KINDS }.map { p ->
+            val r = p.pts.dropLast(1); r.sumOf { x(it.second) } / r.size to r.sumOf { z(it.first) } / r.size
+        }
+        val pp = parts.filter { it.kind == "parking_position" && it.pts.size == 1 }
+        val stands = (pp.ifEmpty { parts.filter { it.kind == "gate" && it.pts.size == 1 } }).take(150)
+        for (st in stands) {
+            val sx = x(st.pts[0].second); val sz = z(st.pts[0].first)
+            val t = terms.minByOrNull { hypot(it.first - sx, it.second - sz) }?.takeIf { hypot(it.first - sx, it.second - sz) < 250 }
+            var fx = 0.0; var fz = -1.0
+            if (t != null) { val d = hypot(t.first - sx, t.second - sz); if (d > 1) { fx = (t.first - sx) / d; fz = (t.second - sz) / d } }
+            val rx = -fz; val rz = fx
+            val yaw = Math.toDegrees(atan2(fx, fz))
+            fun put(id: String, f: Double, r: Double, yawDeg: Double) {
+                val px = sx + fx * f + rx * r; val pz = sz + fz * f + rz * r
+                out += Prop(id, px, gy(px, pz), pz, yawDeg)
+            }
+            if (t != null) put("stand_stop_board", 10.0, 0.0, yaw + 180)
+            put("gpu", -4.0, 5.0, yaw)
+            put("baggage_cart", -20.0, -9.0, yaw)
+            put("uld_dolly", -25.0, -9.0, yaw)
+            put("cone", -14.0, 18.0, yaw); put("cone", -14.0, -18.0, yaw)
         }
     }
 

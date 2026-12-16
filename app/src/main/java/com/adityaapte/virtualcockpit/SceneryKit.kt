@@ -34,6 +34,8 @@ class SceneryKit(private val ctx: Context) {
             "city" to "facade_commercial_ground", "city" to "facade_commercial",
             "city" to "facade_industrial_ground", "city" to "facade_industrial", "city" to "roof_membrane",
         )
+        /** assets2 airport2 props placed at stands by AirportMesh.standProps. */
+        val APRON = setOf("stand_stop_board", "gpu", "baggage_cart", "uld_dolly", "cone")
         private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night")
         private const val LOD0_M = 500.0
         private const val MAX_M = 6000.0
@@ -70,6 +72,23 @@ class SceneryKit(private val ctx: Context) {
         val opts = BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val bmps = HashMap<String, Bitmap>()
         for (n in ATLASES) runCatching { am.open("kit/atlas/$n.png").use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull()?.let { bmps[n] = it }
+        // Apron props from Grok's assets2 airport2 kit, downloaded on first use (not in the APK); offline = none.
+        runCatching {
+            val man2 = JSONObject((Assets2.get(ctx, "assets/kit/manifest.json") ?: return@runCatching).readText()).getJSONArray("assets")
+            for (i in 0 until man2.length()) {
+                val a = man2.getJSONObject(i)
+                val id = a.getString("id")
+                if (id !in APRON) continue
+                val l0 = Assets2.get(ctx, "assets/kit/" + a.getJSONObject("lod0").getString("path")) ?: continue
+                val l1 = Assets2.get(ctx, "assets/kit/" + a.getJSONObject("lod1").getString("path")) ?: continue
+                val o = a.optJSONArray("design_origin_m")
+                meshes["$id/0"] = Glb.parse(l0.readBytes()); meshes["$id/1"] = Glb.parse(l1.readBytes())
+                assets[id] = Asset(id, "airport2", "", "", if (o != null && o.length() == 3) FloatArray(3) { o.getDouble(it).toFloat() } else FloatArray(3))
+            }
+            for (n in listOf("airport2", "airport2_night")) {
+                Assets2.get(ctx, "assets/kit/atlas/$n.png")?.let { f -> BitmapFactory.decodeFile(f.path, opts)?.let { bmps[n] = it } }
+            }
+        }.onFailure { android.util.Log.w("SceneryKit", "airport2 props unavailable", it) }
         Decoded(bmps, meshes, assets, rects, tiles)
     }.onFailure { android.util.Log.w("SceneryKit", "kit unavailable", it) }.getOrNull()
 
