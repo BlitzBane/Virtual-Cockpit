@@ -17,6 +17,8 @@ object TestHooks {
     @Volatile var deck: String? = null; private set
     @Volatile var lens: String? = null; private set
     @Volatile var brief: String? = null; private set
+    /** vc_sheet=Scenery|Settings|…: Glass Deck opens with that drawer sheet (by DrawerTile label). */
+    @Volatile var sheet: String? = null; private set
 
     fun apply(ctx: Context, i: Intent?) {
         if (!BuildConfig.DEBUG || i == null) return
@@ -36,6 +38,7 @@ object TestHooks {
         // vc_lens=BRIEF|LOGBOOK: Glass Deck opens on that lens. vc_plans=clear wipes saved flights; vc_plan=A,lat,lon,B,lat,lon adds one.
         lens = i.getStringExtra("vc_lens")
         brief = i.getStringExtra("vc_brief") // SETUP | FLIGHT | LIBRARY
+        sheet = i.getStringExtra("vc_sheet")
         if (i.getStringExtra("vc_plans") == "clear") FlightPlanStore.all(ctx).forEach { FlightPlanStore.delete(ctx, it.id) }
         i.getStringExtra("vc_plan")?.split(",")?.takeIf { it.size == 6 }?.let { v ->
             val a = com.adityaapte.virtualcockpit.flightdata.Waypoint(v[0], v[0], v[1].toDouble(), v[2].toDouble())

@@ -62,6 +62,20 @@ size $OPENP 0; launch --es vc_shell glass --es vc_demo air --es vc_hudpfd 1;    
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_full 1;                shot s16_glass_open_left_full 20
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_full 2;                shot s17_glass_open_right_full 20
 
+# Sheet ✕ closes the sheet (279 Fold: Scenery's ✕ did nothing). Tap by content description, then look again.
+xtap() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/ui_$1.xml"
+  b=$(grep -o "content-desc=\"Close $1\"[^>]*bounds=\"[^\"]*\"" "$OUT/ui_$1.xml" | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  set -- "$1" $b
+  if [ $# -lt 5 ]; then echo "VCSmoke sheet $1: no close button found"; return; fi
+  adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 3
+  adb shell uiautomator dump /sdcard/ui2.xml >/dev/null 2>&1
+  if adb shell cat /sdcard/ui2.xml | grep -q "Close $1\""; then echo "VCSmoke sheet $1: STILL OPEN after tap"; else echo "VCSmoke sheet $1: closed"; fi
+}
+for sh in Scenery Settings; do
+  size $COVER 0; launch --es vc_shell glass --es vc_sheet $sh; sleep 15; xtap $sh; shot s29_sheet_${sh}_after_x 2
+done
+
 echo "== VCSmoke log"; adb logcat -d -s VCSmoke:I | grep -v "dual \(left\|right\)" | tail -80
 echo "== crashes"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A15 | head -120
 echo "== GL/map errors"; adb logcat -d | grep -iE "maplibre.*(error|fail)|EGL_BAD|glError|SpotView" | tail -30

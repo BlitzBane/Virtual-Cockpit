@@ -85,6 +85,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     }).also { c ->
         com.adityaapte.virtualcockpit.TestHooks.deck?.let { n -> DeckMode.entries.firstOrNull { it.name == n } }?.let { c.selectDeck(it) }
         com.adityaapte.virtualcockpit.TestHooks.lens?.let { n -> Lens.entries.firstOrNull { it.name == n } }?.let { c.selectLens(it) }
+        com.adityaapte.virtualcockpit.TestHooks.sheet?.let { n -> DrawerTile.entries.firstOrNull { it.label == n }?.sheet }?.let { c.open(it) }
     } }
     val s = deck.state
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
