@@ -61,3 +61,15 @@ will be NASA Black Marble VNP46A4 (https://ladsweb.modaps.eosdis.nasa.gov/missio
 NASA data, no copyright restrictions (public domain per NASA Earthdata data use policy); suggested credit
 "NASA Black Marble VNP46A4, NASA LAADS DAAC".
 
+## Section 8b
+
+data/ourairports_clean/*.csv: derived from OurAirports (public domain) plus threshold coordinates taken from OpenStreetMap
+for 754 runways, so the cleaned runways.csv and changes.csv are distributed under ODbL 1.0 with the OSM attribution below.
+Script: own work, CC0 1.0.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| OurAirports runways.csv (sha256 7bac23af...dff687, Last-Modified 16 Dec 2026 02:53:57 GMT) | https://davidmegginson.github.io/ourairports-data/runways.csv | Public domain (https://ourairports.com/data/) | OurAirports (courtesy credit) | 2026-12-16 |
+| OpenStreetMap aeroway=runway lines (from the Section 8a extract, planet 2026-12-07) | https://osm-pds.s3.amazonaws.com/planet-latest.osm.pbf | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) | 2026-12-16 |
+| World Magnetic Model 2025 coefficients, as bundled in pygeomag 1.1.0 (declination check only, nothing redistributed) | https://www.ncei.noaa.gov/products/world-magnetic-model | US Government work, public domain | NOAA NCEI / British Geological Survey | 2026-12-16 |
+

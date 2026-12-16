@@ -128,3 +128,31 @@ Status: skipped (no files in assets/night/). Both allowed sources need a sign-in
 - Checked 16 Dec 2026 06:00 UTC; result in the script log.
 - Validator: not applicable (no files); tools/assets2/validate.py PASS on the tree at push.
 <!-- END section 9 -->
+
+<!-- BEGIN section 8b -->
+## Section 8b: cleaned OurAirports runways
+
+Status: done. Script tools/assets2/data/s8b_runways_clean.py (rules in its docstring and the data README).
+
+| File | Rows | Size |
+|---|---|---|
+| data/ourairports_clean/runways.csv (same columns as OurAirports) | 49,919 | 3.83 MB |
+| data/ourairports_clean/changes.csv (row = OurAirports runway id, field, old, new, reason) | 13,353 | 1.13 MB |
+| data/ourairports_clean/unresolved.csv (left unchanged) | 555 | 0.03 MB |
+
+- Input: OurAirports runways.csv fetched 2026-12-16 04:32 UTC (49,955 rows).
+- Duplicates removed: 36 rows (same airport and same unordered runway idents; the most complete row kept).
+- Missing threshold coordinates filled from OSM runway lines: 754 runways (8a scope airports only).
+- Headings: 4,945 runways got a missing heading computed from their thresholds; 677 had a heading more than 10 deg off the
+  threshold bearing and were corrected (only where the bearing agrees with the ident); 32 reciprocal headings reversed
+  where no coordinates exist; 7 runways had le/he thresholds swapped and were swapped back.
+- Unresolved (unchanged, listed): 546 headings that disagree with the ident and have no coordinates to decide, mostly
+  small US strips with only he_heading filled; 9 runways whose threshold coordinates disagree with their ident.
+- Magnetic check uses WMM via pygeomag 1.1.0 at 2026.96; ident tolerance 25 deg (true or magnetic).
+- Validator: tools/assets2/validate.py PASS before push (CSV rows rectangular).
+
+Open / unverified:
+
+- Runways that were renumbered recently, or that sit in areas numbered to true north, can still land in unresolved.csv.
+- runways.csv now holds 754 OSM-derived coordinate pairs, so the file as a whole is distributed under ODbL 1.0 (see licences).
+<!-- END section 8b -->
