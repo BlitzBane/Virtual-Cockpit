@@ -3,6 +3,7 @@ package com.adityaapte.virtualcockpit
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlin.math.roundToInt
@@ -30,11 +31,29 @@ class AirportRepository private constructor(
             }
     }
 
+    private val seedLock = kotlinx.coroutines.sync.Mutex()
+    private val prefs = context.getSharedPreferences("airport_db", Context.MODE_PRIVATE)
+    /** Marker written only after every table is fully seeded; tied to the DB schema version. */
+    private val seedKey = "seed_complete_v${AirportDatabase.VERSION}"
+    @Volatile private var seeded = prefs.getBoolean(seedKey, false)
+
+    /**
+     * Builds the airport database from the bundled CSVs. A seed cut short (app killed, phone call)
+     * leaves no "complete" marker, so the next call wipes the partial tables and seeds again;
+     * callers wait for the seed rather than reading half a table.
+     */
     suspend fun ensureSeededFromAssets() = withContext(Dispatchers.IO) {
-        seedAirportsIfNeeded()
-        seedRunwaysIfNeeded()
-        seedFrequenciesIfNeeded()
-        seedNavaidsIfNeeded()
+        if (seeded) return@withContext
+        seedLock.withLock {
+            if (seeded) return@withLock
+            AirportDatabase.get(context).clearAllTables()
+            seedAirportsIfNeeded()
+            seedRunwaysIfNeeded()
+            seedFrequenciesIfNeeded()
+            seedNavaidsIfNeeded()
+            prefs.edit().putBoolean(seedKey, true).commit()
+            seeded = true
+        }
     }
 
     suspend fun queryVisible(
@@ -45,21 +64,38 @@ class AirportRepository private constructor(
         zoom: Double
     ): List<AirportEntity> = withContext(Dispatchers.IO) {
 
-        val limit = when {
-            zoom < 6.0 -> 150
-            zoom < 8.0 -> 300
-            zoom < 10.0 -> 700
-            else -> 1500
+        // Declutter by size as the map zooms out. Without a type filter and order, the row limit used
+        // to keep whichever rows the lat index returned first: every dot bunched on one side.
+        val (types, limit) = when {
+            zoom < 5.0 -> listOf("large_airport") to 400
+            zoom < 7.0 -> listOf("large_airport", "medium_airport") to 600
+            zoom < 9.0 -> listOf("large_airport", "medium_airport", "small_airport") to 900
+            else -> listOf("large_airport", "medium_airport", "small_airport", "heliport", "seaplane_base") to 1500
+        }
+
+        // Zoomed out, the bounds cover most of the table: a scan + sort took long enough that the
+        // next camera move cancelled it, so only the last zoomed-in result (VOMM) stayed on screen.
+        // Large and medium airports are kept in memory and filtered here instead.
+        if (zoom < 7.0) {
+            val big = bigAirports ?: dao.byTypes(listOf("large_airport", "medium_airport")).sortedBy {
+                if (it.type == "large_airport") 0 else 1
+            }.also { bigAirports = it }
+            fun inLon(lon: Double) = if (west <= east) lon in west..east else lon >= west || lon <= east
+            return@withContext big.asSequence()
+                .filter { it.type in types && it.lat in south..north && inLon(it.lon) }
+                .take(limit).toList()
         }
 
         if (west <= east) {
-            dao.inBounds(south, north, west, east, limit)
+            dao.inBoundsTyped(south, north, west, east, types, limit)
         } else {
-            val left = dao.inBounds(south, north, west, 180.0, limit)
-            val right = dao.inBounds(south, north, -180.0, east, limit)
+            val left = dao.inBoundsTyped(south, north, west, 180.0, types, limit)
+            val right = dao.inBoundsTyped(south, north, -180.0, east, types, limit)
             (left + right).distinctBy { it.id }.take(limit)
         }
     }
+
+    @Volatile private var bigAirports: List<AirportEntity>? = null
 
     suspend fun getDetailsByIcao(icao: String): AirportDetails? = withContext(Dispatchers.IO) {
         val airport = dao.airportByIcao(icao) ?: return@withContext null
@@ -67,6 +103,48 @@ class AirportRepository private constructor(
         val freqs = dao.freqsByAirport(icao)
         val navaids = dao.navaidsByAssociatedAirport(icao)
         AirportDetails(airport, runways, freqs, navaids)
+    }
+
+    /** Airport by ICAO (or IATA) code, as a route waypoint. Seeds the database first if needed. */
+    suspend fun findWaypoint(code: String): com.adityaapte.virtualcockpit.flightdata.Waypoint? = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val c = code.trim().uppercase()
+        val a = dao.airportByIcao(c) ?: (if (c.length == 3) dao.airportByIata(c) else null) ?: return@withContext null
+        com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: c, a.name, a.lat, a.lon)
+    }
+
+    /** Airport by IATA code only (boarding passes carry IATA codes). */
+    suspend fun findByIata(iata: String): com.adityaapte.virtualcockpit.flightdata.Waypoint? = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val a = dao.airportByIata(iata.trim().uppercase()) ?: return@withContext null
+        com.adityaapte.virtualcockpit.flightdata.Waypoint(a.icao ?: iata, a.name, a.lat, a.lon)
+    }
+
+    /**
+     * Airports matching what the user is typing: ICAO/IATA prefix, or any part of the name or city.
+     * Exact codes first, then big airports before small ones.
+     */
+    suspend fun searchAirports(query: String, limit: Int = 8): List<AirportEntity> = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        dao.search(q.uppercase(), limit)
+    }
+
+    /**
+     * Nearest airport to a point, preferring airports with scheduled-size types, within [radiusDeg].
+     * Returns the airport and its distance in NM, or null.
+     */
+    suspend fun nearestAirports(
+        lat: Double, lon: Double, count: Int = 5, radiusDeg: Double = 1.5,
+        types: Set<String> = setOf("large_airport", "medium_airport", "small_airport")
+    ): List<Pair<AirportEntity, Double>> = withContext(Dispatchers.IO) {
+        ensureSeededFromAssets()
+        dao.inBounds(lat - radiusDeg, lat + radiusDeg, lon - radiusDeg * 1.2, lon + radiusDeg * 1.2, 4000)
+            .filter { it.type in types && !it.icao.isNullOrBlank() }
+            .map { it to com.adityaapte.virtualcockpit.navmath.distanceNm(lat, lon, it.lat, it.lon) }
+            .sortedBy { it.second }
+            .take(count)
     }
 
     // ------------------ Seeding ------------------
@@ -88,6 +166,7 @@ class AirportRepository private constructor(
                 val iIata = col("iata_code")
                 val iIdent = col("ident")
                 val iCountry = col("iso_country")
+                val iCity = col("municipality")
 
                 val batch = ArrayList<AirportEntity>(2000)
 
@@ -112,7 +191,8 @@ class AirportRepository private constructor(
                             lon = lon,
                             iata = parts.getOrNull(iIata)?.trim()?.takeIf { it.isNotEmpty() },
                             icao = parts.getOrNull(iIdent)?.trim()?.takeIf { it.isNotEmpty() },
-                            country = parts.getOrNull(iCountry)?.trim()
+                            country = parts.getOrNull(iCountry)?.trim(),
+                            municipality = parts.getOrNull(iCity)?.trim()?.takeIf { it.isNotEmpty() }
                         )
                     )
 

@@ -19,10 +19,44 @@ class AltitudeSelector(
     var current: AltitudeSource = AltitudeSource.NONE
         private set
 
+    /**
+     * Pressurised cabin seen: GPS and barometer disagreed by more than [switchToGpsFt]. While set, a GPS
+     * dropout never falls back to the barometer (it reads cabin altitude: 6,470 ft at FL350 on the
+     * 15 Dec flight). Cleared when both agree again (unpressurised, on the ground).
+     */
+    var pressurised = false
+        private set
+
+    /** Last GPS altitude seen, shown (as a hold) while GPS is lost in a pressurised cabin. */
+    var lastGpsFt: Double? = null
+        private set
+
+    /** True when [select] returned GPS for a held last value, not a live one. */
+    var holding = false
+        private set
+
+    /**
+     * Forgets the cabin latch and the held GPS value. Called when DEMO starts or stops: demo altitudes
+     * against the real barometer set the latch, and the last demo altitude was then "held" with no fix
+     * (HUD showed ALT 500 GPS on the bench, Fold test build 240).
+     */
+    fun reset() { pressurised = false; lastGpsFt = null; holding = false; current = AltitudeSource.NONE }
+
     fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?): AltitudeSource {
+        if (gpsFt != null) {
+            lastGpsFt = gpsFt
+            if (baroFt != null) {
+                val d = kotlin.math.abs(baroFt - gpsFt)
+                if (d > switchToGpsFt) pressurised = true else if (d < switchToBaroFt) pressurised = false
+            }
+        }
+        holding = gpsFt == null && pressurised && lastGpsFt != null && mode != AltitudeMode.BARO
+        if (holding) { current = AltitudeSource.GPS; return current }
         current = when (mode) {
-            AltitudeMode.BARO -> if (baroFt != null) AltitudeSource.BARO else AltitudeSource.NONE
-            AltitudeMode.GPS -> if (gpsFt != null) AltitudeSource.GPS else AltitudeSource.NONE
+            // A forced source that has no value falls back to the other one rather than showing
+            // nothing; the display marks the fallback in amber (source differs from the mode).
+            AltitudeMode.BARO -> if (baroFt != null) AltitudeSource.BARO else if (gpsFt != null) AltitudeSource.GPS else AltitudeSource.NONE
+            AltitudeMode.GPS -> if (gpsFt != null) AltitudeSource.GPS else if (baroFt != null) AltitudeSource.BARO else AltitudeSource.NONE
             AltitudeMode.AUTO -> when {
                 baroFt == null && gpsFt == null -> AltitudeSource.NONE
                 baroFt == null -> AltitudeSource.GPS

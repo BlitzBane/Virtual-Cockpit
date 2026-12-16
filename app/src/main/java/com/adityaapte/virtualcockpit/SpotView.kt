@@ -1,0 +1,1111 @@
+package com.adityaapte.virtualcockpit
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.opengl.GLES30
+import android.opengl.GLUtils
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import com.adityaapte.virtualcockpit.navmath.M_TO_FT
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.IntBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Spot plane view (phase 2 base): our own small OpenGL ES 3 renderer, no 3D engine dependency.
+ * Terrain = the app's worldwide terrain tiles (Copernicus GLO-90 / ETOPO, 1 arc-minute) as a mesh with
+ * elevation colours and baked hill shading, earth curvature and distance haze; sky with the real sun
+ * position (day / dusk / night); the aircraft is a procedural low-poly model of its class (narrowbody,
+ * widebody, quad, regional, turboprop, business jet), so there are no third-party models or liveries.
+ */
+object SpotView {
+    fun supported(ctx: Context): Boolean = runCatching {
+        (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo.reqGlEsVersion >= 0x30000
+    }.getOrDefault(false)
+
+    enum class Cam(val label: String) { CHASE("CHASE"), WING("WING"), TOWER("TOWER"), TOP("TOP") }
+    /** Lighting: the real sun at the aircraft (AUTO), or a fixed day / night (Aditya, 10 Dec). */
+    enum class Light { AUTO, DAY, NIGHT }
+
+    enum class Shape(val label: String) {
+        NARROW("Narrowbody"), WIDE("Widebody"), QUAD("Quad"), REGIONAL("Regional"), TURBOPROP("Turboprop"), BIZJET("Bizjet"),
+        /** Single-engine piston GA (Cessna 172 style); the studio model ships as ga_single*.obj. */
+        GA_SINGLE("GA single"),
+    }
+
+    private val GA_TYPES = listOf(
+        "C150", "C152", "C170", "C172", "C175", "C177", "C182", "C185", "C206", "C207", "C210", "C72R", "C77R",
+        "SR20", "SR22", "PA28", "PA24", "PA32", "PA46", "P28", "DA40", "M20", "BE33", "BE35", "BE36", "AA5", "RV", "TB20",
+    )
+
+    /** Aircraft class from the ICAO type designator (A20N, B77W, AT76 ...). Unknown = narrowbody. */
+    fun shapeFor(type: String?): Shape {
+        val t = type?.uppercase() ?: return Shape.NARROW
+        return when {
+            t.startsWith("A38") || t.startsWith("B74") || t.startsWith("A34") || t == "C17" || t.startsWith("IL76") -> Shape.QUAD
+            t.startsWith("B77") || t.startsWith("B78") || t.startsWith("A33") || t.startsWith("A35") || t.startsWith("B76") ||
+                t.startsWith("A30") || t.startsWith("A31") || t.startsWith("MD11") -> Shape.WIDE
+            t.startsWith("AT4") || t.startsWith("AT7") || t.startsWith("DH8") || t.startsWith("Q4") || t.startsWith("SF34") ||
+                t.startsWith("C208") || t.startsWith("B350") || t.startsWith("PC12") || t.startsWith("DHC6") -> Shape.TURBOPROP
+            t.startsWith("CRJ") || t.startsWith("E1") || t.startsWith("E7") || t.startsWith("E9") || t.startsWith("E2") ||
+                t.startsWith("SU95") || t.startsWith("BCS") || t.startsWith("AJ27") -> Shape.REGIONAL
+            // Single-engine piston GA. Exact type prefixes, placed before BIZJET so C72R/C77R are not read as C7xx Citations.
+            GA_TYPES.any { t.startsWith(it) } -> Shape.GA_SINGLE
+            t.startsWith("GLF") || t.startsWith("GL") || t.startsWith("C25") || t.startsWith("C5") || t.startsWith("C68") ||
+                t.startsWith("C7") || t.startsWith("FA") || t.startsWith("LJ") || t.startsWith("CL3") || t.startsWith("CL6") ||
+                t.startsWith("H25") || t.startsWith("E55") || t.startsWith("PC24") -> Shape.BIZJET
+            else -> Shape.NARROW
+        }
+    }
+
+    /** What the renderer draws this frame (written by the UI, read on the GL thread). */
+    data class Pose(
+        val lat: Double, val lon: Double, val altM: Double, val headingDeg: Double, val pitchDeg: Double, val rollDeg: Double,
+        val onGround: Boolean, val shape: Shape, val sunAzDeg: Double, val sunElDeg: Double,
+    )
+}
+
+/** GL renderer for [SpotView]. Feed [pose] ~30 times a second; orbit with [orbitBy] / [zoomBy]. */
+class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
+    @Volatile var pose: SpotView.Pose? = null
+    @Volatile var light: SpotView.Light = SpotView.Light.AUTO
+
+    // ---------- diagnostics (DIAG chip): measured values, not guesses ----------
+    /** Per-frame values while [diagOn]; read by the pane ~2x a second and logged to logcat (tag SpotDiag). */
+    @Volatile var diagOn = false
+    @Volatile var diag: String = ""
+        private set
+    /** Data-side values from the pane (ADS-B raw altitudes, ground flag, DR), written into dumps. */
+    @Volatile var diagData: String = ""
+    /** Set to a file path (no extension): the next frame is saved as <path>.png + <path>.txt. */
+    @Volatile var dumpTo: String? = null
+    /** True while the aircraft is drawn sitting on the terrain (for the chip). */
+    @Volatile var groundDrawn = false
+        private set
+    private var diagFrame = 0
+    @Volatile var cam: SpotView.Cam = SpotView.Cam.CHASE
+    @Volatile var status: String = "Loading terrain…"
+        private set
+    private var yawOff = 0.0
+    private var pitchOff = 12.0
+    private var zoom = 1.0
+    private var towerAt: DoubleArray? = null   // world lat, lon, alt of the tower camera
+    private var towerLow = false               // tower placed for an aircraft near the ground
+
+    /** Last camera gesture (orbit / zoom / reset), for the pane's frame pacing. */
+    @Volatile var lastGestureMs = 0L
+        private set
+    fun orbitBy(dxDeg: Double, dyDeg: Double) { lastGestureMs = android.os.SystemClock.uptimeMillis(); yawOff = (yawOff + dxDeg) % 360.0; pitchOff = (pitchOff + dyDeg).coerceIn(-10.0, 89.0) }
+    fun zoomBy(f: Double) { lastGestureMs = android.os.SystemClock.uptimeMillis(); zoom = (zoom / f).coerceIn(0.25, 12.0) }
+    fun resetView() { yawOff = 0.0; pitchOff = 12.0; zoom = 1.0; towerAt = null }
+    /** Current zoom (for the 1× detent snap). */
+    val zoomLevel: Double get() = zoom
+
+    // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
+    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
+                              val north: Double, val west: Double, val spanDeg: Double,
+                              val h: FloatArray, val n: Int, val step: Double) {
+        /** Ground (metres, sea = 0) under a point; null outside the grid. */
+        fun groundM(lat: Double, lon: Double): Double? =
+            com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
+        fun bilinearM(lat: Double, lon: Double): Double? =
+            com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
+    }
+    /** Satellite atlas for one mesh window (equirectangular, north up), built on the worker. */
+    private class Atlas(val bmp: Bitmap, val north: Double, val west: Double, val cells: Int = 0)
+    @Volatile private var readyAtlas: Atlas? = null
+    private var satTex = 0
+    private var hasSat = false
+    @Volatile private var maxTex = 2048
+    private var maxAniso = 1f
+    /** True while satellite imagery is drawn (for the attribution line). */
+    @Volatile var imagery = false
+        private set
+    /** Synthetic-vision airports from saved OpenStreetMap layouts (SVT phase 1). */
+    private val airport = AirportLayer(ctx)
+    /** PAPI readout (angle and R/W per unit from the aircraft's eye), shown in DEMO and logged as PapiDiag. */
+    @Volatile var papiDiag: String? = null
+        private set
+    private var papiFrame = 0
+    /** True while 3D airports are drawn (for the attribution line). */
+    @Volatile var airports3d = false
+        private set
+    private val worker = Executors.newSingleThreadExecutor()
+    private val building = AtomicBoolean(false)
+    @Volatile private var ready: TerrainMesh? = null
+    private var mesh: TerrainMesh? = null
+    private var tVbo = 0; private var tIbo = 0; private var tCount = 0
+    private var gridCenter: Pair<Double, Double>? = null
+    private var gridSpan = 0.0
+    @Volatile private var atlasRetryAt = Long.MAX_VALUE
+
+    // Local frame: x = east, y = up, z = south (metres), centred on the terrain grid's centre.
+    private fun mPerDegLon(lat0: Double) = 111_320.0 * cos(Math.toRadians(lat0))
+    private val mPerDegLat = 110_574.0
+
+    private fun requestTerrain(lat: Double, lon: Double, altM: Double) {
+        val span = if (altM > 4500) 3.0 else 1.5
+        val c = gridCenter
+        // Imagery cells that were missing (still downloading, pack fetched later) are retried every 30 s.
+        val retrySat = System.currentTimeMillis() > atlasRetryAt
+        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat) return
+        if (!building.compareAndSet(false, true)) return
+        val sunAz = pose?.sunAzDeg ?: 315.0; val sunEl = pose?.sunElDeg ?: 45.0
+        worker.execute {
+            try {
+                val step = if (span > 2) 2.0 / 60.0 else 1.0 / 60.0
+                val n = (2 * span / step).toInt() + 1
+                val north = Math.round((lat + span) * 60) / 60.0
+                val west = Math.round((lon - span) * 60) / 60.0
+                val raw = DemTiles.gridM(ctx, north, west, n, n, step)
+                // Single-post spikes of the max-of-cell surface model removed (16 m VOMM had 75-145 m posts).
+                val h = raw?.let { com.adityaapte.virtualcockpit.navmath.SpotGround.despike(it, n) }
+                if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
+                val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
+                ready = m
+                gridCenter = lat to lon; gridSpan = span
+                status = ""
+                atlasRetryAt = Long.MAX_VALUE
+                if (Features.isOn(AppFeature.SATELLITE)) readyAtlas = buildAtlas(m)
+            } catch (e: Throwable) {
+                status = "Terrain failed: ${e.javaClass.simpleName}"
+            } finally { building.set(false) }
+        }
+    }
+
+    private fun buildMesh(h: FloatArray, n: Int, north: Double, west: Double, step: Double, lat0: Double, lon0: Double,
+                          sunAz: Double, sunEl: Double): TerrainMesh {
+        val mx = mPerDegLon(lat0)
+        val v = FloatArray(n * n * VS)
+        val spanDeg = (n - 1) * step
+        // Light: the real sun when it is up, a soft north-west light otherwise (keeps relief readable).
+        val el = Math.toRadians(if (sunEl > 5) sunEl else 45.0)
+        val az = Math.toRadians(if (sunEl > 5) sunAz else 315.0)
+        val lx = (cos(el) * sin(az)).toFloat(); val ly = sin(el).toFloat(); val lz = (-cos(el) * cos(az)).toFloat()
+        val dx = (step * mx).toFloat(); val dz = (step * mPerDegLat).toFloat()
+        fun hAt(r: Int, c: Int) = max(0f, h[r.coerceIn(0, n - 1) * n + c.coerceIn(0, n - 1)])
+        for (r in 0 until n) for (c in 0 until n) {
+            val lat = north - r * step; val lon = west + c * step
+            val raw = h[r * n + c]
+            val y = max(0f, raw)
+            val i = (r * n + c) * VS
+            v[i] = ((lon - lon0) * mx).toFloat(); v[i + 1] = y; v[i + 2] = (-(lat - lat0) * mPerDegLat).toFloat()
+            // Normal from neighbours (exaggerated x1.5 so gentle relief still shows).
+            val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * 1.5f / (2 * dx)
+            val nz = (hAt(r - 1, c) - hAt(r + 1, c)) * 1.5f / (2 * dz) * -1f
+            val len = sqrt(nx * nx + 1f + nz * nz)
+            val shade = (0.45f + 0.65f * max(0f, (nx * lx + ly + nz * lz) / len)).coerceIn(0.35f, 1.15f)
+            val (cr, cg, cb) = if (raw <= 0f) Triple(0.10f, 0.22f, 0.36f) else tint(y)
+            val s = if (raw <= 0f) 1f else shade
+            v[i + 3] = cr * s; v[i + 4] = cg * s; v[i + 5] = cb * s
+            v[i + 6] = (c * step / spanDeg).toFloat(); v[i + 7] = (r * step / spanDeg).toFloat(); v[i + 8] = s
+        }
+        val idx = IntArray((n - 1) * (n - 1) * 6)
+        var k = 0
+        for (r in 0 until n - 1) for (c in 0 until n - 1) {
+            val a = r * n + c; val b = a + 1; val d = a + n; val e = d + 1
+            idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e
+        }
+        return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg, h, n, step)
+    }
+
+    /**
+     * Satellite cells covering the mesh window, drawn into one 2048 px texture. Missing cells are
+     * fetched when online (SatStore keeps them); cells still missing stay black = terrain colours.
+     */
+    private fun buildAtlas(m: TerrainMesh): Atlas? {
+        val size = if (maxTex >= 4096) 4096 else 2048
+        val ppd = size / m.spanDeg
+        val south = m.north - m.spanDeg; val east = m.west + m.spanDeg
+        val cells = (floor(south).toInt()..floor(m.north - 1e-9).toInt()).flatMap { la ->
+            (floor(m.west).toInt()..floor(east - 1e-9).toInt()).map { lo -> la to lo }
+        }.filter { it.first in -90..89 }
+        val online = SatStore.online(ctx)
+        var any = false
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val sample = when { ppd <= 280 -> 4; ppd <= 560 -> 2; else -> 1 }
+        for ((la, lo) in cells) {
+            val lon = Math.floorMod(lo + 180, 360) - 180
+            if (!SatStore.has(ctx, la, lon)) { if (!online || !SatStore.fetch(ctx, la, lon)) continue }
+            val b = SatStore.bitmap(ctx, la, lon, sample) ?: continue
+            val left = ((lo - m.west) * ppd).toFloat(); val top = ((m.north - (la + 1)) * ppd).toFloat()
+            cv.drawBitmap(b, null, RectF(left, top, left + ppd.toFloat(), top + ppd.toFloat()), paint)
+            b.recycle(); any = true
+        }
+        if (cells.any { (la, lo) -> !SatStore.has(ctx, la, Math.floorMod(lo + 180, 360) - 180) })
+            atlasRetryAt = System.currentTimeMillis() + 30_000
+        if (!any) { bmp.recycle(); return null }
+        return Atlas(bmp, m.north, m.west, cells.count { (la, lo) -> SatStore.bitmapExists(ctx, la, Math.floorMod(lo + 180, 360) - 180) })
+    }
+
+    // ---------- airport detail (1/8-degree subtiles, ~13.5 m/px) around the aircraft ----------
+    private class Detail(val bmp: Bitmap, val north: Double, val west: Double, val key: Pair<Int, Int>)
+    private val detailWorker = Executors.newSingleThreadExecutor()
+    private val detailBusy = AtomicBoolean(false)
+    @Volatile private var readyDetail: Detail? = null
+    @Volatile private var detailKey: Pair<Int, Int>? = null
+    private var detTex = 0
+    @Volatile private var detailRetryAt = Long.MAX_VALUE
+    private var det: Detail? = null    // geometry of the uploaded detail texture (bitmap recycled)
+
+    private fun requestDetail(lat: Double, lon: Double, altM: Double) {
+        if (altM > 9000 || !Features.isOn(AppFeature.SATELLITE)) return
+        val key = floor(lat * 8).toInt() to floor(lon * 8).toInt()
+        if ((key == detailKey && System.currentTimeMillis() < detailRetryAt) || !detailBusy.compareAndSet(false, true)) return
+        detailKey = key
+        detailRetryAt = Long.MAX_VALUE
+        detailWorker.execute {
+            try { readyDetail = buildDetail(key) } catch (_: Throwable) { } finally { detailBusy.set(false) }
+        }
+    }
+
+    /** 3 x 3 detail subtiles centred on [key] into one texture; null when none exists there (no large airport). */
+    private fun buildDetail(key: Pair<Int, Int>): Detail? {
+        val n = if (maxTex >= 3072) 1024 else 512
+        val online = SatStore.online(ctx)
+        val tiles = (-1..1).flatMap { a -> (-1..1).map { b -> key.first + a to key.second + b } }
+        val have = tiles.filter { (y, x) ->
+            val xx = Math.floorMod(x + 1440, 2880) - 1440
+            SatStore.has(ctx, y, xx, SatStore.DETAIL) || (online && SatStore.fetch(ctx, y, xx, SatStore.DETAIL))
+        }
+        // Not all known yet (offline, download failed): look again in 30 s; shown as soon as it is there.
+        if (have.size < tiles.size) detailRetryAt = System.currentTimeMillis() + 30_000
+        if (have.isEmpty()) return null
+        val bmp = Bitmap.createBitmap(3 * n, 3 * n, Bitmap.Config.RGB_565)
+        val cv = Canvas(bmp); cv.drawColor(android.graphics.Color.BLACK)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        var any = false
+        for ((y, x) in have) {
+            val b = SatStore.bitmap(ctx, y, Math.floorMod(x + 1440, 2880) - 1440, if (n == 1024) 1 else 2, SatStore.DETAIL) ?: continue
+            val col = x - (key.second - 1); val row = (key.first + 1) - y
+            cv.drawBitmap(b, null, RectF(col * n.toFloat(), row * n.toFloat(), (col + 1) * n.toFloat(), (row + 1) * n.toFloat()), paint)
+            b.recycle(); any = true
+        }
+        if (!any) { bmp.recycle(); return null }
+        return Detail(bmp, (key.first + 2) / 8.0, (key.second - 1) / 8.0, key)
+    }
+
+    /** Elevation colour (metres): lowland green, upland olive, mountain brown, rock grey, snow. */
+    private fun tint(m: Float): Triple<Float, Float, Float> {
+        val stops = floatArrayOf(0f, 300f, 1200f, 2600f, 4200f)
+        val cols = arrayOf(floatArrayOf(0.27f, 0.40f, 0.21f), floatArrayOf(0.40f, 0.44f, 0.26f), floatArrayOf(0.50f, 0.42f, 0.31f),
+            floatArrayOf(0.53f, 0.51f, 0.50f), floatArrayOf(0.93f, 0.94f, 0.96f))
+        if (m >= stops.last()) return Triple(cols.last()[0], cols.last()[1], cols.last()[2])
+        var i = 0
+        while (m > stops[i + 1]) i++
+        val f = (m - stops[i]) / (stops[i + 1] - stops[i])
+        val a = cols[i]; val b = cols[i + 1]
+        return Triple(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
+    }
+
+    // ---------- aircraft (procedural) ----------
+    private var aVbo = 0; private var aCount = 0; private var aShape: SpotView.Shape? = null
+    private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
+    private var lightsAt: PlaneMesh.Lights? = null
+    @Volatile private var studioGearM: Double? = null
+    /** Where the drawn model came from ("procedural" or "asset:models/<class>.obj"), for DIAG. */
+    @Volatile var modelSource = "procedural"
+        private set
+    private var progPts = 0; private var progShadow = 0
+    private var ptsVbo = 0; private var shadowVbo = 0
+    // Contrail puffs: lat, lon, alt (m), birth time (s). World-anchored so a terrain recentre does not move them.
+    private val trail = ArrayDeque<DoubleArray>()
+    private var trailLastS = 0.0
+    // Camera spring (critically damped exponential): offsets from the aircraft, up vector and FOV.
+    private var camInit = false
+    private val sEye = DoubleArray(3); private val sAt = DoubleArray(3); private val sUp = doubleArrayOf(0.0, 1.0, 0.0)
+    private var sFov = 55.0
+    private var lastCam: SpotView.Cam? = null
+    private var camSwitchNs = 0L; private var lastFrameNs = 0L
+    private var shapeLen = 38.0
+
+    // ---------- GL programs ----------
+    private var progTerrain = 0; private var progPlane = 0; private var progSky = 0
+    private val proj = FloatArray(16); private val view = FloatArray(16); private val vp = FloatArray(16)
+    private val model = FloatArray(16); private val mvp = FloatArray(16); private val inv = FloatArray(16); private val tmp = FloatArray(16)
+    private var width = 1; private var height = 1
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        progTerrain = program(TERRAIN_VS, TERRAIN_FS)
+        progPlane = program(PLANE_VS, PLANE_FS)
+        progSky = program(SKY_VS, SKY_FS)
+        progPts = program(PTS_VS, PTS_FS)
+        progShadow = program(SHADOW_VS, SHADOW_FS)
+        airport.glInit()
+        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false
+        tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
+        ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
+        detTex = 0; det = null; detailKey = null
+        val mt = IntArray(1); GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mt, 0); maxTex = mt[0]
+        val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+        maxAniso = if ("texture_filter_anisotropic" in ext) {
+            val f = FloatArray(1); GLES30.glGetFloatv(MAX_TEXTURE_MAX_ANISOTROPY_EXT, f, 0); f[0]
+        } else 1f
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        // Culling is enabled only while the aircraft is drawn: its parts are closed with outward winding.
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width = max(1, w); height = max(1, h)
+        GLES30.glViewport(0, 0, width, height)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val p0 = pose?.let { q ->
+            when (light) {
+                SpotView.Light.AUTO -> q
+                SpotView.Light.DAY -> q.copy(sunElDeg = 50.0, sunAzDeg = if (q.sunElDeg > 15) q.sunAzDeg else 160.0)
+                SpotView.Light.NIGHT -> q.copy(sunElDeg = -20.0)
+            }
+        }
+        val night = (p0?.sunElDeg ?: 30.0)
+        val (sky, horizon) = skyColours(night)
+        GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
+        // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
+        // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
+        // A bundled studio model brings its own wheel height (metadata ground plane); else the procedural one.
+        val gear = studioGearM?.takeIf { aShape == p0.shape } ?: PlaneMesh.gearDepth(p0.shape)
+        val g = mesh?.groundM(p0.lat, p0.lon)
+        val p = p0.copy(altM = com.adityaapte.virtualcockpit.navmath.SpotGround.aircraftAltM(p0.altM, g, gear, p0.onGround))
+        groundDrawn = g != null && p.altM <= g + gear + 0.01
+        requestTerrain(p.lat, p.lon, p.altM)
+        requestDetail(p.lat, p.lon, p.altM)
+        readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
+        ready?.let { uploadTerrain(it); ready = null }
+        readyAtlas?.let { a ->
+            val cur = mesh
+            if (cur != null && abs(cur.north - a.north) < 1e-9 && abs(cur.west - a.west) < 1e-9) {
+                uploadAtlas(a.bmp, a.cells); readyAtlas = null
+            } else if (cur != null && building.get().not() && (abs(cur.north - a.north) > 1e-9 || abs(cur.west - a.west) > 1e-9)) {
+                a.bmp.recycle(); readyAtlas = null
+            }
+        }
+        if (aShape != p.shape) buildPlane(p.shape)
+
+        val m = mesh
+        val lat0 = m?.lat0 ?: p.lat; val lon0 = m?.lon0 ?: p.lon
+        val ax = ((p.lon - lon0) * mPerDegLon(lat0)); val az = (-(p.lat - lat0) * mPerDegLat)
+        val ay = p.altM
+        // Earth curvature: the terrain drops by d^2 / 2R away from the aircraft (shader).
+        val hdg = p.headingDeg
+        val aspect = width.toFloat() / height
+
+        // Camera
+        val eye = DoubleArray(3); val at = doubleArrayOf(ax, ay, az); var up = doubleArrayOf(0.0, 1.0, 0.0)
+        var fov = 55.0
+        val scale = shapeLen / 38.0
+        when (cam) {
+            SpotView.Cam.CHASE -> {
+                val d = 75.0 * scale * zoom
+                val yaw = Math.toRadians(hdg + 180 + yawOff); val pit = Math.toRadians(pitchOff)
+                eye[0] = ax + d * cos(pit) * sin(yaw); eye[1] = ay + d * sin(pit); eye[2] = az - d * cos(pit) * cos(yaw)
+            }
+            SpotView.Cam.TOP -> {
+                // High enough for the imagery to read: at 260 m a 13.5 m/texel image filled the screen with ~20 texels (grey blur).
+                val d = 1800.0 * scale * zoom
+                val yaw = Math.toRadians(hdg + 180 + yawOff)
+                eye[0] = ax + d * 0.05 * sin(yaw); eye[1] = ay + d; eye[2] = az - d * 0.05 * cos(yaw)
+                up = doubleArrayOf(sin(Math.toRadians(hdg + yawOff)), 0.0, -cos(Math.toRadians(hdg + yawOff)))
+            }
+            SpotView.Cam.WING -> {
+                // A left-side window seat: looking out over the left wing, tied to the aircraft's attitude.
+                val local = bodyToWorld(p, doubleArrayOf(-2.2 * scale, 1.2 * scale, -2.0 * scale))
+                val look = bodyToWorld(p, doubleArrayOf(-30.0 * scale, -6.0 * scale, 14.0 * scale))
+                val upB = bodyDir(p, doubleArrayOf(0.0, 1.0, 0.0))
+                for (i in 0..2) { eye[i] = local[i] + doubleArrayOf(ax, ay, az)[i]; at[i] = look[i] + doubleArrayOf(ax, ay, az)[i] }
+                up = upB; fov = 70.0
+            }
+            SpotView.Cam.TOWER -> {
+                var t = towerAt
+                // Near the ground (Fold test, build 225: stripes and a dark silhouette on the ground) the old spotter
+                // stood 2.5 km away at 30 m above sea level, i.e. at ground level: a 2 deg lens skimming the terrain.
+                // Low: a tower-like spot 350 m to the side, 90 m above its own ground. High: the 2.5 km spotter,
+                // heights now above the ground rather than above sea level.
+                val gPlane = m?.groundM(p.lat, p.lon)
+                val low = gPlane == null || p.altM - gPlane < 300.0
+                val maxNm = if (low) 1.0 else 15.0
+                if (t == null || towerLow != low || com.adityaapte.virtualcockpit.navmath.distanceNm(t[0], t[1], p.lat, p.lon) > maxNm) {
+                    // Low: 350 m off, 90 m up (about 14 deg down onto the plane). At 35 m up (build 227) the view still
+                    // skimmed the ground at ~5 deg and the imagery streaked.
+                    val g = com.adityaapte.virtualcockpit.navmath.destinationPoint(p.lat, p.lon, hdg + 60, if (low) 350.0 else 2500.0)
+                    val gSpot = m?.groundM(g.lat, g.lon) ?: gPlane ?: (p.altM - 30.0)
+                    val alt = if (low) gSpot + 90.0 else max(gSpot + 30.0, p.altM - 400.0)
+                    t = doubleArrayOf(g.lat, g.lon, alt); towerAt = t; towerLow = low
+                }
+                eye[0] = (t[1] - lon0) * mPerDegLon(lat0); eye[1] = t[2]; eye[2] = -(t[0] - lat0) * mPerDegLat
+                val dist = sqrt((eye[0] - ax) * (eye[0] - ax) + (eye[1] - ay) * (eye[1] - ay) + (eye[2] - az) * (eye[2] - az))
+                fov = Math.toDegrees(2 * atan(45.0 * scale * zoom / max(1.0, dist))).coerceIn(1.5, 60.0)
+            }
+        }
+
+        // Spring-damped camera: offsets from the aircraft, up and FOV ease towards the target, quickly
+        // while orbiting and gently for ~1.5 s after a CHASE/WING/TOWER/TOP switch.
+        run {
+            val nowNs = System.nanoTime()
+            val dt = if (lastFrameNs == 0L) 0.0 else ((nowNs - lastFrameNs) / 1e9).coerceIn(0.0, 0.1)
+            lastFrameNs = nowNs
+            if (cam != lastCam) { lastCam = cam; camSwitchNs = nowNs }
+            val since = (nowNs - camSwitchNs) / 1e9
+            val rate = if (since < 1.5) 4.5 else if (cam == SpotView.Cam.WING) 40.0 else 14.0
+            val k = 1.0 - exp(-rate * dt)
+            val a = doubleArrayOf(ax, ay, az)
+            val jump = abs(eye[0] - a[0] - sEye[0]) + abs(eye[1] - a[1] - sEye[1]) + abs(eye[2] - a[2] - sEye[2]) > 30_000
+            for (i in 0..2) {
+                val te = eye[i] - a[i]; val ta = at[i] - a[i]
+                if (!camInit || jump) { sEye[i] = te; sAt[i] = ta; sUp[i] = up[i] }
+                else { sEye[i] += (te - sEye[i]) * k; sAt[i] += (ta - sAt[i]) * k; sUp[i] += (up[i] - sUp[i]) * k }
+                eye[i] = a[i] + sEye[i]; at[i] = a[i] + sAt[i]
+            }
+            if (!camInit || jump) sFov = fov else sFov += (fov - sFov) * k
+            camInit = true
+            val ul = sqrt(sUp[0] * sUp[0] + sUp[1] * sUp[1] + sUp[2] * sUp[2])
+            if (ul > 1e-3) up = doubleArrayOf(sUp[0] / ul, sUp[1] / ul, sUp[2] / ul)
+            fov = sFov
+        }
+
+        // The camera never goes under the ground either (low chase, tower spot).
+        var eyeGround: Double? = null
+        if (m != null && cam != SpotView.Cam.WING) {
+            val ge = m.groundM(lat0 - eye[2] / mPerDegLat, lon0 + eye[0] / mPerDegLon(lat0))
+            eye[1] = com.adityaapte.virtualcockpit.navmath.SpotGround.cameraAltM(eye[1], ge)
+            eyeGround = ge
+        }
+        // Pass 1: sky + terrain, far range.
+        val camAlt = eye[1]
+        val far = 420_000f
+        // Near plane from the camera's height above the ground: a fixed 20 m clipped the ground in front of a
+        // low camera, which looked like being under the terrain.
+        val nearT = com.adityaapte.virtualcockpit.navmath.SpotGround.terrainNearM(camAlt, eyeGround ?: m?.groundM(p.lat, p.lon)).toFloat()
+        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, nearT, far)
+        Matrix.setLookAtM(view, 0, eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat(), at[0].toFloat(), at[1].toFloat(), at[2].toFloat(),
+            up[0].toFloat(), up[1].toFloat(), up[2].toFloat())
+        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        drawSky(sky, horizon, p)
+        val fogM = (40_000.0 + camAlt * 12).coerceAtMost(300_000.0)
+        if (tCount > 0) {
+            GLES30.glUseProgram(progTerrain)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progTerrain, "uVP"), 1, false, vp, 0)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progTerrain, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uFog"), fogM.toFloat())
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progTerrain, "uFogCol"), horizon[0], horizon[1], horizon[2])
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uLight"), dayLight(night))
+            val satOn = hasSat && satTex != 0 && Features.isOn(AppFeature.SATELLITE)
+            imagery = satOn
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasSat"), if (satOn) 1f else 0f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, satTex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uSat"), 0)
+            val d = det
+            val detOn = d != null && detTex != 0 && Features.isOn(AppFeature.SATELLITE) && p.altM < 9000 && m != null
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasDet"), if (detOn) 1f else 0f)
+            if (detOn) {
+                val mx = mPerDegLon(m!!.lat0)
+                val x0 = ((d!!.west - m.lon0) * mx).toFloat(); val x1 = ((d.west + 3.0 / 8 - m.lon0) * mx).toFloat()
+                val z0 = (-(d.north - m.lat0) * mPerDegLat).toFloat(); val z1 = (-(d.north - 3.0 / 8 - m.lat0) * mPerDegLat).toFloat()
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(progTerrain, "uDetRect"), x0, z0, 1f / (x1 - x0), 1f / (z1 - z0))
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, detTex)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uDet"), 1)
+            val st = VS * 4
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
+            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, st, 12)
+            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, st, 24)
+            GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        }
+
+        // Pass 1b: synthetic-vision airports. A near-range depth pass of the terrain first (colour off), so
+        // pavement sits on the ground with fine depth precision and hills still hide what is behind them.
+        val aptOn = m != null && tCount > 0 && Features.isOn(AppFeature.AIRPORT_3D)
+        if (aptOn) airport.update(m!!, m.lat0, m.lon0, m.spanDeg / 2) { la, lo -> m.groundM(la, lo) }
+        airports3d = aptOn && airport.hasGeometry
+        val eyeAgl = (camAlt - (eyeGround ?: g ?: 0.0)).coerceAtLeast(1.0)
+        if (airports3d && eyeAgl < 15_000) {
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+            Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, (eyeAgl * 0.25).coerceIn(0.5, 2000.0).toFloat(), 60_000f)
+            Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+            GLES30.glColorMask(false, false, false, false)
+            GLES30.glUseProgram(progTerrain)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progTerrain, "uVP"), 1, false, vp, 0)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progTerrain, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, VS * 4, 0)
+            GLES30.glDisableVertexAttribArray(1)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+            GLES30.glColorMask(true, true, true, true)
+            val sElA = Math.toRadians(max(night, 8.0)); val sAzA = Math.toRadians(p.sunAzDeg)
+            val sunA = floatArrayOf((cos(sElA) * sin(sAzA)).toFloat(), sin(sElA).toFloat(), (-cos(sElA) * cos(sAzA)).toFloat())
+            val nightK = (1.0 - ((night + 4) / 12).coerceIn(0.0, 1.0)).toFloat()
+            airport.draw(vp, eye, fogM.toFloat(), horizon, dayLight(night), sunA, sunColour(night), nightK)
+            val al = airport.lights
+            if (nightK > 0.05f && al.isNotEmpty()) {
+                val lit = al.copyOf()
+                for (i in 6 until lit.size step 8) lit[i] = nightK
+                drawPoints(lit, vp, fov, additive = true)
+            }
+            // PAPI lamps show day and night, red or white from where the camera sits on the approach.
+            // Colour from the aircraft's own eye (about 4 m above its reference point), not the camera: the chase
+            // camera sits well above the glide path and saw all white (Fold test, build 232).
+            // Normal blending by day: additive red over sunlit concrete saturated to white (build 236 read all white).
+            val pilotEye = doubleArrayOf(ax, ay + 4.0, az)
+            drawPoints(airport.papiLights(pilotEye, eye, nightK), vp, fov, additive = nightK > 0.5f)
+            if (++papiFrame % 30 == 0) {
+                papiDiag = airport.papiDiag(pilotEye)?.let { "$it · pose alt %.1fm raw %.1fm · demo gnd %s".format(java.util.Locale.US, p.altM, p0.altM, GroundDemo.aimGroundM?.let { g -> "%.1fm".format(java.util.Locale.US, g) } ?: "-") }
+                papiDiag?.let { android.util.Log.i("PapiDiag", it) }
+            }
+        }
+
+        // Pass 2: the aircraft with a near range of its own (sharp depth up close). GL state is put back to the
+        // defaults first, so no earlier layer (airports, kit, sprites) can leak into the aircraft's shading.
+        GLES30.glColorMask(true, true, true, true); GLES30.glDepthMask(true); GLES30.glDisable(GLES30.GL_BLEND)
+        for (u in 3 downTo 0) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        val near = if (cam == SpotView.Cam.WING) 0.3f else 1f
+        Matrix.perspectiveM(proj, 0, fov.toFloat(), aspect, near, 20_000f)
+        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, ax.toFloat(), ay.toFloat(), az.toFloat())
+        Matrix.rotateM(model, 0, (-hdg).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, p.pitchDeg.toFloat(), 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, (-p.rollDeg).toFloat(), 0f, 0f, 1f)
+        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
+        val agl = p.altM - (g ?: 0.0) - gear
+        val tS = android.os.SystemClock.elapsedRealtime() / 1000.0
+        val dayL = dayLight(night)
+
+        // Soft contact shadow on the ground under the aircraft, fading out by 150 m above it.
+        if (g != null && agl < 150.0) drawShadow(ax, g, az, hdg, (1.0 - agl / 150.0).coerceIn(0.0, 1.0) * 0.55 * dayL)
+
+        GLES30.glUseProgram(progPlane)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
+        val sEl = Math.toRadians(max(p.sunElDeg, 8.0)); val sAz = Math.toRadians(p.sunAzDeg)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
+        // The aircraft keeps a floodlit floor at night (it was a dark shape against the night sky in TOWER, build 232).
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uLight"), max(dayL, 0.8f))
+        // Night: an even "apron floodlight" on the aircraft, so it reads as a lit shape, not a silhouette.
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPlane, "uFlood"), (0.55 * (1.0 - ((night + 4) / 12).coerceIn(0.0, 1.0))).toFloat())
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uEye"), eye[0].toFloat(), eye[1].toFloat(), eye[2].toFloat())
+        val sc = sunColour(night)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSky"), sky[0], sky[1], sky[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uHor"), horizon[0], horizon[1], horizon[2])
+        // Gear down below 600 m above the ground (approach / on the runway), up in the climb and cruise.
+        val gearDown = (p.onGround || agl < 600.0) && gVbo != 0
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, if (gearDown) gVbo else aVbo)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
+        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
+        GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
+        GLES30.glEnable(GLES30.GL_CULL_FACE); GLES30.glCullFace(GLES30.GL_BACK); GLES30.glFrontFace(GLES30.GL_CCW)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, if (gearDown) gCount else aCount)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisableVertexAttribArray(2)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+
+        // Contrails at cruise (jets above 7,500 m), then the aircraft's lights.
+        updateTrail(p, ax, ay, az, lat0, lon0, tS)
+        drawTrail(lat0, lon0, fov, tS, dayL)
+        drawLights(p, agl, fov, tS, night)
+
+        val dump = dumpTo
+        if (diagOn || dump != null) {
+            if (++diagFrame % 15 == 0 || dump != null) {
+                diag = diagText(p0, p, m, eye, at, fov, nearT, far, g, lat0, lon0)
+                if (diagOn) android.util.Log.i("SpotDiag", diag.replace("\n", " | "))
+            }
+            if (dump != null) { dumpTo = null; dumpFrame(dump) }
+        }
+    }
+
+    /** Everything needed to tell data problems from drawing problems, for one frame. */
+    private fun diagText(p0: SpotView.Pose, p: SpotView.Pose, m: TerrainMesh?, eye: DoubleArray, at: DoubleArray, fov: Double,
+                         near: Float, far: Float, gModel: Double?, lat0: Double, lon0: Double): String {
+        val f = { v: Double? -> if (v == null) "null" else "%.1f".format(java.util.Locale.US, v) }
+        val mx = mPerDegLon(lat0)
+        val eyeLat = lat0 - eye[2] / mPerDegLat; val eyeLon = lon0 + eye[0] / mx
+        val gEyeBil = m?.bilinearM(eyeLat, eyeLon)
+        val gEyeTri = m?.let { triHeight(it, eyeLat, eyeLon) }
+        val sb = StringBuilder()
+        sb.append("CAM ${cam.name} eye x=${f(eye[0])} y(alt m)=${f(eye[1])} z=${f(eye[2])} @ %.5f,%.5f".format(java.util.Locale.US, eyeLat, eyeLon))
+        sb.append("\nTERRAIN under eye: bilinear ${f(gEyeBil)} m, mesh triangle ${f(gEyeTri)} m -> eye AGL ${f(gEyeTri?.let { eye[1] - it })} m")
+        sb.append("\nMODEL reported ${f(p0.altM)} m (${f(p0.altM * 3.28084)} ft) drawn ${f(p.altM)} m, terrain under model ${f(gModel)} m (tri ${f(m?.let { triHeight(it, p.lat, p.lon) })}), onGround flag ${p0.onGround}")
+        sb.append("\nPLANES near ${"%.2f".format(java.util.Locale.US, near)} m far ${far.toInt()} m fov ${f(fov)} view ${width}x$height")
+        if (m != null) sb.append("\nMESH north ${m.north} west ${m.west} n ${m.n} step ${"%.5f".format(java.util.Locale.US, m.step)} h min ${f(m.h.minOrNull()?.toDouble())} max ${f(m.h.maxOrNull()?.toDouble())} m centre %.4f,%.4f".format(java.util.Locale.US, m.lat0, m.lon0))
+        // Where the ground under the model and a point 1 km straight up land on screen (NDC; y>0 = upper half).
+        fun ndc(x: Double, y: Double, z: Double): String {
+            val v = floatArrayOf(x.toFloat(), y.toFloat(), z.toFloat(), 1f); val o = FloatArray(4)
+            Matrix.multiplyMV(o, 0, vp, 0, v, 0)
+            return if (o[3] <= 0f) "behind camera (w=${"%.1f".format(java.util.Locale.US, o[3])})" else "x=%.2f y=%.2f".format(java.util.Locale.US, o[0] / o[3], o[1] / o[3])
+        }
+        val gm = gModel ?: 0.0
+        sb.append("\nSCREEN ground under model ${ndc(at[0], gm, at[2])} · sky point 1 km up ${ndc(at[0], gm + 1000, at[2])}")
+        // Imagery: which texture covers the model, its texel size, and texels per screen pixel there.
+        val dist = sqrt((eye[0] - at[0]).let { it * it } + (eye[1] - at[1]).let { it * it } + (eye[2] - at[2]).let { it * it })
+        val mPerPx = dist * 2 * kotlin.math.tan(Math.toRadians(fov / 2)) / max(1, height)
+        if (m != null && hasSat && satSize > 0) {
+            val mPerTex = m.spanDeg * mPerDegLat / satSize
+            sb.append("\nBASE atlas ${satSize}px over ${"%.2f".format(java.util.Locale.US, m.spanDeg)} deg, ${satCells} cells with imagery, uv %.4f,%.4f, %.1f m/texel, %.2f m/screen px -> %.2f texels/px (mip ~%.1f)".format(
+                java.util.Locale.US, (p.lon - m.west) / m.spanDeg, (m.north - p.lat) / m.spanDeg, mPerTex, mPerPx, mPerPx / mPerTex,
+                max(0.0, ln(mPerPx / mPerTex) / ln(2.0))))
+        } else sb.append("\nBASE atlas none (hasSat=$hasSat)")
+        val d = det
+        if (d != null && detSize > 0) {
+            val u = (p.lon - d.west) / (3.0 / 8); val v = (d.north - p.lat) / (3.0 / 8)
+            val mPerTex = (3.0 / 8) * mPerDegLat / detSize
+            sb.append("\nDETAIL key ${d.key.first}_${d.key.second} ${detSize}px over 0.375 deg, uv %.3f,%.3f inside=%b, %.1f m/texel -> %.2f texels/px (mip ~%.1f), drawn=%b".format(
+                java.util.Locale.US, u, v, u in 0.0..1.0 && v in 0.0..1.0, mPerTex, mPerPx / mPerTex, max(0.0, ln(mPerPx / mPerTex) / ln(2.0)), p.altM < 9000))
+        } else sb.append("\nDETAIL none (key ${detailKey?.let { "${it.first}_${it.second}" }}, retry in ${((detailRetryAt - System.currentTimeMillis()) / 1000).coerceAtMost(9999)} s)")
+        return sb.toString()
+    }
+
+    /** Height of the actual mesh triangle (same split as the index buffer) at a point. */
+    private fun triHeight(m: TerrainMesh, lat: Double, lon: Double): Double? {
+        val r = (m.north - lat) / m.step; val c = (lon - m.west) / m.step
+        if (r < 0 || c < 0 || r >= m.n - 1 || c >= m.n - 1) return null
+        val r0 = floor(r).toInt(); val c0 = floor(c).toInt(); val fr = r - r0; val fc = c - c0
+        fun hh(rr: Int, cc: Int) = max(0f, m.h[rr * m.n + cc]).toDouble()
+        val a = hh(r0, c0); val b = hh(r0, c0 + 1); val dd = hh(r0 + 1, c0); val e = hh(r0 + 1, c0 + 1)
+        return if (fr + fc <= 1.0) a + (b - a) * fc + (dd - a) * fr else e + (dd - e) * (1 - fc) + (b - e) * (1 - fr)
+    }
+
+    /** Saves the frame as PNG plus the diagnostic text (adb pull from Android/data/<package>/files/diag). */
+    private fun dumpFrame(path: String) {
+        runCatching {
+            val buf = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+            GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bmp.copyPixelsFromBuffer(buf)
+            val flip = android.graphics.Matrix().apply { postScale(1f, -1f, width / 2f, height / 2f) }
+            val out = Bitmap.createBitmap(bmp, 0, 0, width, height, flip, false)
+            val text = diag + "\n" + diagData
+            worker.execute {
+                runCatching {
+                    java.io.File("$path.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    java.io.File("$path.txt").writeText(text)
+                }
+                bmp.recycle(); out.recycle()
+            }
+        }
+    }
+
+    // Night keeps the ground readable (moonlit), never crushed to black.
+    private fun dayLight(sunEl: Double) = (0.5 + 0.5 * ((sunEl + 8) / 16).coerceIn(0.0, 1.0)).toFloat()
+
+    /** Zenith and horizon colours: day blue, dusk orange, night dark. */
+    private fun skyColours(sunEl: Double): Pair<FloatArray, FloatArray> {
+        val day = (floatArrayOf(0.20f, 0.42f, 0.78f) to floatArrayOf(0.70f, 0.80f, 0.90f))
+        val dusk = (floatArrayOf(0.16f, 0.20f, 0.40f) to floatArrayOf(0.92f, 0.60f, 0.38f))
+        val night = (floatArrayOf(0.01f, 0.02f, 0.06f) to floatArrayOf(0.05f, 0.07f, 0.13f))
+        fun mix(a: FloatArray, b: FloatArray, f: Float) = FloatArray(3) { a[it] + (b[it] - a[it]) * f }
+        return when {
+            sunEl >= 8 -> day
+            sunEl >= -2 -> { val f = ((8 - sunEl) / 10).toFloat(); mix(day.first, dusk.first, f) to mix(day.second, dusk.second, f) }
+            sunEl >= -10 -> { val f = ((-2 - sunEl) / 8).toFloat(); mix(dusk.first, night.first, f) to mix(dusk.second, night.second, f) }
+            else -> night
+        }
+    }
+
+    private fun drawSky(sky: FloatArray, horizon: FloatArray, p: SpotView.Pose) {
+        Matrix.invertM(inv, 0, vp, 0)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glUseProgram(progSky)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progSky, "uInv"), 1, false, inv, 0)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uZen"), sky[0], sky[1], sky[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uHor"), horizon[0], horizon[1], horizon[2])
+        val sEl = Math.toRadians(p.sunElDeg); val sAz = Math.toRadians(p.sunAzDeg)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    private fun uploadTerrain(m: TerrainMesh) {
+        if (tVbo == 0) { val b = IntArray(2); GLES30.glGenBuffers(2, b, 0); tVbo = b[0]; tIbo = b[1] }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.verts.size * 4, fb(m.verts), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, m.idx.size * 4, ib(m.idx), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        tCount = m.idx.size
+        // A new window: the old imagery no longer lines up until its atlas arrives.
+        if (mesh == null || abs(mesh!!.north - m.north) > 1e-9 || abs(mesh!!.west - m.west) > 1e-9) hasSat = false
+        mesh = m
+        drawnGround = { la, lo -> m.groundM(la, lo) }
+    }
+
+    private var satSize = 0; private var satCells = 0; private var detSize = 0
+    private fun uploadAtlas(b: Bitmap, cells: Int = 0) {
+        satSize = b.width; satCells = cells
+        if (satTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); satTex = t[0] }
+        uploadTexture(satTex, b)
+        hasSat = true
+    }
+
+    private fun uploadDetail(d: Detail) {
+        detSize = d.bmp.width
+        if (detTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); detTex = t[0] }
+        uploadTexture(detTex, d.bmp)
+        det = d
+    }
+
+    /** Trilinear + anisotropic filtering (sharp at the low grazing angles of a chase view). */
+    private fun uploadTexture(tex: Int, b: Bitmap) {
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        if (maxAniso > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, TEXTURE_MAX_ANISOTROPY_EXT, maxAniso.coerceAtMost(16f))
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        b.recycle()
+    }
+
+    private fun buildPlane(s: SpotView.Shape) {
+        // Bundled studio model if present (assets/models/<class>.obj), else the procedural mesh.
+        val (up, src) = AircraftModels.load(ctx, s, gearDown = false)
+        val (down, _) = AircraftModels.load(ctx, s, gearDown = true)
+        modelSource = src
+        // Studio models carry exact light / contrail / wheel anchors in models/<class>_metadata.json.
+        val meta = if (src.startsWith("asset:")) AircraftModels.studioMeta(ctx, s) else null
+        shapeLen = meta?.lengthM ?: PlaneMesh.length(s)
+        lightsAt = meta?.lights ?: PlaneMesh.lights(s)
+        studioGearM = meta?.gearDepthM
+        if (aVbo == 0) { val x = IntArray(2); GLES30.glGenBuffers(2, x, 0); aVbo = x[0]; gVbo = x[1] }
+        if (gVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); gVbo = x[0] }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, up.size * 4, fb(up), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, down.size * 4, fb(down), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        aCount = up.size / 9; gCount = down.size / 9
+        aShape = s
+        trail.clear()
+    }
+
+    /** Sun/moon light colour: white by day, warm at dusk, dim blue moonlight at night. */
+    private fun sunColour(sunEl: Double): FloatArray {
+        val day = floatArrayOf(1.0f, 0.97f, 0.92f); val dusk = floatArrayOf(1.0f, 0.62f, 0.38f); val moon = floatArrayOf(0.30f, 0.36f, 0.52f)
+        fun mix(a: FloatArray, b: FloatArray, f: Double) = FloatArray(3) { (a[it] + (b[it] - a[it]) * f.coerceIn(0.0, 1.0)).toFloat() }
+        return when { sunEl >= 10 -> day; sunEl >= -2 -> mix(dusk, day, (sunEl + 2) / 12); else -> mix(moon, dusk, (sunEl + 10) / 8) }
+    }
+
+    private fun pxPerMetreAtUnitW(fov: Double) = (height / (2.0 * kotlin.math.tan(Math.toRadians(fov) / 2))).toFloat()
+
+    /** Draws point sprites: x y z r g b a size(m) per point, [additive] for lights. */
+    private fun drawPoints(data: FloatArray, matrix: FloatArray, fov: Double, additive: Boolean) {
+        if (data.isEmpty()) return
+        if (ptsVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); ptsVbo = x[0] }
+        GLES30.glUseProgram(progPts)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPts, "uMVP"), 1, false, matrix, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progPts, "uPx"), pxPerMetreAtUnitW(fov))
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ptsVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, fb(data), GLES30.GL_STREAM_DRAW)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 32, 0)
+        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 4, GLES30.GL_FLOAT, false, 32, 12)
+        GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 32, 28)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        if (additive) GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE) else GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, data.size / 8)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    /**
+     * Nav lights (port red, starboard green, tail white), red anti-collision beacons (top/bottom,
+     * alternating 1 Hz), white double-flash wingtip strobes and landing lights below 2,500 m AGL.
+     * Glow sizes are in metres, bigger at night when they matter.
+     */
+    private fun drawLights(p: SpotView.Pose, agl: Double, fov: Double, tS: Double, sunEl: Double) {
+        val L = lightsAt ?: return
+        val nightK = (1.0 - ((sunEl + 4) / 12).coerceIn(0.0, 1.0)).toFloat()   // 0 day .. 1 night
+        val base = L.len / 38f
+        val out = ArrayList<Float>(96)
+        fun put(b: FloatArray, r: Float, g: Float, bl: Float, a: Float, size: Float) {
+            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a; out += size
+        }
+        val nav = (1.4f + 2.6f * nightK) * base
+        put(L.navLeft, 1f, 0.12f, 0.10f, 1f, nav)
+        put(L.navRight, 0.15f, 1f, 0.35f, 1f, nav)
+        put(L.navTail, 1f, 1f, 1f, 0.9f, nav * 0.8f)
+        val beat = tS % 1.0
+        if (beat < 0.12) put(L.beaconTop, 1f, 0.10f, 0.05f, 1f, (2.2f + 3.5f * nightK) * base)
+        if (beat in 0.5..0.62) put(L.beaconBottom, 1f, 0.10f, 0.05f, 1f, (2.2f + 3.5f * nightK) * base)
+        val sb = tS % 1.2
+        if (sb < 0.05 || sb in 0.15..0.20) {
+            put(L.strobeLeft ?: L.navLeft, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            put(L.strobeRight ?: L.navRight, 1f, 1f, 1f, 1f, (3.0f + 5f * nightK) * base)
+            L.strobeTail?.let { put(it, 1f, 1f, 1f, 0.9f, (2.4f + 4f * nightK) * base) }
+        }
+        if (p.onGround || agl < 2500.0) L.landing.forEach { put(it, 1f, 0.97f, 0.88f, 1f, (2.5f + 7f * nightK) * base) }
+        drawPoints(out.toFloatArray(), mvp, fov, additive = true)
+    }
+
+    private fun updateTrail(p: SpotView.Pose, ax: Double, ay: Double, az: Double, lat0: Double, lon0: Double, tS: Double) {
+        while (trail.isNotEmpty() && tS - trail.first()[3] > 18.0) trail.removeFirst()
+        val L = lightsAt ?: return
+        val jet = p.shape != SpotView.Shape.TURBOPROP && p.shape != SpotView.Shape.GA_SINGLE
+        if (!jet || p.onGround || p.altM < 7500.0 || tS - trailLastS < 0.08) return
+        trailLastS = tS
+        val mx = mPerDegLon(lat0)
+        for (e in L.exhausts) {
+            val w = bodyDir(p, doubleArrayOf(e[0].toDouble(), e[1].toDouble(), e[2].toDouble()))
+            val x = ax + w[0]; val y = ay + w[1]; val z = az + w[2]
+            trail.addLast(doubleArrayOf(lat0 - z / mPerDegLat, lon0 + x / mx, y, tS))
+        }
+        while (trail.size > 1200) trail.removeFirst()
+    }
+
+    /** Contrail puffs: thin and bright at the engines, spreading and fading over ~18 s. */
+    private fun drawTrail(lat0: Double, lon0: Double, fov: Double, tS: Double, dayL: Float) {
+        if (trail.isEmpty()) return
+        val mx = mPerDegLon(lat0)
+        val span = lightsAt?.span ?: 35f
+        val out = FloatArray(trail.size * 8); var i = 0
+        for (q in trail) {
+            val age = ((tS - q[3]) / 18.0).toFloat().coerceIn(0f, 1f)
+            val fadeIn = ((tS - q[3]) / 0.6).toFloat().coerceIn(0f, 1f)
+            out[i++] = ((q[1] - lon0) * mx).toFloat(); out[i++] = q[2].toFloat(); out[i++] = (-(q[0] - lat0) * mPerDegLat).toFloat()
+            out[i++] = 0.95f * dayL; out[i++] = 0.96f * dayL; out[i++] = 0.98f * dayL
+            out[i++] = 0.45f * (1f - age) * (1f - age) * fadeIn
+            out[i++] = span * (0.04f + 0.22f * age)
+        }
+        drawPoints(out, vp, fov, additive = false)
+    }
+
+    /** Elliptical soft shadow on the ground under the aircraft (span x length), heading-aligned. */
+    private fun drawShadow(ax: Double, groundM: Double, az: Double, hdg: Double, alpha: Double) {
+        if (alpha <= 0.01) return
+        if (shadowVbo == 0) {
+            val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); shadowVbo = x[0]
+            val q = floatArrayOf(-1f, 0f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, -1f, 0f, -1f, 1f, 0f, 1f, -1f, 0f, 1f)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, shadowVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, q.size * 4, fb(q), GLES30.GL_STATIC_DRAW)
+        }
+        val L = lightsAt
+        Matrix.setIdentityM(tmp, 0)
+        Matrix.translateM(tmp, 0, ax.toFloat(), (groundM + 0.25).toFloat(), az.toFloat())
+        Matrix.rotateM(tmp, 0, (-hdg).toFloat(), 0f, 1f, 0f)
+        Matrix.scaleM(tmp, 0, (L?.span ?: 35f) * 0.5f, 1f, (L?.len ?: 38f) * 0.5f)
+        val m = FloatArray(16); Matrix.multiplyMM(m, 0, vp, 0, tmp, 0)
+        GLES30.glUseProgram(progShadow)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progShadow, "uMVP"), 1, false, m, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progShadow, "uA"), alpha.toFloat())
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, shadowVbo)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    /** Body (x right, y up, z aft) to world offset, same rotation order as the model matrix. */
+    private fun bodyToWorld(p: SpotView.Pose, b: DoubleArray): DoubleArray = bodyDir(p, b)
+    private fun bodyDir(p: SpotView.Pose, b: DoubleArray): DoubleArray {
+        Matrix.setIdentityM(tmp, 0)
+        Matrix.rotateM(tmp, 0, (-p.headingDeg).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(tmp, 0, p.pitchDeg.toFloat(), 1f, 0f, 0f)
+        Matrix.rotateM(tmp, 0, (-p.rollDeg).toFloat(), 0f, 0f, 1f)
+        val v = floatArrayOf(b[0].toFloat(), b[1].toFloat(), b[2].toFloat(), 0f); val o = FloatArray(4)
+        Matrix.multiplyMV(o, 0, tmp, 0, v, 0)
+        return doubleArrayOf(o[0].toDouble(), o[1].toDouble(), o[2].toDouble())
+    }
+
+    fun release() { worker.shutdownNow(); detailWorker.shutdownNow(); airport.release() }
+
+    private fun fb(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
+    private fun ib(a: IntArray): IntBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(a); position(0) }
+
+    private fun shader(type: Int, src: String): Int {
+        val s = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(s, src); GLES30.glCompileShader(s)
+        val ok = IntArray(1); GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) { status = "Shader: " + GLES30.glGetShaderInfoLog(s).take(120) }
+        return s
+    }
+    private fun program(vs: String, fs: String): Int {
+        val p = GLES30.glCreateProgram()
+        GLES30.glAttachShader(p, shader(GLES30.GL_VERTEX_SHADER, vs)); GLES30.glAttachShader(p, shader(GLES30.GL_FRAGMENT_SHADER, fs))
+        GLES30.glBindAttribLocation(p, 0, "aPos"); GLES30.glBindAttribLocation(p, 1, "aCol"); GLES30.glBindAttribLocation(p, 2, "aNrm")
+        GLES30.glBindAttribLocation(p, 2, "aUv"); GLES30.glBindAttribLocation(p, 3, "aShade")
+        GLES30.glBindAttribLocation(p, 3, "aSize")
+        GLES30.glLinkProgram(p)
+        return p
+    }
+
+    companion object {
+        /** Terrain height (m) as the 3D view last drew it, for the APPROACH DEMO's glide path; null before any mesh. */
+        @Volatile var drawnGround: ((Double, Double) -> Double?)? = null
+        /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
+        private const val VS = 9
+        private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+        private const val MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
+        private const val TERRAIN_VS = """#version 300 es
+in vec3 aPos; in vec3 aCol; in vec2 aUv; in float aShade;
+uniform mat4 uVP; uniform vec3 uEye;
+out vec3 vCol; out float vDist; out vec2 vUv; out float vShade; out vec2 vXz;
+void main() {
+  vec2 d = aPos.xz - uEye.xz;
+  float dd = dot(d, d);
+  vec3 p = vec3(aPos.x, aPos.y - dd / 12742000.0, aPos.z);
+  vCol = aCol; vDist = length(p - uEye); vUv = aUv; vShade = aShade; vXz = aPos.xz;
+  gl_Position = uVP * vec4(p, 1.0);
+}"""
+        private const val TERRAIN_FS = """#version 300 es
+precision highp float;
+in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
+uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
+uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;
+out vec4 o;
+// Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
+vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
+void main() {
+  vec3 c = vCol;
+  if (uHasSat > 0.5) {
+    // Strong magnification (a low camera over ~200 m/texel base imagery) smeared texels into stripes:
+    // there the base imagery is sampled from a coarser mip level, i.e. soft colour instead of streaks.
+    vec2 dUv = fwidth(vUv) * vec2(textureSize(uSat, 0));
+    float texPerPx = max(max(dUv.x, dUv.y), 1e-4);
+    float lod = clamp(-log2(texPerPx) * 0.5 - 1.0, 0.0, 4.0);
+    vec3 t = texPerPx < 0.25 ? textureLod(uSat, vUv, lod).rgb : texture(uSat, vUv).rgb;
+    // Black = no imagery (sea, masked cloud/snow): keep the elevation colour there.
+    float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b)));
+    c = mix(vCol, sat(t), k);
+  }
+  if (uHasDet > 0.5) {
+    vec2 u = (vXz - uDetRect.xy) * uDetRect.zw;
+    // Same treatment as the base imagery: a low, narrow tower view magnifies 13.5 m texels into streaks.
+    // (Derivatives taken outside the branch: they are undefined in non-uniform control flow.)
+    vec2 dD = fwidth(u) * vec2(textureSize(uDet, 0));
+    float dPerPx = max(max(dD.x, dD.y), 1e-4);
+    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) {
+      vec3 t = dPerPx < 0.25 ? textureLod(uDet, u, clamp(-log2(dPerPx) * 0.5 - 1.0, 0.0, 4.0)).rgb : texture(uDet, u).rgb;
+      float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
+      float k = smoothstep(0.02, 0.05, max(t.r, max(t.g, t.b))) * smoothstep(0.0, 0.04, e);
+      c = mix(c, sat(t), k);
+    }
+  }
+  float f = 1.0 - exp(-vDist / uFog);
+  o = vec4(mix(c * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);
+}"""
+        private const val PLANE_VS = """#version 300 es
+in vec3 aPos; in vec3 aCol; in vec3 aNrm;
+uniform mat4 uMVP; uniform mat4 uModel;
+out vec3 vCol; out vec3 vN; out vec3 vW;
+void main() { vCol = aCol; vN = mat3(uModel) * aNrm; vW = (uModel * vec4(aPos, 1.0)).xyz; gl_Position = uMVP * vec4(aPos, 1.0); }"""
+        // Blinn-Phong with a hemisphere sky/ground ambient, Fresnel-ish rim and a metallic highlight.
+        // highp: vW and uEye are tens of km from the grid origin; in mediump (fp16 on Adreno) their difference was
+        // noise, so the view-dependent fill/rim went black-centred with hot edges at night (Fold, builds 232-240).
+        private const val PLANE_FS = """#version 300 es
+precision highp float;
+in vec3 vCol; in vec3 vN; in vec3 vW;
+uniform vec3 uSun; uniform float uLight; uniform vec3 uEye; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uHor;
+uniform float uFlood;
+out vec4 o;
+void main() {
+  vec3 n = normalize(vN);
+  if (!gl_FrontFacing) n = -n;
+  vec3 l = normalize(uSun);
+  vec3 v = normalize(uEye - vW);
+  vec3 h = normalize(l + v);
+  float diff = max(dot(n, l), 0.0);
+  vec3 ground = vec3(0.32, 0.29, 0.25) * uLight;
+  vec3 hemi = mix(ground, mix(uHor, uSky, 0.5), n.y * 0.5 + 0.5);
+  float lum = dot(vCol, vec3(0.299, 0.587, 0.114));
+  float shininess = mix(140.0, 48.0, lum);          // glass/metal tighter, paint broader
+  float specK = mix(0.9, 0.45, lum);
+  float spec = pow(max(dot(n, h), 0.0), shininess) * specK * step(0.0, diff);
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.22;
+  // Camera-side fill (a spotter's view against the sun was a black silhouette in TOWER).
+  float fill = max(dot(n, v), 0.0) * 0.30;
+  vec3 c = vCol * (hemi * 0.62 + uSunCol * diff * 0.80 + vec3(fill) + vec3(uFlood)) + uSunCol * spec + uHor * rim;
+  o = vec4(c * mix(0.75, 1.0, uLight), 1.0);
+}"""
+        private const val PTS_VS = """#version 300 es
+in vec3 aPos; in vec4 aCol; in float aSize;
+uniform mat4 uMVP; uniform float uPx;
+out vec4 vCol;
+void main() { vCol = aCol; gl_Position = uMVP * vec4(aPos, 1.0); gl_PointSize = clamp(aSize * uPx / max(gl_Position.w, 0.1), 1.5, 220.0); }"""
+        // Soft round sprite: bright core with a gaussian halo.
+        private const val PTS_FS = """#version 300 es
+precision mediump float;
+in vec4 vCol; out vec4 o;
+void main() {
+  vec2 d = gl_PointCoord * 2.0 - 1.0; float r2 = dot(d, d);
+  if (r2 > 1.0) discard;
+  float a = exp(-r2 * 4.0) + 0.6 * exp(-r2 * 40.0);
+  o = vec4(vCol.rgb, vCol.a * clamp(a, 0.0, 1.0));
+}"""
+        private const val SHADOW_VS = """#version 300 es
+in vec3 aPos; uniform mat4 uMVP; out vec2 vUv;
+void main() { vUv = aPos.xz; gl_Position = uMVP * vec4(aPos, 1.0); }"""
+        private const val SHADOW_FS = """#version 300 es
+precision mediump float;
+in vec2 vUv; uniform float uA; out vec4 o;
+void main() { float r = length(vUv); o = vec4(0.0, 0.0, 0.0, uA * (1.0 - smoothstep(0.25, 1.0, r))); }"""
+        private const val SKY_VS = """#version 300 es
+out vec2 vNdc;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+  vNdc = p; gl_Position = vec4(p, 0.999, 1.0);
+}"""
+        private const val SKY_FS = """#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform mat4 uInv; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uSun;
+out vec4 o;
+void main() {
+  vec4 a = uInv * vec4(vNdc, -1.0, 1.0); vec4 b = uInv * vec4(vNdc, 1.0, 1.0);
+  vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
+  float e = clamp(d.y, -0.2, 1.0);
+  vec3 c = e > 0.0 ? mix(uHor, uZen, pow(e, 0.55)) : uHor * (1.0 + e);
+  // Aerial haze: a bright, slightly sun-tinted band hugging the horizon.
+  float sunSide = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0);
+  c = mix(c, uHor * 1.06 + vec3(0.06, 0.04, 0.0) * sunSide * step(-0.1, uSun.y), exp(-abs(e) * 18.0) * 0.55);
+  float s = max(dot(d, normalize(uSun)), 0.0);
+  c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 1.5 + pow(s, 12.0) * 0.18) * step(-0.05, uSun.y);
+  o = vec4(c, 1.0);
+}"""
+    }
+}

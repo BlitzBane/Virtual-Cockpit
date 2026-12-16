@@ -1,0 +1,429 @@
+package com.adityaapte.virtualcockpit.navmath
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** One airport feature for the 3D scene (an OpenStreetMap aeroway / building way). */
+class AirportPart(
+    val kind: String,
+    val pts: List<Pair<Double, Double>>,
+    val closed: Boolean,
+    val widthM: Double? = null,
+    val heightM: Double? = null,
+    val ref: String? = null,
+)
+
+/**
+ * Synthetic-vision airport geometry from OpenStreetMap ground data: runway and taxiway ribbons, apron
+ * polygons and extruded buildings, draped on the terrain mesh, plus runway / taxiway light positions.
+ * Markings are not geometry: each vertex carries along/across coordinates so the shader paints ICAO
+ * markings (designators, threshold keys, aiming point, touchdown zone, centre lines).
+ *
+ * Local frame as the spot view: x = east, y = up, z = south (metres) from [lat0]/[lon0].
+ * Vertex layout ([STRIDE] floats): x y z, nx ny nz, s t L W, kind, code.
+ *  - runway: s = metres right of the centre line (facing +t), t = metres from the first end, L = length,
+ *    W = width, code = designators (see [designatorCode]).
+ *  - taxiway: s, t as runway, W = width. apron: s = t = 0.
+ *  - wall: s = metres along the wall, t = metres above the base, L = building height, W = building class.
+ *  - roof: t = building height, L = height, W = class.
+ */
+object AirportMesh {
+    const val STRIDE = 12
+    const val K_RUNWAY = 0f
+    const val K_TAXI = 1f
+    const val K_APRON = 2f
+    const val K_WALL = 3f
+    const val K_ROOF = 4f
+
+    /** Building classes for the shader. */
+    const val B_TERMINAL = 0f
+    const val B_HANGAR = 1f
+    const val B_OTHER = 2f
+    const val B_TOWER = 3f
+
+    /**
+     * A kit model placed in the scene ([id] from the asset manifest). Position in local metres (y = ground),
+     * [yawDeg] for a rotation about +y (OpenGL sense), applied after moving the asset's design origin to
+     * the point. A PAPI unit has its setting angle [papiDeg] (> 0) and faces the approach along [fx]/[fz].
+     */
+    class Prop(val id: String, val x: Double, val y: Double, val z: Double, val yawDeg: Double,
+               val papiDeg: Double = 0.0, val fx: Double = 0.0, val fz: Double = 0.0)
+
+    /** Built scene: [verts] with pavement first ([flatVerts] of them, painter's order), then buildings. */
+    class Built(val verts: FloatArray, val flatVerts: Int, val lights: FloatArray, val runways: Int, val buildings: Int,
+                val props: List<Prop> = emptyList()) {
+        val vertexCount get() = verts.size / STRIDE
+    }
+
+    private const val M_PER_DEG_LAT = 110_574.0
+    private const val LIFT_APRON = 0.35f
+    private const val LIFT_TAXI = 0.45f
+    private const val LIFT_RWY = 0.55f
+
+    fun build(parts: List<AirportPart>, lat0: Double, lon0: Double, ground: (Double, Double) -> Double?): Built {
+        val mx = 111_320.0 * cos(Math.toRadians(lat0))
+        fun x(lon: Double) = (lon - lon0) * mx
+        fun z(lat: Double) = -(lat - lat0) * M_PER_DEG_LAT
+        fun latOf(zz: Double) = lat0 - zz / M_PER_DEG_LAT
+        fun lonOf(xx: Double) = lon0 + xx / mx
+        // Field elevation fallback for points outside the terrain grid: median of what is inside.
+        val hs = parts.flatMap { p -> p.pts.mapNotNull { ground(it.first, it.second) } }.sorted()
+        val field = if (hs.isEmpty()) 0.0 else hs[hs.size / 2]
+        fun gy(xx: Double, zz: Double) = ground(latOf(zz), lonOf(xx)) ?: field
+
+        val aprons = FloatList(); val taxis = FloatList(); val rwys = FloatList(); val bldg = FloatList(); val lights = FloatList()
+        var nRwy = 0; var nBldg = 0
+        val props = ArrayList<Prop>()
+        // Runways first: towers face them, windsocks and PAPIs need them.
+        class Rwy(val xz: List<Pair<Double, Double>>, val w: Double, val bearing: Double) {
+            val len = hypot(xz.last().first - xz.first().first, xz.last().second - xz.first().second)
+        }
+        val rwyList = parts.filter { it.kind == "runway" && !it.closed && it.pts.size >= 2 }.map { p ->
+            Rwy(p.pts.map { x(it.second) to z(it.first) }, p.widthM ?: 45.0, bearingDeg(p.pts.first(), p.pts.last()))
+        }
+        val main = rwyList.maxByOrNull { it.len }
+        for (r in rwyList) papis(props, r.xz, r.w, ::gy)
+
+        for (p in parts) {
+            val k = p.kind
+            val xz = p.pts.map { x(it.second) to z(it.first) }
+            when {
+                k == "runway" && !p.closed && xz.size >= 2 -> {
+                    val w = p.widthM ?: 45.0
+                    val code = designatorCode(p.ref, bearingDeg(p.pts.first(), p.pts.last()))
+                    ribbon(rwys, xz, w, K_RUNWAY, code, LIFT_RWY, ::gy, joints = false)
+                    runwayLights(lights, xz, w, ::gy)
+                    nRwy++
+                }
+                (k == "taxiway" || k == "taxilane") && !p.closed && xz.size >= 2 -> {
+                    val w = p.widthM ?: if (k == "taxilane") 12.0 else 18.0
+                    ribbon(taxis, xz, w, K_TAXI, 0f, LIFT_TAXI, ::gy, joints = true)
+                    taxiLights(lights, xz, ::gy)
+                }
+                p.closed && xz.size >= 4 && k in AREA_KINDS -> polygon(aprons, xz.dropLast(1), LIFT_APRON, ::gy)
+                k in TOWER_KINDS && xz.isNotEmpty() -> {
+                    // A kit control tower at the outline's centre (or the node), facing the nearest runway.
+                    val ring = if (p.closed && xz.size > 1) xz.dropLast(1) else xz
+                    val cx = ring.sumOf { it.first } / ring.size; val cz = ring.sumOf { it.second } / ring.size
+                    val tgt = rwyList.minByOrNull { r -> hypot(r.xz.sumOf { it.first } / r.xz.size - cx, r.xz.sumOf { it.second } / r.xz.size - cz) }
+                    val b = tgt?.let { r -> Math.toDegrees(atan2(r.xz.sumOf { it.first } / r.xz.size - cx, -(r.xz.sumOf { it.second } / r.xz.size - cz))) } ?: 0.0
+                    props += Prop("control_tower_a", cx, ring.minOf { gy(it.first, it.second) }, cz, 180.0 - b)
+                }
+                k == "windsock" && xz.size == 1 -> {
+                    // No live wind in the scene yet: every sock streams along the main runway (from its first end).
+                    val w = main?.bearing ?: 0.0
+                    props += Prop("windsock", xz[0].first, gy(xz[0].first, xz[0].second), xz[0].second, 90.0 - w)
+                }
+                p.closed && xz.size >= 4 && k in BUILDING_KINDS -> {
+                    val cls = when (k) { "terminal" -> B_TERMINAL; "hangar" -> B_HANGAR; "tower", "control_tower" -> B_TOWER; else -> B_OTHER }
+                    val h = p.heightM ?: when (cls) { B_TERMINAL -> 18.0; B_HANGAR -> 16.0; B_TOWER -> 40.0; else -> 9.0 }
+                    if (extrude(bldg, xz.dropLast(1), h, cls, (nBldg % 2).toFloat(), ::gy)) nBldg++
+                }
+            }
+        }
+        val flat = aprons.size + taxis.size + rwys.size
+        val all = FloatArray(flat + bldg.size)
+        var o = 0
+        for (l in listOf(aprons, taxis, rwys, bldg)) { l.copyInto(all, o); o += l.size }
+        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props)
+    }
+
+    private val AREA_KINDS = setOf("apron", "helipad", "taxiway", "taxilane", "runway", "stopway", "blast_pad")
+    private val BUILDING_KINDS = setOf("terminal", "hangar", "building")
+    private val TOWER_KINDS = setOf("tower", "control_tower")
+
+    /** Initial great-circle-ish bearing (deg true) from a to b; fine over a runway's length. */
+    fun bearingDeg(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
+        val dy = b.first - a.first
+        val dx = (b.second - a.second) * cos(Math.toRadians((a.first + b.first) / 2))
+        return (Math.toDegrees(atan2(dx, dy)) + 360.0) % 360.0
+    }
+
+    /**
+     * Runway designators packed in one float: (letterA * 4 + letterB) * 10000 + numberA * 100 + numberB,
+     * A = the end at t = 0 (the way's first point, landing towards [bearing]), letters 0 none, 1 L, 2 C, 3 R.
+     * 0 when the ref cannot be read (then the shader paints no designators).
+     */
+    fun designatorCode(ref: String?, bearing: Double): Float {
+        val ends = Regex("""(\d{1,2})\s*([LCR])?""").findAll(ref?.uppercase() ?: return 0f).map { m ->
+            (m.groupValues[1].toInt()) to when (m.groupValues[2]) { "L" -> 1; "C" -> 2; "R" -> 3; else -> 0 }
+        }.filter { it.first in 1..36 }.toList()
+        if (ends.isEmpty()) return 0f
+        var a = ends[0]
+        // The second end: from the ref, else the reciprocal (swapped letter).
+        var b = ends.getOrNull(1) ?: (((a.first + 17) % 36) + 1) to when (a.second) { 1 -> 3; 3 -> 1; else -> a.second }
+        fun diff(n: Int) = abs(((n * 10.0 - bearing + 540.0) % 360.0) - 180.0)
+        if (diff(a.first) > diff(b.first)) { val t = a; a = b; b = t }
+        return ((a.second * 4 + b.second) * 10000 + a.first * 100 + b.first).toFloat()
+    }
+
+    // ---------- geometry ----------
+
+    private class FloatList {
+        var a = FloatArray(1024); var size = 0
+        fun add(v: Float) { if (size == a.size) a = a.copyOf(size * 2); a[size++] = v }
+        fun copyInto(dst: FloatArray, at: Int) = System.arraycopy(a, 0, dst, at, size)
+        fun toArray() = a.copyOf(size)
+    }
+
+    private fun FloatList.vert(x: Double, y: Double, z: Double, nx: Float, ny: Float, nz: Float,
+                               s: Double, t: Double, l: Double, w: Double, kind: Float, code: Float) {
+        add(x.toFloat()); add(y.toFloat()); add(z.toFloat()); add(nx); add(ny); add(nz)
+        add(s.toFloat()); add(t.toFloat()); add(l.toFloat()); add(w.toFloat()); add(kind); add(code)
+    }
+
+    /** Pavement ribbon along a polyline, cut every <= 40 m so it follows the terrain triangles. */
+    private fun ribbon(out: FloatList, xz: List<Pair<Double, Double>>, w: Double, kind: Float, code: Float, lift: Float,
+                       gy: (Double, Double) -> Double, joints: Boolean) {
+        val total = (1 until xz.size).sumOf { hypot(xz[it].first - xz[it - 1].first, xz[it].second - xz[it - 1].second) }
+        if (total < 1.0) return
+        var t0 = 0.0
+        val h = w / 2
+        for (i in 1 until xz.size) {
+            val (ax, az) = xz[i - 1]; val (bx, bz) = xz[i]
+            val len = hypot(bx - ax, bz - az)
+            if (len < 0.01) continue
+            val dx = (bx - ax) / len; val dz = (bz - az) / len
+            val rx = -dz; val rz = dx            // right of travel (x east, z south, y up)
+            val n = max(1, (len / 40.0).roundToInt())
+            for (j in 0 until n) {
+                val f0 = j.toDouble() / n; val f1 = (j + 1.0) / n
+                val x0 = ax + dx * len * f0; val z0 = az + dz * len * f0
+                val x1 = ax + dx * len * f1; val z1 = az + dz * len * f1
+                val ta = t0 + len * f0; val tb = t0 + len * f1
+                val lx0 = x0 - rx * h; val lz0 = z0 - rz * h; val rx0 = x0 + rx * h; val rz0 = z0 + rz * h
+                val lx1 = x1 - rx * h; val lz1 = z1 - rz * h; val rx1 = x1 + rx * h; val rz1 = z1 + rz * h
+                val yl0 = gy(lx0, lz0) + lift; val yr0 = gy(rx0, rz0) + lift
+                val yl1 = gy(lx1, lz1) + lift; val yr1 = gy(rx1, rz1) + lift
+                out.vert(lx0, yl0, lz0, 0f, 1f, 0f, -h, ta, total, w, kind, code)
+                out.vert(rx0, yr0, rz0, 0f, 1f, 0f, h, ta, total, w, kind, code)
+                out.vert(rx1, yr1, rz1, 0f, 1f, 0f, h, tb, total, w, kind, code)
+                out.vert(lx0, yl0, lz0, 0f, 1f, 0f, -h, ta, total, w, kind, code)
+                out.vert(rx1, yr1, rz1, 0f, 1f, 0f, h, tb, total, w, kind, code)
+                out.vert(lx1, yl1, lz1, 0f, 1f, 0f, -h, tb, total, w, kind, code)
+            }
+            t0 += len
+            // Round fill at an inner joint, so bends have no notch; centre s = 0 keeps the centre line joined.
+            if (joints && i < xz.size - 1) {
+                val cy = gy(bx, bz) + lift - 0.02
+                val seg = 10
+                for (q in 0 until seg) {
+                    val a0 = q * 2 * Math.PI / seg; val a1 = (q + 1) * 2 * Math.PI / seg
+                    val px0 = bx + cos(a0) * h; val pz0 = bz + sin(a0) * h
+                    val px1 = bx + cos(a1) * h; val pz1 = bz + sin(a1) * h
+                    out.vert(bx, cy, bz, 0f, 1f, 0f, 0.0, t0, total, w, kind, code)
+                    out.vert(px0, gy(px0, pz0) + lift - 0.02, pz0, 0f, 1f, 0f, h, t0, total, w, kind, code)
+                    out.vert(px1, gy(px1, pz1) + lift - 0.02, pz1, 0f, 1f, 0f, h, t0, total, w, kind, code)
+                }
+            }
+        }
+    }
+
+    /** Flat area (apron, helipad, runway mapped as an area) draped at its corner heights. */
+    private fun polygon(out: FloatList, ring: List<Pair<Double, Double>>, lift: Float, gy: (Double, Double) -> Double) {
+        val tri = earClip(ring) ?: return
+        for (i in tri) {
+            val (x, z) = ring[i]
+            out.vert(x, gy(x, z) + lift, z, 0f, 1f, 0f, 0.0, 0.0, 0.0, 0.0, K_APRON, 0f)
+        }
+    }
+
+    /** Extruded building: walls from the lowest ground under it, flat roof at that + [h]. */
+    private fun extrude(out: FloatList, ring0: List<Pair<Double, Double>>, h: Double, cls: Float, style: Float,
+                        gy: (Double, Double) -> Double): Boolean {
+        if (ring0.size < 3) return false
+        val ring = if (signedArea(ring0) < 0) ring0.reversed() else ring0   // counter-clockwise seen from above
+        val tri = earClip(ring) ?: return false
+        val base = ring.minOf { gy(it.first, it.second) }
+        val top = base + h
+        for (i in tri) out.vert(ring[i].first, top, ring[i].second, 0f, 1f, 0f, 0.0, h, h, cls.toDouble(), K_ROOF, style)
+        var along = 0.0
+        for (i in ring.indices) {
+            val (ax, az) = ring[i]; val (bx, bz) = ring[(i + 1) % ring.size]
+            val len = hypot(bx - ax, bz - az)
+            if (len < 0.01) continue
+            // Ring is counter-clockwise on the map (north up), so the outward normal is to the right of travel.
+            val nx = (-(bz - az) / len).toFloat(); val nz = ((bx - ax) / len).toFloat()
+            val s0 = along; val s1 = along + len
+            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, base - 0.5, bz, nx, 0f, nz, s1, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, style)
+            out.vert(ax, base - 0.5, az, nx, 0f, nz, s0, -0.5, h, cls.toDouble(), K_WALL, style)
+            out.vert(bx, top, bz, nx, 0f, nz, s1, h, h, cls.toDouble(), K_WALL, style)
+            out.vert(ax, top, az, nx, 0f, nz, s0, h, h, cls.toDouble(), K_WALL, style)
+            along = s1
+        }
+        return true
+    }
+
+    /** Shoelace area on the map (u = x east, v = -z north), positive for counter-clockwise rings. */
+    fun signedArea(r: List<Pair<Double, Double>>): Double {
+        var a = 0.0
+        for (i in r.indices) {
+            val (x1, z1) = r[i]; val (x2, z2) = r[(i + 1) % r.size]
+            // Map view coordinates: u = x, v = -z (north up).
+            a += x1 * (-z2) - x2 * (-z1)
+        }
+        return a / 2
+    }
+
+    /** Ear clipping in map view (u = x, v = -z). Returns triangle indices or null for a broken ring. */
+    fun earClip(ring: List<Pair<Double, Double>>): IntArray? {
+        val n = ring.size
+        if (n < 3) return null
+        val u = DoubleArray(n) { ring[it].first }; val v = DoubleArray(n) { -ring[it].second }
+        val idx = ArrayList<Int>((0 until n).toList())
+        var area = 0.0
+        for (i in 0 until n) { val j = (i + 1) % n; area += u[i] * v[j] - u[j] * v[i] }
+        if (abs(area) < 1e-6) return null
+        if (area < 0) idx.reverse()
+        val out = ArrayList<Int>((n - 2) * 3)
+        fun cross(a: Int, b: Int, c: Int) = (u[b] - u[a]) * (v[c] - v[a]) - (v[b] - v[a]) * (u[c] - u[a])
+        fun inside(p: Int, a: Int, b: Int, c: Int) =
+            cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
+        var guard = 0
+        while (idx.size > 3 && guard < n * n) {
+            guard++
+            var clipped = false
+            for (i in idx.indices) {
+                val a = idx[(i + idx.size - 1) % idx.size]; val b = idx[i]; val c = idx[(i + 1) % idx.size]
+                if (cross(a, b, c) <= 1e-9) continue
+                var ok = true
+                for (p in idx) if (p != a && p != b && p != c && inside(p, a, b, c)) { ok = false; break }
+                if (!ok) continue
+                out += a; out += b; out += c
+                idx.removeAt(i); clipped = true; break
+            }
+            if (!clipped) {
+                // Self-intersecting or degenerate rest: drop the flattest vertex and go on.
+                var worst = 0; var wv = Double.MAX_VALUE
+                for (i in idx.indices) {
+                    val a = idx[(i + idx.size - 1) % idx.size]; val c = idx[(i + 1) % idx.size]
+                    val cr = abs(cross(a, idx[i], c)); if (cr < wv) { wv = cr; worst = i }
+                }
+                idx.removeAt(worst)
+            }
+        }
+        if (idx.size == 3 && cross(idx[0], idx[1], idx[2]) > 0) { out += idx[0]; out += idx[1]; out += idx[2] }
+        return if (out.isEmpty()) null else out.toIntArray()
+    }
+
+    // ---------- lights (x y z r g b a size-metres, as the renderer's point sprites) ----------
+
+    private fun FloatList.light(x: Double, y: Double, z: Double, r: Float, g: Float, b: Float, size: Float) {
+        add(x.toFloat()); add(y.toFloat()); add(z.toFloat()); add(r); add(g); add(b); add(1f); add(size)
+    }
+
+    /** Edge lights every 60 m, centre line every 30 m (runways >= 40 m wide), green thresholds, red ends. */
+    private fun runwayLights(out: FloatList, xz: List<Pair<Double, Double>>, w: Double, gy: (Double, Double) -> Double) {
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        if (len < 200) return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len; val rx = -dz; val rz = dx
+        val h = w / 2 + 1.5
+        fun at(t: Double, s: Double): Triple<Double, Double, Double> {
+            val x = ax + dx * t + rx * s; val z = az + dz * t + rz * s
+            return Triple(x, gy(x, z) + 1.2, z)
+        }
+        val nEdge = (len / 60).toInt()
+        for (i in 0..nEdge) {
+            val t = len * i / nEdge
+            for (side in listOf(-h, h)) { val (x, y, z) = at(t, side); out.light(x, y, z, 1f, 0.95f, 0.8f, 2.5f) }
+        }
+        if (w >= 40) {
+            val nC = (len / 30).toInt()
+            for (i in 1 until nC) { val t = len * i / nC; val (x, y, z) = at(t, 0.0); out.light(x, y, z, 1f, 1f, 0.95f, 1.6f) }
+        }
+        var s = -w / 2
+        while (s <= w / 2 + 0.1) {
+            run { val (x, y, z) = at(-1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
+            run { val (x, y, z) = at(len + 1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
+            s += 3.0
+        }
+    }
+
+    /**
+     * PAPI on the left of each landing direction, abeam the aiming point: four units 15 m from the edge,
+     * 9 m apart, set at 3.5, 3.17, 2.83 and 2.5 deg from the runway side out (on a 3 deg path: two red,
+     * two white). Runways under 1,200 m get none.
+     */
+    private fun papis(out: MutableList<Prop>, xz: List<Pair<Double, Double>>, w: Double, gy: (Double, Double) -> Double) {
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        if (len < 1200) return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len; val rx = -dz; val rz = dx
+        val ap = if (len >= 2400) 400.0 else 300.0
+        val set = doubleArrayOf(3.5, 3.0 + 1.0 / 6, 2.0 + 5.0 / 6, 2.5)
+        for (end in 0..1) {
+            // End 0 lands towards +t: left is -s; end 1 lands towards -t: left is +s.
+            val t = if (end == 0) ap else len - ap
+            val side = if (end == 0) -1.0 else 1.0
+            val fx = if (end == 0) -dx else dx; val fz = if (end == 0) -dz else dz   // facing the approach
+            val yaw = Math.toDegrees(atan2(fx, fz))   // rotates the asset's +z front onto (fx, fz)
+            for (i in 0..3) {
+                val s = side * (w / 2 + 15.0 + 9.0 * i)
+                val x = ax + dx * t + rx * s; val z = az + dz * t + rz * s
+                out += Prop("papi_unit", x, gy(x, z), z, yaw, set[i], fx, fz)
+            }
+        }
+    }
+
+    /**
+     * Reference height (metres, same frame) that puts an eye [eyeAboveRefM] above it on the [deg] glide path to
+     * the PAPI of the runway the point [x]/[z] is lined up with, or null when no PAPI is lined up. Measured from
+     * the PAPI box itself (its ground and its position along the runway), so a demo flying it reads
+     * 2 red / 2 white all the way down. Keeps working just past the units (along down to -150 m) so the
+     * flare does not jump.
+     */
+    fun glideRefAltM(props: List<Prop>, x: Double, z: Double, eyeAboveRefM: Double = 4.0, deg: Double = 3.0): Double? {
+        var best: Prop? = null; var bestAlong = Double.MAX_VALUE
+        for (p in props) {
+            if (p.papiDeg <= 0) continue
+            val vx = x - p.x; val vz = z - p.z
+            val along = vx * p.fx + vz * p.fz
+            val cross = kotlin.math.abs(vx * -p.fz + vz * p.fx)
+            if (along < -150 || along > 15_000 || cross > 150 + 0.15 * kotlin.math.abs(along)) continue
+            if (along < bestAlong) { bestAlong = along; best = p }
+        }
+        val p = best ?: return null
+        return p.y + 0.5 + bestAlong * kotlin.math.tan(Math.toRadians(deg)) - eyeAboveRefM
+    }
+
+    /** Local metres of [lat]/[lon] in the frame [build] used with origin [lat0]/[lon0]: (x east, z south). */
+    fun localXZ(lat0: Double, lon0: Double, lat: Double, lon: Double): Pair<Double, Double> =
+        (lon - lon0) * 111_320.0 * cos(Math.toRadians(lat0)) to -(lat - lat0) * M_PER_DEG_LAT
+
+    /**
+     * What a PAPI unit shows to an eye at local [ex]/[ey]/[ez] (metres, same frame as the prop): true white
+     * (eye above the unit's setting angle), false red, null when the eye is behind the unit, closer than
+     * 30 m or beyond 15 km along its axis. The lamp centre is 0.5 m above the unit's ground point.
+     */
+    fun papiWhite(p: Prop, ex: Double, ey: Double, ez: Double): Boolean? {
+        if (p.papiDeg <= 0) return null
+        val vx = ex - p.x; val vz = ez - p.z; val vy = ey - (p.y + 0.5)
+        val along = vx * p.fx + vz * p.fz
+        if (along < 30 || along > 15_000) return null
+        return Math.toDegrees(atan2(vy, along)) > p.papiDeg
+    }
+
+    /** Green taxiway centre-line lights every 30 m. */
+    private fun taxiLights(out: FloatList, xz: List<Pair<Double, Double>>, gy: (Double, Double) -> Double) {
+        var carry = 0.0
+        for (i in 1 until xz.size) {
+            val (ax, az) = xz[i - 1]; val (bx, bz) = xz[i]
+            val len = hypot(bx - ax, bz - az)
+            var t = 30.0 - carry
+            while (t < len) {
+                val f = t / len; val x = ax + (bx - ax) * f; val z = az + (bz - az) * f
+                out.light(x, gy(x, z) + 0.8, z, 0.25f, 1f, 0.4f, 1.3f)
+                t += 30.0
+            }
+            carry = (carry + len) % 30.0
+        }
+    }
+}

@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,14 +25,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.MountMode
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
 import com.adityaapte.virtualcockpit.navmath.HeadingMode
 
-private enum class SettingsPage { MAIN, OFFLINE }
+private enum class SettingsPage { MAIN, OFFLINE, RECORDINGS }
 
 @Composable
 fun SettingsScreen(
@@ -43,12 +49,12 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    if (page == SettingsPage.RECORDINGS) {
+        RecordingsScreen(nav = nav, flight = flight, onClose = { page = SettingsPage.MAIN }, modifier = modifier)
+        return
+    }
     if (page == SettingsPage.OFFLINE) {
-        OfflineSettingsScreen(
-            modifier = modifier.fillMaxSize(),
-            styleUri = offlineStyleUri,
-            onClose = { page = SettingsPage.MAIN }
-        )
+        BasemapPacksScreen(onClose = { page = SettingsPage.MAIN }, modifier = modifier.fillMaxSize())
         return
     }
 
@@ -70,116 +76,182 @@ fun SettingsScreen(
     ) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("SETTINGS", color = Av.text, fontSize = 20.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold)
+            Text("SETTINGS", color = Av.text, style = AvType.title)
+            Text(versionText, color = Av.muted, style = AvType.telemetrySmall)
 
-            Section("ALTITUDE SOURCE")
-            ChoiceRow(
-                listOf(AltitudeMode.AUTO to "AUTO", AltitudeMode.BARO to "BARO", AltitudeMode.GPS to "GPS"),
-                nav.altitudeMode
-            ) { flight.setAltitudeMode(it) }
-            Hint("AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.")
-
-            Section("ALTIMETER (QNH)")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${"%.0f".format(nav.qnhHpa)} hPa", color = Av.cyan, fontSize = 16.sp, fontFamily = Av.mono, modifier = Modifier.weight(1f))
-                AvButton("SET QNH", onClick = onOpenQnh)
-            }
-
-            Section("HEADING REFERENCE")
-            ChoiceRow(
-                listOf(HeadingMode.AUTO to "AUTO", HeadingMode.MAG to "COMPASS", HeadingMode.TRACK to "GPS TRK"),
-                nav.headingMode
-            ) { flight.setHeadingMode(it) }
-            Hint("AUTO uses the phone's compass when slow and GPS track above 30 kt. In an airliner the compass is disturbed by the airframe, so GPS track is more reliable in flight.")
-
-            Section("MOUNT")
-            ChoiceRow(
-                listOf(MountMode.AUTO to "AUTO", MountMode.FLAT to "FLAT", MountMode.UPRIGHT to "UPRIGHT"),
-                nav.mountMode
-            ) { flight.setMountMode(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvButton("CALIBRATE ATTITUDE") { flight.calibrateAttitude() }
-                Text("Hold the phone in its flying position, wings level, then tap.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            }
-
-            Section("DEMO")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvButton(if (nav.isDemo) "DEMO ON" else "DEMO OFF", selected = nav.isDemo, color = Av.amber) {
-                    if (nav.isDemo) flight.stopDemo() else flight.startDemo()
+            AvCard(
+                title = "DISPLAY", subtitle = "Every page follows the theme; only map tiles and 3D scenery keep natural colours.",
+                trailing = {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(R.drawable.ic_avionics_night_nvg), contentDescription = null,
+                        tint = Av.cyan, modifier = Modifier.padding(4.dp)
+                    )
                 }
-                Text("Simulated flight data for trying the app on the ground.", color = Av.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            ) {
+                AvSegmented(
+                    listOf(AvThemeMode.GLASS_DARK to "GLASS DARK", AvThemeMode.NIGHT_NVG to "NIGHT NVG", AvThemeMode.DAYLIGHT to "DAYLIGHT"),
+                    AvThemeState.mode
+                ) { AvThemeState.set(ctx, it) }
+                Hint(when (AvThemeState.mode) {
+                    AvThemeMode.GLASS_DARK -> "GLASS DARK: the default glass cockpit."
+                    AvThemeMode.NIGHT_NVG -> "NIGHT NVG: red/amber on black to keep your night vision."
+                    AvThemeMode.DAYLIGHT -> "DAYLIGHT: high-contrast light panels for a sunny window seat."
+                })
             }
 
-            Section("OFFLINE MAPS")
-            LinkRow("Download map tiles for offline use") { page = SettingsPage.OFFLINE }
-            Hint("This will be replaced by a built-in India map in a coming update.")
+            AvCard(title = "INTERFACE", subtitle = "Standard: the flight-proven layout (build 205). GLASS DECK: the new full-screen 3D HUD shell with lenses and sheets.") {
+                val glass by UiShell.glassDeck.collectAsState()
+                AvSegmented(listOf(false to "STANDARD", true to "GLASS DECK"), glass) { UiShell.setGlassDeck(ctx, it) }
+            }
 
-            Section("SAFETY")
-            Body(
-                "Virtual Cockpit is for recreational and educational use only. It is not certified, " +
-                    "not a substitute for aircraft instruments, and must not be used for navigation " +
-                    "or any safety-of-life decision. GPS, sensors and map data can be wrong, late or missing."
-            )
-            LinkRow("Show the safety notice again", onClick = onShowNotice)
+            AvCard(title = "FLIGHT RECORDER", accent = if (nav.recording) Av.red else Color.Unspecified) {
+                LinkRow(if (nav.recording) "● Recording now · recordings, check and share" else "Recordings, check and share") { page = SettingsPage.RECORDINGS }
+            }
 
-            Section("ACCURACY")
-            Body(
-                "Speed is GPS ground speed: a phone cannot measure airspeed. Altitude is barometric " +
-                    "(set QNH) or GPS above mean sea level, and the PFD always shows which. " +
-                    "Attitude and turn rate come from the phone's motion sensors and depend on how it is mounted."
-            )
+            AvCard(title = "INSTRUMENT SOURCES", subtitle = "Where attitude, altitude and heading come from.") {
+                Field("Attitude source", "GPS works out bank and pitch from the flight path (turn rate and climb angle), so it does not matter how you hold the phone: use it as an airline passenger. SENSORS uses the phone's tilt and needs a fixed mount. AUTO uses GPS above 40 kt.") {
+                    AvSegmented(listOf(AttitudeMode.AUTO to "AUTO", AttitudeMode.GPS to "GPS", AttitudeMode.SENSORS to "SENSORS"), nav.attitudeMode) { flight.setAttitudeMode(it) }
+                }
+                AvDivider()
+                Field("Altitude source", "AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.") {
+                    AvSegmented(listOf(AltitudeMode.AUTO to "AUTO", AltitudeMode.BARO to "BARO", AltitudeMode.GPS to "GPS"), nav.altitudeMode) { flight.setAltitudeMode(it) }
+                }
+                AvDivider()
+                Field("Heading reference", "AUTO uses the phone's compass when slow and GPS track above 30 kt. In an airliner the compass is disturbed by the airframe, so GPS track is more reliable in flight.") {
+                    AvSegmented(listOf(HeadingMode.AUTO to "AUTO", HeadingMode.MAG to "COMPASS", HeadingMode.TRACK to "GPS TRK"), nav.headingMode) { flight.setHeadingMode(it) }
+                }
+                AvDivider()
+                AvSettingRow("Altimeter (QNH)", subtitle = "${"%.0f".format(nav.qnhHpa)} hPa") {
+                    AvButton("SET QNH", onClick = onOpenQnh)
+                }
+            }
 
-            Section("PRIVACY")
-            Body("Works fully offline in flight mode. Location and sensor data are used only on this device to draw the instruments, and are not sent anywhere.")
+            AvCard(title = "MOUNT & CALIBRATION") {
+                AvSegmented(listOf(MountMode.AUTO to "AUTO", MountMode.FLAT to "FLAT", MountMode.UPRIGHT to "UPRIGHT"), nav.mountMode) { flight.setMountMode(it) }
+                AvSettingRow("Calibrate attitude", subtitle = "Hold the phone in its flying position, wings level, then tap.") {
+                    AvButton("CALIBRATE") { flight.calibrateAttitude() }
+                }
+            }
 
-            Section("LICENCES")
-            Body(
-                "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
-                    "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
-                    "Map tiles: © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
-                    "Android Jetpack libraries: Apache License 2.0."
-            )
+            AvCard(title = "PANELS & DEMO") {
+                var autoSw by remember { mutableStateOf(autoSwitchPanes(ctx)) }
+                AvSettingRow(
+                    "Panel auto-switch",
+                    subtitle = "After landing near a route airport the map panel changes to TAXI, after take-off back to MAP, and on descent near the destination to CHARTS. Once per change of flight phase, only from the MAP panel, never while you are reading another panel.",
+                    onClick = { autoSw = !autoSw; setAutoSwitchPanes(ctx, autoSw) }
+                ) { AvSwitch(autoSw, { autoSw = it; setAutoSwitchPanes(ctx, it) }) }
+                AvDivider()
+                AvSettingRow(
+                    "Demo flight",
+                    subtitle = "Simulated flight data for trying the app on the ground.",
+                    onClick = { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }
+                ) { AvSwitch(nav.isDemo, { if (it) flight.startDemo() else flight.stopDemo() }, accent = Av.amber) }
+            }
 
-            Section("ABOUT")
-            Body("Virtual Cockpit · $versionText\nBuilt by Aditya Apte, Chennai. A personal project inspired by glass-cockpit avionics and flight simulation.")
+            AvCard(title = "OFFLINE MAPS", subtitle = "A low-detail world map is built in. Detailed packs exist for India and the US Northeast; elsewhere the Flight Pack saves a map corridor along the route.") {
+                LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
+            }
+
+            AvCard(title = "DEVELOPER") {
+                var spotDiag by remember { mutableStateOf(spotDiagnosticsOn(ctx)) }
+                AvSettingRow(
+                    "3D diagnostics",
+                    subtitle = "Shows the DIAG and DUMP tools on the 3D view (measured terrain/camera values, frame dumps). Off for normal flying.",
+                    onClick = { spotDiag = !spotDiag; setSpotDiagnostics(ctx, spotDiag) }
+                ) { AvSwitch(spotDiag, { spotDiag = it; setSpotDiagnostics(ctx, it) }) }
+            }
+
+            AvCard(title = "SAFETY", accent = Av.amber) {
+                Body(
+                    "Virtual Cockpit is for recreational and educational use only. It is not certified, " +
+                        "not a substitute for aircraft instruments, and must not be used for navigation " +
+                        "or any safety-of-life decision. GPS, sensors and map data can be wrong, late or missing."
+                )
+                LinkRow("Show the safety notice again", onClick = onShowNotice)
+            }
+
+            AvCard(title = "ACCURACY & PRIVACY") {
+                Body(
+                    "Speed is GPS ground speed: a phone cannot measure airspeed. Altitude is barometric " +
+                        "(set QNH) or GPS above mean sea level, and the PFD always shows which. " +
+                        "Attitude and turn rate come from the phone's motion sensors and depend on how it is mounted."
+                )
+                AvDivider()
+                Body("Works fully offline in flight mode. Location and sensor data are used only on this device to draw the instruments, and are not sent anywhere.")
+            }
+
+            AvCard(title = "LICENCES") {
+                Body(
+                    "Airport, runway, frequency and navaid data: OurAirports (public domain).\n" +
+                        "Flight-number routes: Virtual Radar Server standing data (CC0).\n" +
+                        "Weather: NOAA aviationweather.gov (public domain); winds aloft: Open-Meteo.com (CC BY 4.0).\n" +
+                        "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
+                        "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
+                        "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
+                        "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
+                        "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
+                        "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
+                        "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
+                        "Map labels: Noto Sans (SIL Open Font License).\n" +
+                        "Online map tiles (fallback): © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
+                        "Android Jetpack libraries: Apache License 2.0.\n" +
+                        "Fonts: B612 Mono © The B612 Project Authors (Airbus / Intactile DESIGN); Inter © The Inter Project Authors; Sora © The Sora Project Authors. All under the SIL Open Font License 1.1."
+                )
+                // Full OFL texts ship in assets/licences (required by the licence when the fonts are bundled).
+                val ctxLic = androidx.compose.ui.platform.LocalContext.current
+                var oflOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                AvButton(if (oflOpen) "HIDE FONT LICENCES" else "FONT LICENCES (OFL 1.1)") { oflOpen = !oflOpen }
+                if (oflOpen) {
+                    val text = androidx.compose.runtime.remember {
+                        listOf("OFL-B612Mono.txt", "OFL-Inter.txt", "OFL-Sora.txt").joinToString("\n\n────────\n\n") { f ->
+                            runCatching { ctxLic.assets.open("licences/$f").bufferedReader().use { it.readText() } }.getOrDefault("$f missing")
+                        }
+                    }
+                    Body(text)
+                }
+            }
+
+            AvCard(title = "ABOUT") {
+                Body("Virtual Cockpit · $versionText\nBuilt by Aditya Apte, Chennai. A personal project inspired by glass-cockpit avionics and flight simulation.")
+            }
 
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
+/** Titled control block inside a card: label, the control, then its helper text. */
 @Composable
-private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (value, label) ->
-            AvButton(label, selected = value == selected) { onSelect(value) }
-        }
+private fun Field(title: String, help: String, control: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Av.text, style = AvType.bodyLarge)
+        control()
+        Hint(help)
     }
 }
 
 @Composable
-private fun Section(t: String) {
-    Text(t, color = Av.green, fontSize = 13.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-}
+private fun Hint(t: String) = Text(t, color = Av.dim, style = AvType.caption)
 
 @Composable
-private fun Hint(t: String) = Text(t, color = Av.dim, fontSize = 12.sp, lineHeight = 16.sp)
-
-@Composable
-private fun Body(t: String) = Text(t, color = Av.text, fontSize = 13.sp, lineHeight = 18.sp)
+private fun Body(t: String) = Text(t, color = Av.text, style = AvType.body)
 
 @Composable
 private fun LinkRow(t: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = AvTouch)
+            .clip(RoundedCornerShape(AvRadius.sm))
             .background(Av.raised)
+            .border(1.dp, Av.lineSubtle, RoundedCornerShape(AvRadius.sm))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .padding(horizontal = AvSpace.md, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(t, color = Av.cyan, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text("›", color = Av.cyan, fontSize = 16.sp)
+        Text(t, color = Av.cyan, style = AvType.bodyLarge, modifier = Modifier.weight(1f))
+        Text("›", color = Av.cyan, style = AvType.telemetryMedium)
     }
 }

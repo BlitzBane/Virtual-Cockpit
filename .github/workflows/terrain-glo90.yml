@@ -1,0 +1,64 @@
+name: Terrain max from Copernicus GLO-90
+
+# Replaces the ETOPO-only tiles of the "terrain-dem60" release with true per-cell maxima from
+# Copernicus GLO-90 (AWS open data), keeping ETOPO where GLO-90 has no data. One job per 10-degree
+# latitude band, then the index is rebuilt. Fixed source data: run on script changes or by hand.
+on:
+  push:
+    paths:
+      - "tools/terrain/build_glo90.py"
+      - ".github/workflows/terrain-glo90.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: terrain-dem60
+  cancel-in-progress: false
+
+jobs:
+  band:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        south: [-90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: terrain-dem60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build band
+        run: |
+          pip install --quiet rasterio numpy
+          curl -sfL --retry 5 -o tiles.txt https://copernicus-dem-90m.s3.amazonaws.com/tileList.txt
+          mkdir -p etopo out
+          gh release download "$REL" --pattern "dem60-${{ matrix.south }}_*" --dir etopo || true
+          ls etopo | wc -l
+          python3 tools/terrain/build_glo90.py tiles.txt ${{ matrix.south }} etopo out
+      - name: Publish band
+        run: |
+          for F in out/*.bin; do
+            [ -e "$F" ] || continue
+            for i in 1 2 3 4 5; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 20)); done
+          done
+
+  index:
+    needs: band
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: terrain-dem60
+    steps:
+      - name: Rebuild index
+        run: |
+          gh release view "$REL" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' | grep '^dem60-.*\.bin$' \
+            | sed -E 's/^dem60-(.*)\.bin$/\1/' | sort -u > t.txt
+          wc -l t.txt
+          python3 -c "import json;t=[l.strip() for l in open('t.txt') if l.strip()];json.dump({'source':'Copernicus GLO-90 max per 1 arc-minute cell (DLR/Airbus, Copernicus, EU/ESA), ETOPO 2022 (NOAA NCEI) where no GLO-90','tile':10,'res':60,'tiles':t},open('dem60-index.json','w'),separators=(',',':'))"
+          gh release upload "$REL" dem60-index.json --clobber --repo "${{ github.repository }}"
+          gh release edit "$REL" --repo "${{ github.repository }}" --title "Worldwide terrain tiles (max elevation)" --notes "10-degree tiles, 1 arc-minute cells holding the MAXIMUM elevation. Produced using Copernicus WorldDEM-90 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps filled from ETOPO 2022 (NOAA NCEI, public domain). Not for navigation."

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything stays HTTPS-only except a few in-flight Wi-Fi portals that serve flight data over
+     plain HTTP inside the aircraft network. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">boardconnect.aero</domain>
+        <domain includeSubdomains="true">inflightpanasonic.aero</domain>
+        <domain includeSubdomains="true">gogoinflight.com</domain>
+    </domain-config>
+</network-security-config>

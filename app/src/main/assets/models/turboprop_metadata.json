@@ -1,0 +1,242 @@
+{
+  "aircraft_class": "turboprop",
+  "reference_airframe": "ATR 72-600 style",
+  "spotview_shape": "TURBOPROP",
+  "dropin_files": {
+    "gear_up": "turboprop.obj",
+    "gear_down": "turboprop_gear.obj"
+  },
+  "coordinate_system": {
+    "units": "metres (true scale)",
+    "x": "right wing (+x = starboard)",
+    "y": "up",
+    "z": "aft (nose points -z)",
+    "handedness": "right-handed",
+    "winding": "CCW = front/outward (GL_CCW, back-face culling safe)",
+    "origin": "fuselage centreline; nose tip near z=-length/2, tail cone z=+length/2",
+    "ground_plane_y_gear_down": -2.324,
+    "matches": "SpotView.kt / PlaneModel.kt PlaneMesh body frame and AircraftModels.kt asset contract",
+    "glb_note": "GLB stored in the same frame (glTF +Y up); nose faces -Z, so no axis flip is needed for the app"
+  },
+  "obj_format": "triangulated; v + vn (unit normals, auto-smooth crease); faces f v//vn; usemtl prefix before '_' = SpotView paint key",
+  "triangle_count": 4524,
+  "vertex_count": 2460,
+  "triangle_count_gear_up": 3900,
+  "vertex_count_gear_up": 2124,
+  "normalized_dimensions": {
+    "wingspan_m": 27.0,
+    "length_m": 27.0,
+    "height_m_gear_down": 8.25,
+    "bounds_min": [
+      -13.5,
+      -2.324,
+      -13.5
+    ],
+    "bounds_max": [
+      13.5,
+      5.926,
+      13.5
+    ]
+  },
+  "materials": {
+    "belly_grey": {
+      "base_color_hex": "#C5CBD3",
+      "metallic": 0.0,
+      "roughness": 0.42,
+      "spotview_paint": "belly"
+    },
+    "dark_engine_intake": {
+      "base_color_hex": "#1A1D22",
+      "metallic": 0.3,
+      "roughness": 0.5,
+      "spotview_paint": "dark"
+    },
+    "dark_propeller": {
+      "base_color_hex": "#1E2024",
+      "metallic": 0.2,
+      "roughness": 0.45,
+      "spotview_paint": "dark"
+    },
+    "glass_cabin_window": {
+      "base_color_hex": "#101A2A",
+      "metallic": 0.0,
+      "roughness": 0.08,
+      "spotview_paint": "glass"
+    },
+    "glass_cockpit": {
+      "base_color_hex": "#0A1424",
+      "metallic": 0.0,
+      "roughness": 0.05,
+      "spotview_paint": "glass"
+    },
+    "grey_wing": {
+      "base_color_hex": "#B3B9C2",
+      "metallic": 0.2,
+      "roughness": 0.38,
+      "spotview_paint": "grey"
+    },
+    "metal_exhaust": {
+      "base_color_hex": "#6C7076",
+      "metallic": 0.85,
+      "roughness": 0.38,
+      "spotview_paint": "metal"
+    },
+    "metal_landing_gear": {
+      "base_color_hex": "#A2A8B0",
+      "metallic": 0.8,
+      "roughness": 0.3,
+      "spotview_paint": "metal"
+    },
+    "metal_spinner": {
+      "base_color_hex": "#B9BEC6",
+      "metallic": 0.85,
+      "roughness": 0.25,
+      "spotview_paint": "metal"
+    },
+    "tail_accent_livery": {
+      "base_color_hex": "#1F4E9E",
+      "metallic": 0.0,
+      "roughness": 0.32,
+      "spotview_paint": "tail"
+    },
+    "tyre_rubber": {
+      "base_color_hex": "#121214",
+      "metallic": 0.0,
+      "roughness": 0.85,
+      "spotview_paint": "tyre"
+    },
+    "white_fuselage": {
+      "base_color_hex": "#F2F4F7",
+      "metallic": 0.0,
+      "roughness": 0.32,
+      "spotview_paint": "white"
+    },
+    "white_nacelle": {
+      "base_color_hex": "#EDEFF2",
+      "metallic": 0.0,
+      "roughness": 0.3,
+      "spotview_paint": "white"
+    }
+  },
+  "light_anchors": {
+    "nav_left_red": [
+      -13.55,
+      1.568,
+      -1.618
+    ],
+    "nav_right_green": [
+      13.55,
+      1.568,
+      -1.618
+    ],
+    "nav_tail_white": [
+      0.0,
+      0.7132,
+      13.5
+    ],
+    "strobe_left": [
+      -13.55,
+      1.568,
+      -0.918
+    ],
+    "strobe_right": [
+      13.55,
+      1.568,
+      -0.918
+    ],
+    "strobe_tail": [
+      0.0,
+      0.7632,
+      13.45
+    ],
+    "beacon_top": [
+      0.0,
+      1.75,
+      1.37
+    ],
+    "beacon_bottom": [
+      0.0,
+      -1.47,
+      -2.0
+    ],
+    "landing_left": [
+      -5.2,
+      1.518,
+      -2.65
+    ],
+    "landing_right": [
+      5.2,
+      1.518,
+      -2.65
+    ],
+    "taxi_nose": [
+      0.0,
+      -1.35,
+      -10.58
+    ]
+  },
+  "contrail_emitters": {
+    "engine_exhausts": [
+      [
+        4.52,
+        1.218,
+        -2.0
+      ],
+      [
+        -4.52,
+        1.218,
+        -2.0
+      ]
+    ],
+    "wingtip_vortices": [
+      [
+        13.5,
+        1.568,
+        -0.418
+      ],
+      [
+        -13.5,
+        1.568,
+        -0.418
+      ]
+    ]
+  },
+  "cockpit_glazing_check": {
+    "max_glass_y": 1.035,
+    "local_roof_crown_y": 1.316,
+    "clearance_below_crown": 0.282,
+    "glass_tris": 96
+  },
+  "landing_gear": {
+    "mesh_group_names": [
+      "main_gear_left_axle0",
+      "main_gear_left_strut",
+      "main_gear_left_wheel00",
+      "main_gear_left_wheel01",
+      "main_gear_right_axle0",
+      "main_gear_right_strut",
+      "main_gear_right_wheel00",
+      "main_gear_right_wheel01",
+      "nose_gear_axle0",
+      "nose_gear_strut",
+      "nose_gear_wheel00",
+      "nose_gear_wheel01"
+    ],
+    "obj_group": "landing_gear",
+    "glb_node": "landing_gear",
+    "deployed_bounds": {
+      "min": [
+        -1.918,
+        -2.324,
+        -10.863
+      ],
+      "max": [
+        1.918,
+        -1.05,
+        0.228
+      ]
+    },
+    "retracted_supported": true,
+    "retracted_file": "turboprop_gear_up.obj"
+  }
+}

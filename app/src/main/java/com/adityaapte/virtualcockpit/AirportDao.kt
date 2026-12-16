@@ -29,8 +29,41 @@ interface AirportDao {
         limit: Int
     ): List<AirportEntity>
 
+    /** Visible airports of the given types, biggest first (so a limit drops small fields, not a whole region). */
+    @Query("""
+        SELECT * FROM airports
+        WHERE lat BETWEEN :south AND :north
+          AND lon BETWEEN :west AND :east
+          AND type IN (:types)
+        ORDER BY CASE type WHEN 'large_airport' THEN 0 WHEN 'medium_airport' THEN 1 WHEN 'small_airport' THEN 2 ELSE 3 END
+        LIMIT :limit
+    """)
+    suspend fun inBoundsTyped(
+        south: Double, north: Double, west: Double, east: Double, types: List<String>, limit: Int
+    ): List<AirportEntity>
+
+    /** Every airport of the given types (large + medium is ~5,000 rows: cached for zoomed-out maps). */
+    @Query("SELECT * FROM airports WHERE type IN (:types)")
+    suspend fun byTypes(types: List<String>): List<AirportEntity>
+
     @Query("SELECT * FROM airports WHERE icao = :icao LIMIT 1")
     suspend fun airportByIcao(icao: String): AirportEntity?
+
+    @Query("""
+        SELECT * FROM airports
+        WHERE type IN ('large_airport', 'medium_airport', 'small_airport')
+          AND icao IS NOT NULL
+          AND (icao LIKE :q || '%' OR iata LIKE :q || '%' OR name LIKE '%' || :q || '%' OR municipality LIKE '%' || :q || '%')
+        ORDER BY
+          CASE WHEN icao = :q OR iata = :q THEN 0 WHEN icao LIKE :q || '%' THEN 1 ELSE 2 END,
+          CASE type WHEN 'large_airport' THEN 0 WHEN 'medium_airport' THEN 1 ELSE 2 END,
+          name
+        LIMIT :limit
+    """)
+    suspend fun search(q: String, limit: Int): List<AirportEntity>
+
+    @Query("SELECT * FROM airports WHERE iata = :iata LIMIT 1")
+    suspend fun airportByIata(iata: String): AirportEntity?
 
     // Runways
     @Query("SELECT COUNT(*) FROM runways")
@@ -74,4 +107,11 @@ interface AirportDao {
         LIMIT 50
     """)
     suspend fun navaidsByAssociatedAirport(icao: String): List<NavaidEntity>
+
+    @Query("""
+        SELECT * FROM navaids
+        WHERE latitude_deg BETWEEN :south AND :north AND longitude_deg BETWEEN :west AND :east
+          AND type IN ('VOR', 'VOR-DME', 'VORTAC')
+    """)
+    suspend fun vorsInBox(south: Double, north: Double, west: Double, east: Double): List<NavaidEntity>
 }

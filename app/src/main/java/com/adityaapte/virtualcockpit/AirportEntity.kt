@@ -21,5 +21,6 @@ data class AirportEntity(
     val lat: Double,
     val lon: Double,
     val type: String?,
-    val country: String?
+    val country: String?,
+    val municipality: String? = null
 )

@@ -1,0 +1,44 @@
+name: Worldwide terrain tiles
+
+# Builds 10-degree terrain tiles (60 arc-second max elevation) from ETOPO 2022 (NOAA NCEI, public
+# domain) and publishes them on the "terrain-dem60" release. The Flight Pack downloads only the tiles
+# along a route (terrain profile, MORA, TAWS-style map colours, HSI inset). Rebuild only when the
+# script changes or by hand: the source is a fixed dataset.
+on:
+  push:
+    paths:
+      - "tools/terrain/build_dem.py"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: terrain-dem60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source
+        run: |
+          pip install --quiet h5py numpy
+          URL=https://www.ngdc.noaa.gov/thredds/fileServer/global/ETOPO2022/30s/30s_surface_elev_netcdf/ETOPO_2022_v1_30s_N90W180_surface.nc
+          # NOAA drops long transfers: resume until h5py can open the whole file.
+          for i in $(seq 1 30); do
+            curl -sL --retry 5 --retry-all-errors -C - -o etopo.nc "$URL" || true
+            echo "attempt $i: $(stat -c %s etopo.nc 2>/dev/null || echo 0) bytes"
+            python3 -c "import h5py,sys; h5py.File(sys.argv[1],'r')['z'].shape" etopo.nc 2>/dev/null && break
+            sleep 10
+          done
+          python3 -c "import h5py,sys; print(h5py.File(sys.argv[1],'r')['z'].shape)" etopo.nc
+      - name: Tiles
+        run: python3 tools/terrain/build_dem.py etopo.nc out
+      - name: Publish
+        run: |
+          gh release view "$REL" > /dev/null 2>&1 || gh release create "$REL" --prerelease --title "Worldwide terrain tiles (ETOPO 2022)" \
+            --notes "10-degree tiles of 60 arc-second maximum surface elevation from ETOPO 2022 (NOAA NCEI, public domain; land mostly from Copernicus GLO-30). Not for navigation."
+          for F in out/*.bin out/dem60-index.json; do
+            for i in 1 2 3 4; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 15)); done
+          done

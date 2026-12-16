@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.flightdata.NavSource
@@ -40,8 +40,10 @@ fun TabletopControls(
     nav: NavData,
     flight: FlightDataSource,
     onOpenQnh: () -> Unit,
+    onLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier
             .fillMaxSize()
@@ -65,8 +67,8 @@ fun TabletopControls(
             val lat = nav.lat
             val lon = nav.lon
             if (to != null && nav.directTo.isActive && nav.navSource == NavSource.GPS && lat != null && lon != null) {
-                val dtg = distanceNm(lat, lon, to.lat, to.lon)
-                Readout("D→ ${to.ident}", "${dtg.roundToInt()}", "NM · ETA ${formatEta(dtg, nav.groundSpeedKt)}", Modifier.weight(1.3f), Av.magenta)
+                val dtg = nav.directTo.remainingNm(lat, lon) ?: distanceNm(lat, lon, to.lat, to.lon)
+                Readout("D→ ${to.ident}", "${dtg.roundToInt()}", "NM · ETE ${formatEta(dtg, nav.groundSpeedKt)}", Modifier.weight(1.3f), Av.magenta)
             }
         }
 
@@ -94,7 +96,19 @@ fun TabletopControls(
                 HeadingMode.TRACK -> "GPS TRK"
             }
             BigKey("HDG REF\n$hdgMode", Modifier.weight(1f), Av.cyan) { flight.setHeadingMode(nextHdg) }
-            BigKey("CAL\nATTITUDE", Modifier.weight(1f), Av.green) { flight.calibrateAttitude() }
+            val nextAtt = when (nav.attitudeMode) {
+                AttitudeMode.AUTO -> AttitudeMode.GPS
+                AttitudeMode.GPS -> AttitudeMode.SENSORS
+                AttitudeMode.SENSORS -> AttitudeMode.AUTO
+            }
+            BigKey("ATT\n${nav.attitudeMode.name}", Modifier.weight(1f), Av.cyan) { flight.setAttitudeMode(nextAtt) }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigKey("LEVEL", Modifier.weight(1f), Av.green) { flight.levelNow() }
+            BigKey(if (nav.recording) "● REC\nSTOP" else "REC", Modifier.weight(1f), Av.red) {
+                RecStop.press(ctx, flight)
+            }
+            BigKey("LOCK", Modifier.weight(1f), Av.amber, onLock)
         }
     }
 }
@@ -110,13 +124,13 @@ private fun Readout(title: String, value: String?, unit: String, modifier: Modif
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        Text(title, color = Av.dim, fontSize = 12.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(title, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, maxLines = 1)
         Text(
             value ?: "---",
             color = if (value == null) Av.red else color,
-            fontSize = 28.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
+            fontSize = AvType.displayS, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
         )
-        Text(unit, color = Av.dim, fontSize = 11.sp, fontFamily = Av.mono, maxLines = 1)
+        Text(unit, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, maxLines = 1)
     }
 }
 
@@ -132,7 +146,7 @@ private fun BigKey(label: String, modifier: Modifier, color: Color, onClick: () 
     ) {
         Text(
             label,
-            color = color, fontSize = 18.sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
+            color = color, fontSize = AvType.heading2, fontFamily = Av.mono, fontWeight = FontWeight.Bold,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }

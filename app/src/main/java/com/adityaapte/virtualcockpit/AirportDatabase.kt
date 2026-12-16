@@ -12,13 +12,14 @@ import androidx.room.RoomDatabase
         AirportFrequencyEntity::class,
         NavaidEntity::class
     ],
-    version = 2,
+    version = AirportDatabase.VERSION, // 3: airports.municipality (search by city)
     exportSchema = false
 )
 abstract class AirportDatabase : RoomDatabase() {
     abstract fun dao(): AirportDao
 
     companion object {
+        const val VERSION = 3
         @Volatile private var INSTANCE: AirportDatabase? = null
 
         fun get(context: Context): AirportDatabase =

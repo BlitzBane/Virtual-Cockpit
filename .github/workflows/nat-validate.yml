@@ -1,0 +1,42 @@
+name: NAT tracks live validation
+
+# Checks the app's NAT track parser against the current FAA NAT message (public NOTAM page).
+on:
+  push:
+    paths:
+      - ".github/workflows/nat-validate.yml"
+      - "core/navmath/src/main/kotlin/com/adityaapte/virtualcockpit/navmath/NatTracks.kt"
+      - "core/navmath/src/test/kotlin/com/adityaapte/virtualcockpit/navmath/NatLiveValidationTest.kt"
+  schedule:
+    - cron: "25 13 * * 3"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch NAT message
+        run: |
+          # FAA moved the public NAT feed in 2026: nms.aim.faa.gov is a web app that reads a JSON file.
+          for u in https://nms.aim.faa.gov/datanat/nat.json https://nms.aim.faa.gov/data/nat/nat.json; do
+            code=$(curl -s -A "VirtualCockpit-CI" -o /tmp/nat.json -w '%{http_code} %{content_type}' "$u"); echo "$u: $code"
+            case "$code" in 200*json*) cp /tmp/nat.json /tmp/nat.html; break;; esac
+          done
+          ls -la /tmp/nat.html
+          # Public NOTAM data: print its shape so the parser can be checked against it.
+          head -c 2500 /tmp/nat.html; echo
+          python3 -c "import json;d=json.load(open('/tmp/nat.html'));print(type(d).__name__, list(d)[:20] if isinstance(d,dict) else (len(d), d[0] if d else None))" || true
+
+      - name: Parse
+        env:
+          NAT_HTML: /tmp/nat.html
+        run: |
+          ./gradlew :core:navmath:test --tests '*NatLiveValidationTest*' --no-daemon -q || { cat core/navmath/build/nat-report.txt 2>/dev/null; exit 1; }
+          cat core/navmath/build/nat-report.txt

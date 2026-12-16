@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Canvas
@@ -21,7 +22,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -46,10 +46,10 @@ fun RawDataScreen(
 
     Column(
         modifier = modifier
-            .background(Color(0xFF101418))
-            .padding(12.dp)
+            .background(AvViz.rawBg)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // Readings only: every control (mount, altitude source, QNH, heading, demo, calibrate)
         // lives in Settings and on the Fly softkeys.
@@ -59,10 +59,11 @@ fun RawDataScreen(
         SectionTitle("ALTITUDE")
         ValueRow("Displayed", nav.indicatedAltitudeFt?.let { "${it.roundToInt()} ft (${nav.altitudeSource})" } ?: "— (no source)")
         ValueRow("QNH", "${"%.0f".format(nav.qnhHpa)} hPa")
-        ValueRow("QNH set from GPS", if (nav.qnhSyncedToGps) "YES" else "NO")
+        ValueRow("QNH source", nav.qnhSource + (nav.qnhSetAtMs?.let { " · ${(android.os.SystemClock.elapsedRealtime() - it) / 60000} min ago" } ?: ""))
         ValueRow("Baro Alt", nav.baroAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
         ValueRow("GPS Alt (MSL)", nav.mslAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
-        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" } ?: "—")
+        // A network (Wi-Fi/cell) position has a meaningless height: show where the value came from.
+        ValueRow("GPS Alt (ellipsoid)", nav.gpsAltitudeM?.let { "${(it * M_TO_FT).roundToInt()} ft" + if (nav.provider != "gps") " (network, not GPS)" else "" } ?: "—")
         ValueRow("Vertical accuracy", nav.verticalAccuracyM?.let { "±${it.roundToInt()} m" } ?: "—")
         ValueRow("VSI", nav.vsiFpm?.let { "${it.roundToInt()} ft/min" } ?: "—")
         ValueRow("Pressure", nav.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "—")
@@ -83,6 +84,7 @@ fun RawDataScreen(
         } else {
             ValueRow("Satellites (used / tracking)", "0 / $tracked")
         }
+        ValueRow("GNSS fix rate", nav.gpsRateHz?.let { "%.1f Hz".format(it) } ?: "—")
         ValueRow("Fix age", nav.fixTimeMs?.let {
             val s = (android.os.SystemClock.elapsedRealtime() - it) / 1000
             if (s < 60) "$s s" else "${s / 60} min"
@@ -114,6 +116,10 @@ fun RawDataScreen(
         ValueRow("Track", nav.validTrackDeg?.let { "${fmt(it)}° T" } ?: "—")
 
         SectionTitle("ATTITUDE")
+        ValueRow("Source (mode)", "${nav.attitudeSource} (${nav.attitudeMode})")
+        ValueRow("GPS bank / pitch", "${nav.gpsBankDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.gpsPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Sensor roll / pitch", "${nav.sensorRollDeg?.let { "%.1f°".format(it) } ?: "—"} / ${nav.sensorPitchDeg?.let { "%.1f°".format(it) } ?: "—"}")
+        ValueRow("Turn rate GPS / gyro", "${nav.gpsTurnRateDps?.let { "%.2f".format(it) } ?: "—"} / ${nav.gyroTurnRateDps?.let { "%.2f".format(it) } ?: "—"} °/s")
         ValueRow("Pitch", nav.pitchDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Roll", nav.rollDeg?.let { "${fmt(it)}°" } ?: "—")
         ValueRow("Turn Rate", nav.turnRateDps?.let { "${fmt(it)} °/s" } ?: "—")
@@ -124,51 +130,31 @@ private fun fmt(v: Double): String = "%.3f".format(v)
 
 @Composable
 private fun SectionTitle(text: String) {
-    androidx.compose.material3.Text(
-        text = text,
-        color = Color(0xFF00E676),
-        modifier = Modifier.padding(top = 10.dp)
-    )
+    // Same section style as Settings / NERDS: green caps label over a hairline.
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        androidx.compose.material3.Text(text = text.uppercase(), color = Av.green, style = AvType.section)
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(1.dp).background(Av.lineSubtle))
+    }
 }
 
 @Composable
 private fun ValueRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        androidx.compose.material3.Text(label, color = Color(0xFFE0E0E0))
-        androidx.compose.material3.Text(value, color = Color.White)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.Text(label, color = Av.dim, style = AvType.body, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
+        // Tabular numerals: live values do not jitter as they tick.
+        androidx.compose.material3.Text(value, color = Av.text, style = AvType.telemetrySmall.copy(fontSize = AvType.lg))
     }
 }
 
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-            .background(Color(0xAA000000))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        androidx.compose.material3.Text(label, color = Color(0xFF00E676))
-    }
-}
+private fun Chip(label: String, onClick: () -> Unit) = AvChip(label, onClick = onClick)
 
 @Composable
-private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) Color(0xFF00E676) else Color(0xAA000000)
-    val fg = if (selected) Color.Black else Color(0xFF00E676)
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-            .background(bg)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
-        androidx.compose.material3.Text(label, color = fg)
-    }
-}
+private fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit) = AvChip(label, selected = selected, color = Av.green, onClick = onClick)
 
 @Composable
 private fun SatelliteSkyPlot(
@@ -176,9 +162,9 @@ private fun SatelliteSkyPlot(
     onSelect: (GnssSat?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = Color(0xFF0E1A22)
-    val ring = Color(0xFF2A3A45)
-    val textColor = android.graphics.Color.argb(220, 220, 220, 220)
+    val bg = AvViz.rawSkyBg
+    val ring = AvViz.rawRing
+    val textColor = Av.text.copy(alpha = 0.86f).toArgb()
 
     Canvas(modifier = modifier
         .background(bg)
@@ -229,7 +215,7 @@ private fun SatelliteSkyPlot(
             val p = android.graphics.Paint().apply {
                 isAntiAlias = true
                 color = textColor
-                textSize = 12.sp.toPx()
+                textSize = AvType.base.toPx()
                 textAlign = android.graphics.Paint.Align.CENTER
             }
             drawText("N", cx, cy - r - 10f, p)
@@ -252,10 +238,10 @@ private fun SatelliteSkyPlot(
             val y = cy + (sin(ang) * satR).toFloat()
 
             val c = when {
-                s.usedInFix -> Color(0xFF00E676)
-                s.cn0DbHz >= 30f -> Color(0xFFFFEB3B)
-                s.cn0DbHz >= 20f -> Color(0xFFFF9800)
-                else -> Color(0xFFFF3D00)
+                s.usedInFix -> AvViz.rawGreen
+                s.cn0DbHz >= 30f -> AvViz.rawYellow
+                s.cn0DbHz >= 20f -> AvViz.rawOrange
+                else -> AvViz.rawRed
             }
 
             // circle dot
@@ -269,8 +255,8 @@ private fun SatelliteSkyPlot(
             drawContext.canvas.nativeCanvas.apply {
                 val p = android.graphics.Paint().apply {
                     isAntiAlias = true
-                    color = android.graphics.Color.BLACK
-                    textSize = 12.sp.toPx()
+                    color = Av.onAccent.toArgb()
+                    textSize = AvType.base.toPx()
                     textAlign = android.graphics.Paint.Align.CENTER
                 }
                 drawText(s.svid.toString(), x, y + 5f, p)
@@ -278,7 +264,7 @@ private fun SatelliteSkyPlot(
 
             // tiny outline for clarity
             drawCircle(
-                color = Color.Black.copy(alpha = 0.35f),
+                color = Av.bg.copy(alpha = 0.35f),
                 radius = 16f,
                 center = Offset(x, y),
                 style = Stroke(width = 2f, cap = StrokeCap.Round)

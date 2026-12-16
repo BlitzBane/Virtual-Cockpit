@@ -25,8 +25,9 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 9
-        versionName = "1.3.4"
+        versionCode = 68
+        versionName = "2.19.0"
+        buildConfigField("boolean", "SIDE_BY_SIDE", "false")
     }
 
     signingConfigs {
@@ -51,8 +52,10 @@ android {
 
     buildTypes {
         debug {
-            // Installs next to the Play version
-            applicationIdSuffix = ".debug"
+            // 2.19 test build: installs next to 205 (.debug) and the Play version; auto-record starts OFF
+            // so only one installed copy records a flight. Back to ".debug" once 2.19 replaces 205.
+            applicationIdSuffix = ".next"
+            buildConfigField("boolean", "SIDE_BY_SIDE", "true")
             versionNameSuffix = "-debug"
         }
         release {
@@ -69,11 +72,19 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     androidResources {
         // Keep the large CSVs uncompressed-friendly; default is fine for now
-        noCompress += listOf("csv")
+        noCompress += listOf("csv", "pmtiles")
+        // Scenery kit QA contact sheets (assets/kit/previews) are for people, not the app.
+        ignoreAssetsPatterns += listOf("!previews")
+    }
+
+    // The CC0 scenery kit (glTF models + atlases) lives at the repo root as assets/kit and ships as kit/.
+    sourceSets {
+        getByName("main") { assets.srcDir("../assets") }
     }
 }
 
@@ -86,6 +97,8 @@ ksp {
 }
 
 dependencies {
+    // FORGE: JVM tests for the procedural aircraft mesh and OBJ loader.
+    testImplementation(libs.junit)
     implementation(project(":core:flightdata"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -108,4 +121,8 @@ dependencies {
     implementation(libs.maplibre.android)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
+    // Text of the AAI AD 2 PDFs, parsed on the phone (core:navmath Ad2Parser).
+    implementation(libs.pdfbox.android)
+    // On-device (bundled) barcode model for boarding passes: works offline, nothing leaves the phone.
+    implementation(libs.mlkit.barcode)
 }

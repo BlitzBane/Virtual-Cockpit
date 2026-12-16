@@ -8,21 +8,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
+import com.adityaapte.virtualcockpit.flightdata.AttitudeSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.flightdata.NavSource
 import com.adityaapte.virtualcockpit.navmath.AltitudeMode
@@ -33,52 +39,22 @@ import com.adityaapte.virtualcockpit.navmath.distanceNm
 import com.adityaapte.virtualcockpit.navmath.formatEta
 import kotlin.math.roundToInt
 
-/**
- * Top of the Fly screen: annunciators on the first line, route status on the second.
- * Every tile reports where a value comes from, so the pilot never has to guess.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Slim line for tabs without the PFD: GPS dot, REC, and the active route (if any). */
 @Composable
-fun AnnunciatorStrip(nav: NavData, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(Av.panel)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+fun StatusLine(nav: NavData, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(Av.panel).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Wraps to a second line on the narrow cover screen instead of cutting tiles off.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // A PACK tile joins here once flight packs exist (later stage).
-
-            if (nav.gpsValid) {
-                val dim = if (nav.mslAltitudeM != null || nav.gpsAltitudeM != null) "3D" else "2D"
-                AnnTile("GPS $dim·${nav.satsUsed ?: 0}", Av.green)
-            } else {
-                AnnTile("NO FIX", Av.red)
-            }
-
-            when (nav.altitudeSource) {
-                AltitudeSource.BARO -> AnnTile("ALT BARO", Av.green)
-                AltitudeSource.GPS -> AnnTile("ALT GPS", Av.cyan)
-                AltitudeSource.NONE -> AnnTile("ALT ---", Av.red)
-            }
-
-            when (nav.headingSource) {
-                HeadingSource.MAG -> AnnTile("HDG MAG", Av.green)
-                HeadingSource.TRACK -> AnnTile("TRK GPS", Av.cyan)
-                HeadingSource.NONE -> AnnTile("HDG ---", Av.red)
-            }
-
-            if (nav.isDemo) AnnTile("DEMO", Av.amber, filled = true)
-            AnnTile("NOT FOR NAV", Av.amber)
-        }
-
-        RouteStatusLine(nav)
+        val cab by CabinSensors.state.collectAsState()
+        val dr = cab.drSinceS
+        if (!nav.gpsValid && dr != null)
+            Text("● ${cab.drSource ?: "DR"} %d:%02d ±%.0f NM".format(dr / 60, dr % 60, cab.drUncNm ?: 0.0), color = Av.amber, style = AvType.telemetrySmall)
+        else Text(if (nav.gpsValid) "● GPS" else "● NO GPS", color = if (nav.gpsValid) Av.green else Av.red, style = AvType.telemetrySmall)
+        if (cab.interference != null) Text("⚠ GNSS", color = Av.amber, style = AvType.telemetrySmall)
+        if (nav.recording) Text("● REC", color = Av.red, style = AvType.telemetrySmall, fontWeight = FontWeight.Bold)
+        if (nav.isDemo) Text("DEMO", color = Av.amber, style = AvType.telemetrySmall)
+        Box(Modifier.weight(1f)) { RouteStatusLine(nav) }
     }
 }
 
@@ -90,63 +66,24 @@ private fun RouteStatusLine(nav: NavData) {
     val lon = nav.lon
     val (text, color) = when {
         to != null && dt.isActive && nav.navSource == NavSource.GPS -> {
-            val dtg = if (lat != null && lon != null) distanceNm(lat, lon, to.lat, to.lon) else null
+            val dtg = if (lat != null && lon != null) dt.remainingNm(lat, lon) else null
             val eta = dtg?.let { formatEta(it, nav.groundSpeedKt) }
             val dtgText = dtg?.let { "${it.roundToInt()} NM" } ?: "--- NM"
-            "D→ ${to.ident}   $dtgText   ETA ${eta ?: "---"}" to Av.magenta
+            val next = dt.legTo
+            val nextText = if (dt.hasAirways && next != null && next.ident != to.ident && lat != null && lon != null)
+                "→ ${next.ident} ${distanceNm(lat, lon, next.lat, next.lon).roundToInt()}  " else ""
+            "$nextText${to.ident} $dtgText  ETE ${eta ?: "---"}" to Av.magenta
         }
-        to != null -> "TO ${to.ident} set · activate GPS NAV on the map" to Av.dim
-        else -> "NO ACTIVE ROUTE · tap an airport on the map to set From / To" to Av.dim
+        to != null -> "TO ${to.ident} · not active" to Av.dim
+        else -> return // nothing to say: keep the line for real route data only
     }
     Text(
         text,
         color = color,
-        fontSize = 12.sp,
-        fontFamily = Av.mono,
+        style = AvType.telemetrySmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
-}
-
-/** G1000-style softkeys along the bottom of the Fly screen. */
-@Composable
-fun FlySoftkeys(
-    nav: NavData,
-    onAltMode: (AltitudeMode) -> Unit,
-    onQnh: () -> Unit,
-    onHeadingMode: (HeadingMode) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(Av.panel)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val nextAlt = when (nav.altitudeMode) {
-            AltitudeMode.AUTO -> AltitudeMode.BARO
-            AltitudeMode.BARO -> AltitudeMode.GPS
-            AltitudeMode.GPS -> AltitudeMode.AUTO
-        }
-        AvButton("ALT ${nav.altitudeMode.name}") { onAltMode(nextAlt) }
-
-        AvButton("QNH ${"%.0f".format(nav.qnhHpa)}", onClick = onQnh)
-
-        val nextHdg = when (nav.headingMode) {
-            HeadingMode.AUTO -> HeadingMode.MAG
-            HeadingMode.MAG -> HeadingMode.TRACK
-            HeadingMode.TRACK -> HeadingMode.AUTO
-        }
-        val hdgLabel = when (nav.headingMode) {
-            HeadingMode.AUTO -> "HDG AUTO"
-            HeadingMode.MAG -> "HDG MAG"
-            HeadingMode.TRACK -> "HDG TRK"
-        }
-        AvButton(hdgLabel) { onHeadingMode(nextHdg) }
-    }
 }
 
 /** Row of pane tabs (PFD / MAP / GNSS on the cover screen, MAP / GNSS on the MFD). */
@@ -161,7 +98,7 @@ fun <T> PaneTabs(
         modifier
             .fillMaxWidth()
             .background(Av.panel)
-            .height(40.dp),
+            .height(AvTouch),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { (key, label) ->
@@ -169,24 +106,25 @@ fun <T> PaneTabs(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .fillMaxHeight()
                     .clickable { onSelect(key) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
                     color = if (on) Av.cyan else Av.dim,
-                    fontSize = 13.sp,
-                    fontFamily = Av.mono,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                    style = AvType.label,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 if (on) {
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .width(36.dp)
-                            .height(2.dp)
-                            .background(Av.cyan)
+                            .height(3.dp)
+                            .background(Av.cyan, RoundedCornerShape(topStart = AvRadius.xs, topEnd = AvRadius.xs))
                     )
                 }
             }
