@@ -128,7 +128,69 @@ object GroundStore {
 
     /** Downloads the aeroway data: Grok's prepared OSM file first, else Overpass within about 4 km of the airport. */
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
-        if (fetchPack(ctx, icao, lat, lon)) return
+        if (!fetchPack(ctx, icao, lat, lon)) fetchOverpass(ctx, icao, lat, lon)
+        runCatching { fetchExtras(ctx, icao) }
+    }
+
+    /** True once [fetchExtras] has run for this airport (trees, radar domes, tanks merged into its file). */
+    fun hasExtras(ctx: Context, icao: String) = runCatching {
+        file(ctx, icao).bufferedReader().use { r -> CharArray(512).let { b -> String(b, 0, maxOf(0, r.read(b))) } }.contains("\"extras\":true")
+    }.getOrDefault(true)
+
+    /**
+     * Scenery extras around a saved airport (trees, woods, radar domes, storage tanks) from Overpass, merged into
+     * its file; the prepared ground files hold only aeroways and buildings. One short try per server, best effort:
+     * the file is marked done either way unless every server failed.
+     */
+    fun fetchExtras(ctx: Context, icao: String) {
+        val f = file(ctx, icao); if (!f.isFile) return
+        val root = JSONObject(f.readText())
+        val lat = root.getDouble("lat"); val lon = root.getDouble("lon")
+        val d = 0.04
+        val bb = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
+        val q = "[out:json][timeout:25];(node[\"natural\"=\"tree\"]($bb);way[\"natural\"=\"wood\"]($bb);" +
+            "way[\"landuse\"~\"^(forest|orchard)$\"]($bb);nwr[\"man_made\"~\"^(radar|storage_tank)$\"]($bb);" +
+            "nwr[\"tower:type\"=\"radar\"]($bb););out geom;"
+        for (server in SERVERS) {
+            val conn = (URL(server).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
+                setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            val kill = DEADLINE.schedule({ conn.disconnect() }, 35L, java.util.concurrent.TimeUnit.SECONDS)
+            try {
+                conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
+                if (conn.responseCode !in 200..299) continue
+                val add = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("elements")
+                val els = root.getJSONObject("osm").getJSONArray("elements")
+                for (i in 0 until add.length()) {
+                    // Way geometry stays inline (out geom); relations (rare for woods) are skipped.
+                    val e = add.getJSONObject(i)
+                    if (e.optString("type") != "relation") els.put(e)
+                }
+                root.put("extras", true)
+                // "extras" up front, where hasExtras reads the header.
+                val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras", true)
+                for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras")) out.put(k, root.get(k))
+                f.writeText(out.toString())
+                return
+            } catch (_: Exception) {
+            } finally { kill.cancel(false); conn.disconnect() }
+        }
+    }
+
+    private val extrasBusy = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Background [fetchExtras] for saved airports that lack them (files saved before build 285); [onDone] after each. */
+    fun ensureExtras(ctx: Context, ids: List<String>, onDone: () -> Unit) {
+        val todo = ids.filter { !hasExtras(ctx, it) && extrasBusy.add(it) }
+        if (todo.isEmpty()) return
+        Thread {
+            for (id in todo) { runCatching { fetchExtras(ctx, id) }; onDone() }
+        }.apply { isDaemon = true; name = "ground-extras" }.start()
+    }
+
+    private fun fetchOverpass(ctx: Context, icao: String, lat: Double, lon: Double) {
         val d = 0.04
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
         val base = "[out:json][timeout:30];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
@@ -207,7 +269,14 @@ object GroundStore {
             val kind = tags.optString("aeroway").ifBlank { when {
                 bld == "terminal" -> "terminal"
                 bld == "control_tower" || (tags.optString("man_made") == "tower" && tags.optString("service") == "aircraft_control") -> "tower"
+                // Kit models for the 3D airport: radar domes, fuel tanks, hangars, cargo sheds, trees.
+                tags.optString("man_made") == "radar" || tags.optString("tower:type") == "radar" -> "radar"
+                bld == "storage_tank" || tags.optString("man_made") == "storage_tank" -> "storage_tank"
+                bld == "hangar" -> "hangar"
+                bld == "warehouse" || (bld.isNotBlank() && tags.optString("name").contains("cargo", true)) -> "cargo"
                 bld.isNotBlank() && bld != "no" -> "building"
+                tags.optString("natural") == "tree" -> "tree"
+                tags.optString("natural") == "wood" || tags.optString("landuse") in setOf("forest", "orchard") -> "wood"
                 else -> ""
             } }
             if (kind.isBlank()) continue

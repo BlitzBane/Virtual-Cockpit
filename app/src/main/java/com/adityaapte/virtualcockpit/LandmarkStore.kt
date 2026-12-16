@@ -32,7 +32,7 @@ object LandmarkStore {
     private val failedAt = HashMap<String, Long>()
 
     private fun key(lat: Double, lon: Double) = "%d_%d".format(java.util.Locale.US, floor(lat / TILE).toInt(), floor(lon / TILE).toInt())
-    private fun file(ctx: Context, k: String) = File(File(ctx.filesDir, "landmarks").apply { mkdirs() }, "$k.json")
+    private fun file(ctx: Context, k: String) = File(File(ctx.filesDir, "landmarks").apply { mkdirs() }, "${k}_r2.json")   // _r2: the query gained radar domes
 
     private fun tilesAround(lat: Double, lon: Double, radiusKm: Double): List<Pair<Double, Double>> {
         val dLat = radiusKm / 111.0; val dLon = radiusKm / (111.0 * max(0.2, cos(Math.toRadians(lat))))
@@ -68,6 +68,7 @@ object LandmarkStore {
             "nwr[\"man_made\"~\"^(lighthouse|chimney|water_tower|crane)$\"]($bb);" +
             "nwr[\"man_made\"=\"tower\"][\"tower:type\"~\"^(cooling|observation)$\"]($bb);" +
             "nwr[\"man_made\"=\"storage_tank\"][\"content\"=\"oil\"]($bb);" +
+            "nwr[\"man_made\"=\"radar\"]($bb);nwr[\"tower:type\"=\"radar\"]($bb);" +
             "nwr[\"leisure\"=\"stadium\"]($bb);" +
             "way[\"power\"=\"plant\"]($bb);" +
             "way[\"amenity\"=\"place_of_worship\"][\"building\"~\"^(cathedral|mosque|temple|church)$\"]($bb);" +
@@ -147,6 +148,7 @@ object LandmarkStore {
                 out += AirportMesh.Prop("container_crane_boom", px, g + 48.0, pz + 25.5, 0.0)
                 out += AirportMesh.Prop("container_stack", px + 40, g, pz - 60, 0.0)
             }
+            tag("man_made") == "radar" || tag("tower:type") == "radar" -> put("atc_radar_dome", 0.0)
             tag("tower:type") == "cooling" -> put("cooling_tower", 0.0, if (span > 20) span / 90 else 1.0)
             tag("tower:type") == "observation" -> put("monument_tower", 0.0, (hTag ?: 205.4) / 205.4)
             tag("man_made") == "storage_tank" -> put("oil_tank", 0.0, if (span > 8) span / 42 else 1.0)

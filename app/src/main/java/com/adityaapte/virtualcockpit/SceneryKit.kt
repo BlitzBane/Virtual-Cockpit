@@ -31,6 +31,7 @@ class SceneryKit(private val ctx: Context) {
         /** Every kit model the scene places (bundled kit + Grok's assets2 airport2 and landmark kits). */
         val MODELS = listOf(
             "control_tower_a", "control_tower_b", "windsock", "papi_unit", "ils_localizer_array", "atc_radar_dome", "fuel_farm_tank",
+            "hangar_large", "hangar_small", "cargo_shed", "tree_broadleaf", "tree_conifer", "tree_palm", "tree_shrub",
             "bus", "fuel_truck", "stairs_truck", "tug", "approach_light",
             "jb2_rotunda", "jb2_tunnel_outer", "jb2_tunnel_inner", "jb2_cab", "jb2_bogie", "jb2_column_sleeve",
             "als_light_bar", "stand_stop_board", "stand_number_sign", "twy_sign_1", "twy_sign_2", "twy_sign_3", "twy_sign_4",
@@ -49,7 +50,7 @@ class SceneryKit(private val ctx: Context) {
             "city" to "facade_commercial_ground", "city" to "facade_commercial",
             "city" to "facade_industrial_ground", "city" to "facade_industrial", "city" to "roof_membrane",
         )
-        private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night")
+        private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night", "nature")
         private const val LOD0_M = 500.0
         private const val MAX_M = 6000.0
         /** Landmarks stay visible much further (towers, cooling towers, turbines are seen from cruise). */
@@ -218,7 +219,7 @@ class SceneryKit(private val ctx: Context) {
     var ready = false; private set
 
     fun glInit() {
-        tex.clear(); gpu.clear(); ready = false; black = 0; signTex = 0; signGpu = null
+        tex.clear(); gpu.clear(); ready = false; black = 0; signTex = 0; signGpu = null; treeInst.clear()
         prog = program(VS, FS)
     }
 
@@ -267,10 +268,59 @@ class SceneryKit(private val ctx: Context) {
 
     private val model = FloatArray(16)
 
+    /** One instance buffer per tree species: x, y, z, yaw (rad), scale per tree. */
+    private class Inst(val id: String, val vbo: Int, val count: Int)
+    private val treeInst = ArrayList<Inst>()
+
+    /** Trees of an airport build, replacing the previous ones (GL thread). */
+    fun uploadTrees(trees: List<AirportMesh.Prop>) {
+        for (t in treeInst) GLES30.glDeleteBuffers(1, intArrayOf(t.vbo), 0)
+        treeInst.clear()
+        for ((id, list) in trees.groupBy { it.id }) {
+            val a = FloatArray(list.size * 5)
+            list.forEachIndexed { i, p ->
+                a[i * 5] = p.x.toFloat(); a[i * 5 + 1] = p.y.toFloat(); a[i * 5 + 2] = p.z.toFloat()
+                a[i * 5 + 3] = Math.toRadians(p.yawDeg).toFloat(); a[i * 5 + 4] = p.scale.toFloat()
+            }
+            val ids = IntArray(1); GLES30.glGenBuffers(1, ids, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, a.size * 4, fb(a), GLES30.GL_STATIC_DRAW)
+            treeInst += Inst(id, ids[0], list.size)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    private fun drawTrees(u: (String) -> Int) {
+        if (treeInst.isEmpty()) return
+        GLES30.glUniform1i(u("uInst"), 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture("nature_night"))
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture("nature"))
+        val uOrigin = u("uOrigin")
+        GLES30.glEnableVertexAttribArray(3); GLES30.glEnableVertexAttribArray(4)
+        GLES30.glVertexAttribDivisor(3, 1); GLES30.glVertexAttribDivisor(4, 1)
+        for (t in treeInst) {
+            val a = assets[t.id] ?: continue
+            val g = gpu["${t.id}/1"] ?: continue
+            GLES30.glUniform3f(uOrigin, a.origin[0], a.origin[1], a.origin[2])
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, g.vbo)
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 0)
+            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 12)
+            GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 24)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, t.vbo)
+            GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 20, 0)
+            GLES30.glVertexAttribPointer(4, 1, GLES30.GL_FLOAT, false, 20, 16)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, g.ibo)
+            GLES30.glDrawElementsInstanced(GLES30.GL_TRIANGLES, g.count, GLES30.GL_UNSIGNED_INT, 0, t.count)
+        }
+        GLES30.glVertexAttribDivisor(3, 0); GLES30.glVertexAttribDivisor(4, 0)
+        GLES30.glDisableVertexAttribArray(3); GLES30.glDisableVertexAttribArray(4)
+        GLES30.glUniform1i(u("uInst"), 0)
+    }
+
     /** Kit models at their props: LOD0 within 500 m of the camera, LOD1 to 6 km, nothing beyond. */
     fun drawProps(props: List<AirportMesh.Prop>, vp: FloatArray, eye: DoubleArray, fogM: Float, fogCol: FloatArray,
                   light: Float, sun: FloatArray, sunCol: FloatArray, nightK: Float) {
-        if (!ready || prog == 0 || props.isEmpty()) return
+        if (!ready || prog == 0 || (props.isEmpty() && treeInst.isEmpty())) return
         GLES30.glUseProgram(prog)
         fun u(n: String) = GLES30.glGetUniformLocation(prog, n)
         GLES30.glUniformMatrix4fv(u("uVP"), 1, false, vp, 0)
@@ -283,6 +333,7 @@ class SceneryKit(private val ctx: Context) {
         GLES30.glUniform1f(u("uNight"), nightK)
         GLES30.glUniform1i(u("uTex"), 0); GLES30.glUniform1i(u("uNightTex"), 1)
         val uModel = u("uModel")
+        GLES30.glUniform1i(u("uInst"), 0)
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
         var boundCat = ""
         for (p in props) {
@@ -318,6 +369,7 @@ class SceneryKit(private val ctx: Context) {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, g.ibo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, g.count, GLES30.GL_UNSIGNED_INT, 0)
         }
+        drawTrees(::u)
         signGpu?.let { g ->
             // Sign legends: lit by day like any surface, self-lit at night (signs are internally illuminated).
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, signTex)
@@ -377,13 +429,21 @@ private const val VS = """#version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUv;
-uniform mat4 uVP; uniform mat4 uModel; uniform vec3 uEye;
+layout(location = 3) in vec4 aInst;   // instanced trees: x, y, z, yaw (rad)
+layout(location = 4) in float aScale;
+uniform mat4 uVP; uniform mat4 uModel; uniform vec3 uEye; uniform int uInst; uniform vec3 uOrigin;
 out vec3 vN; out vec2 vUv; out float vDist;
 void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
+  mat4 m = uModel; vec3 p = aPos;
+  if (uInst == 1) {
+    float c = cos(aInst.w) * aScale; float s = sin(aInst.w) * aScale;
+    m = mat4(c, 0.0, -s, 0.0,  0.0, aScale, 0.0, 0.0,  s, 0.0, c, 0.0,  aInst.x, aInst.y, aInst.z, 1.0);
+    p -= uOrigin;
+  }
+  vec4 w = m * vec4(p, 1.0);
   vec2 d = w.xz - uEye.xz;
   w.y -= dot(d, d) / 12742000.0;
-  vN = mat3(uModel) * aNrm; vUv = aUv; vDist = length(w.xyz - uEye);
+  vN = mat3(m) * aNrm; vUv = aUv; vDist = length(w.xyz - uEye);
   gl_Position = uVP * w;
 }"""
 

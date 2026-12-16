@@ -36,4 +36,22 @@ class AlsTest {
         assertTrue(board.z < -9 && cart.z > 19)
         assertEquals(3, props.count { it.id == "cone" }); assertEquals(6, props.count { it.id.startsWith("jb2_") })
     }
+
+    @Test fun hangarsTanksRadarAndTrees() {
+        // 60 x 90 m hangar, long side north-south (rectangle, lat/lon at the equator: 1e-5 deg ~ 1.1 m), a radar node, a tank node and a 200 m wood.
+        fun rect(cLat: Double, cLon: Double, hLat: Double, hLon: Double) =
+            listOf(cLat - hLat to cLon - hLon, cLat - hLat to cLon + hLon, cLat + hLat to cLon + hLon, cLat + hLat to cLon - hLon, cLat - hLat to cLon - hLon)
+        val hangar = AirportPart("hangar", rect(0.005, 0.005, 0.0004, 0.00027), true, null, null, null)
+        val radar = AirportPart("radar", listOf(0.006 to 0.0), false, null, null, null)
+        val tank = AirportPart("storage_tank", listOf(0.007 to 0.0), false, null, null, null)
+        val wood = AirportPart("wood", rect(-0.01, 0.01, 0.0009, 0.0009), true, null, null, null)
+        val b = AirportMesh.build(listOf(rwy, hangar, radar, tank, wood), 0.0, 0.0) { _, _ -> 0.0 }
+        val h = b.props.first { it.id == "hangar_large" }
+        assertEquals(1.0, h.scale, 0.15); assertEquals(0, b.buildings)
+        // Door faces the runway (west, -x): +Z after the yaw points to -x.
+        assertTrue(kotlin.math.sin(Math.toRadians(h.yawDeg)) < -0.9)
+        assertEquals(1, b.props.count { it.id == "atc_radar_dome" }); assertEquals(1, b.props.count { it.id == "fuel_farm_tank" })
+        assertTrue(b.trees.size in 150..260)
+        assertTrue(b.trees.all { it.id == "tree_palm" || it.id == "tree_broadleaf" || it.id == "tree_shrub" })
+    }
 }

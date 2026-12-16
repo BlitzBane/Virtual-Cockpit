@@ -95,15 +95,17 @@ class AirportLayer(private val ctx: Context) {
                     for (f in g.features) if (f.pts.isNotEmpty()) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
                 }
                 airports = ids.sorted()
+                // Trees, radar domes and tanks around airports saved before they were fetched: add them, then rebuild.
+                GroundStore.ensureExtras(ctx, ids) { stale = true }
                 val apt = AirportMesh.build(parts, lat0, lon0, als, ground)
                 // OSM landmarks around the window (Grok's assets2 landmark kit), fetched in the background.
                 LandmarkStore.prefetch(ctx, lat0, lon0, 30.0) { stale = true }
                 val lm = runCatching { LandmarkStore.props(ctx, lat0, lon0, radiusKm.coerceAtMost(60.0), ground) }.getOrDefault(emptyList())
-                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights, apt.runways, apt.buildings, apt.props + lm, apt.signs)
+                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights, apt.runways, apt.buildings, apt.props + lm, apt.signs, apt.trees)
                 readySigns = runCatching { kit.buildSigns(built.signs) }.getOrNull()
                 if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "scenery ${ids.joinToString(",")}: props ${apt.props.size} " +
                     apt.props.groupingBy { it.id }.eachCount().entries.joinToString(" ") { "${it.key}=${it.value}" } +
-                    " | landmarks ${lm.size} | signs ${built.signs.size} atlas=${readySigns != null}")
+                    " | landmarks ${lm.size} | signs ${built.signs.size} atlas=${readySigns != null} | trees ${apt.trees.size}")
                 val papis = built.props.filter { it.papiDeg > 0 }
                 AirportGlide.ref = if (papis.isEmpty()) null else { la, lo ->
                     val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)
@@ -127,6 +129,7 @@ class AirportLayer(private val ctx: Context) {
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         flat = b.flatVerts; total = b.vertexCount; lights = b.lights; props = b.props
         kit.uploadSigns(readySigns); readySigns = null
+        kit.uploadTrees(b.trees)
     }
 
     /**
