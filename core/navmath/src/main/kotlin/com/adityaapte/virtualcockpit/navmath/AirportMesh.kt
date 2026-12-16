@@ -164,6 +164,10 @@ object AirportMesh {
                 }
                 k == "storage_tank" && xz.size == 1 -> props += Prop("fuel_farm_tank", xz[0].first, gy(xz[0].first, xz[0].second), xz[0].second, 0.0, scale = 0.6)
                 k == "tree" && xz.size == 1 -> trees += tree(xz[0].first, xz[0].second, lat0, ::gy)
+                k == "tree_row" && xz.size >= 2 -> for ((a, b) in xz.zipWithNext()) {
+                    val l = hypot(b.first - a.first, b.second - a.second); var t = 4.5
+                    while (t < l) { trees += tree(a.first + (b.first - a.first) * t / l, a.second + (b.second - a.second) * t / l, lat0, ::gy); t += 9.0 }
+                }
                 k == "wood" && p.closed && xz.size >= 4 -> woods += xz.dropLast(1)
                 p.closed && xz.size >= 4 && k in MODEL_KINDS && fitModel(props, k, xz.dropLast(1), rwyList.map { it.xz }, ::gy) -> Unit
                 p.closed && xz.size >= 4 && k in BUILDING_KINDS -> {
@@ -182,7 +186,8 @@ object AirportMesh {
         val all = FloatArray(flat + bldg.size)
         var o = 0
         for (l in listOf(aprons, taxis, rwys, bldg)) { l.copyInto(all, o); o += l.size }
-        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props, signs, trees)
+        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props, signs,
+            if (trees.size > MAX_TREES) trees.sortedBy { hypot(it.x, it.z) }.take(MAX_TREES) else trees)
     }
 
     /**

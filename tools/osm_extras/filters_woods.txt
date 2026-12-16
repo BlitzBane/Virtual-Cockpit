@@ -1,0 +1,3 @@
+# osmium tags-filter expressions for OUTPUT 2 (woods)
+nwr/natural=wood,tree,tree_row
+nwr/landuse=forest

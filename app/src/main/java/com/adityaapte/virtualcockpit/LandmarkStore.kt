@@ -51,6 +51,16 @@ object LandmarkStore {
         if (!busy.compareAndSet(false, true)) return
         Thread {
             try {
+                // Grok's prebuilt 1-degree tiles (release osm-extras) first; Overpass only for tiles the release
+                // could not deliver (no network to GitHub).
+                var releaseOk = true
+                for (k in degKeys(lat, lon, radiusKm)) {
+                    if (OsmExtras.tileState(ctx, k) != 0) continue
+                    if ((failedAt["x$k"] ?: 0L) > System.currentTimeMillis() - 5 * 60_000) { releaseOk = false; continue }
+                    runCatching { OsmExtras.tile(ctx, k) }.onSuccess { if (it != null) onNew() }
+                        .onFailure { failedAt["x$k"] = System.currentTimeMillis(); releaseOk = false }
+                }
+                if (releaseOk) return@Thread
                 for ((la, lo) in tilesAround(lat, lon, radiusKm).sortedBy { hypot(it.first + TILE / 2 - lat, it.second + TILE / 2 - lon) }) {
                     val k = key(la + 1e-9, lo + 1e-9)
                     if (file(ctx, k).isFile) continue
@@ -105,7 +115,16 @@ object LandmarkStore {
         fun z(lat: Double) = -(lat - lat0) * mz
         fun gy(la: Double, lo: Double) = ground(la, lo) ?: 0.0
         val out = ArrayList<AirportMesh.Prop>()
+        val have = HashSet<String>()
+        for (k in degKeys(lat0, lon0, radiusKm)) {
+            if (OsmExtras.tileState(ctx, k) != 0) have += k
+            val gj = OsmExtras.parse(runCatching { OsmExtras.tile(ctx, k, fetch = false) }.getOrNull()) ?: continue
+            val fs = gj.optJSONArray("features") ?: continue
+            for (i in 0 until fs.length()) runCatching { toElement(fs.getJSONObject(i))?.let { place(it, out, ::x, ::z, ::gy, mx, mz) } }
+        }
         for ((la, lo) in tilesAround(lat0, lon0, radiusKm)) {
+            // Overpass tiles only where the prebuilt tile is missing.
+            if (OsmExtras.tileKey(la + 1e-9, lo + 1e-9) in have) continue
             val f = file(ctx, key(la + 1e-9, lo + 1e-9)).takeIf { it.isFile } ?: continue
             val els = runCatching { JSONObject(f.readText()).getJSONArray("elements") }.getOrNull() ?: continue
             for (i in 0 until els.length()) runCatching { place(els.getJSONObject(i), out, ::x, ::z, ::gy, mx, mz) }
@@ -151,6 +170,7 @@ object LandmarkStore {
             tag("man_made") == "radar" || tag("tower:type") == "radar" -> put("atc_radar_dome", 0.0)
             tag("tower:type") == "cooling" -> put("cooling_tower", 0.0, if (span > 20) span / 90 else 1.0)
             tag("tower:type") == "observation" -> put("monument_tower", 0.0, (hTag ?: 205.4) / 205.4)
+            tag("vc_kind") == "fuel_farm_tank" -> put("fuel_farm_tank", 0.0, if (span > 6) span / 28 else 0.6)
             tag("man_made") == "storage_tank" -> put("oil_tank", 0.0, if (span > 8) span / 42 else 1.0)
             tag("leisure") == "stadium" -> if (span > 150) put(if (span > 230) "stadium_large" else "stadium_small", 0.0, span / (if (span > 230) 260.0 else 176.0))
             tag("power") == "plant" -> if (span > 80) put("power_plant_hall", 0.0, (span / 113).coerceAtMost(1.5))
@@ -225,5 +245,66 @@ object LandmarkStore {
             ?.takeIf { it.id in SHOWCASE } ?: return null
         val mx = 111_320.0 * cos(Math.toRadians(lat))
         return (lat - p.z / 110_574.0) to (lon + p.x / mx)
+    }
+
+    /** 1-degree tile keys within [radiusKm]. */
+    private fun degKeys(lat: Double, lon: Double, radiusKm: Double): List<String> {
+        val dLat = radiusKm / 111.0; val dLon = radiusKm / (111.0 * max(0.2, cos(Math.toRadians(lat))))
+        val out = ArrayList<String>()
+        var la = floor(lat - dLat)
+        while (la <= lat + dLat) { var lo = floor(lon - dLon); while (lo <= lon + dLon) { out += OsmExtras.tileKey(la + 1e-9, lo + 1e-9); lo += 1.0 }; la += 1.0 }
+        return out.sortedBy { k -> val (a, b) = k.split('_').map { it.toDouble() + 0.5 }; hypot(a - lat, b - lon) }
+    }
+
+    /** An osm-extras feature (kind = kit asset id) as the Overpass-style element [place] reads. */
+    private fun toElement(f: JSONObject): JSONObject? {
+        val p = f.optJSONObject("properties") ?: return null
+        val kind = p.optString("kind")
+        val tags = JSONObject()
+        when (kind) {
+            "wind_turbine_tower_nacelle" -> tags.put("power", "generator")
+            "lighthouse", "chimney", "water_tower" -> tags.put("man_made", kind)
+            "container_crane" -> tags.put("man_made", "crane")
+            "atc_radar_dome" -> tags.put("man_made", "radar")
+            "cooling_tower" -> tags.put("tower:type", "cooling")
+            "monument_tower" -> tags.put("tower:type", "observation")
+            "oil_tank" -> tags.put("man_made", "storage_tank")
+            "fuel_farm_tank" -> tags.put("vc_kind", kind)
+            "stadium_small", "stadium_large" -> tags.put("leisure", "stadium")
+            "power_plant_hall" -> tags.put("power", "plant")
+            "worship_dome" -> tags.put("amenity", "place_of_worship").put("roof:shape", "dome")
+            "worship_tiered_roof" -> tags.put("amenity", "place_of_worship").put("religion", "hindu")
+            "worship_spire" -> tags.put("amenity", "place_of_worship")
+            "dam_wall_segment" -> tags.put("waterway", "dam")
+            "bridge_truss_span" -> tags.put("bridge", "yes").put("bridge:structure", "truss")
+            "bridge_cable_stay_span" -> tags.put("bridge", "yes").put("bridge:structure", "cable-stayed")
+            else -> return null   // hangars come from the airport ground data; container stacks come with cranes
+        }
+        if (p.has("height_m")) tags.put("height", p.getDouble("height_m").toString())
+        val e = JSONObject().put("tags", tags)
+        val g = f.optJSONObject("geometry") ?: return null
+        val co = g.getJSONArray("coordinates")
+        when (g.getString("type")) {
+            "Point" -> e.put("lat", co.getDouble(1)).put("lon", co.getDouble(0))
+            "LineString" -> {
+                val geo = org.json.JSONArray()
+                for (i in 0 until co.length()) co.getJSONArray(i).let { geo.put(JSONObject().put("lat", it.getDouble(1)).put("lon", it.getDouble(0))) }
+                e.put("geometry", geo)
+            }
+            else -> return null
+        }
+        // Footprint bounds, for sizing the model to the mapped object.
+        p.optJSONObject("footprint")?.let { fp ->
+            var a = Double.MAX_VALUE; var b = -Double.MAX_VALUE; var c = Double.MAX_VALUE; var d = -Double.MAX_VALUE
+            fun walk(x: Any) {
+                if (x is org.json.JSONArray) {
+                    if (x.length() >= 2 && x.opt(0) is Number) { val lo = x.getDouble(0); val la = x.getDouble(1); a = minOf(a, la); b = maxOf(b, la); c = minOf(c, lo); d = maxOf(d, lo) }
+                    else for (i in 0 until x.length()) walk(x.get(i))
+                }
+            }
+            walk(fp.getJSONArray("coordinates"))
+            if (a <= b) e.put("bounds", JSONObject().put("minlat", a).put("maxlat", b).put("minlon", c).put("maxlon", d))
+        }
+        return e
     }
 }

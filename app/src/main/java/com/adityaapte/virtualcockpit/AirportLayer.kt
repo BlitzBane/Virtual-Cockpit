@@ -101,7 +101,9 @@ class AirportLayer(private val ctx: Context) {
                 val apt = AirportMesh.build(parts, lat0, lon0, als, ground)
                 // OSM landmarks around the window (Grok's assets2 landmark kit), fetched in the background.
                 LandmarkStore.prefetch(ctx, lat0, lon0, 30.0) { stale = true }
+                // Landmarks that the airport data already placed (fuel tanks, radar domes) are kept once.
                 val lm = runCatching { LandmarkStore.props(ctx, lat0, lon0, radiusKm.coerceAtMost(60.0), ground) }.getOrDefault(emptyList())
+                    .filter { l -> apt.props.none { it.id == l.id && kotlin.math.hypot(it.x - l.x, it.z - l.z) < 40.0 } }
                 // Trees from the imagery on the phone add to the OSM ones (live Overpass often fails).
                 val satTrees = runCatching {
                     SatTrees.scatter(ctx, lat0, lon0, 4000.0, parts.filter { it.kind == "runway" && !it.closed }.map { it.pts }, ground,

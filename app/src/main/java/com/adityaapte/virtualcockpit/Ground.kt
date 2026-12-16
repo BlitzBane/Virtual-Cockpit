@@ -130,11 +130,13 @@ object GroundStore {
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
         if (!fetchPack(ctx, icao, lat, lon)) fetchOverpass(ctx, icao, lat, lon)
         runCatching { android.util.Log.i("VCSmoke", "ground extras $icao: " + fetchExtras(ctx, icao)) }
+        // The airport's landmark tile (osm-extras) goes in the Flight Pack too, for offline use.
+        runCatching { OsmExtras.tile(ctx, OsmExtras.tileKey(lat, lon)) }
     }
 
     /** True once [fetchExtras] has run for this airport (trees, radar domes, tanks merged into its file). */
     fun hasExtras(ctx: Context, icao: String) = runCatching {
-        file(ctx, icao).bufferedReader().use { r -> CharArray(512).let { b -> String(b, 0, maxOf(0, r.read(b))) } }.contains("\"extras\":true")
+        file(ctx, icao).bufferedReader().use { r -> CharArray(512).let { b -> String(b, 0, maxOf(0, r.read(b))) } }.contains("\"extras2\":true")   // 2: woods from osm-extras
     }.getOrDefault(true)
 
     /**
@@ -146,6 +148,20 @@ object GroundStore {
         val f = file(ctx, icao); if (!f.isFile) return "no file"
         val root = JSONObject(f.readText())
         val lat = root.getDouble("lat"); val lon = root.getDouble("lon")
+        fun save() {
+            // "extras" up front, where hasExtras reads the header.
+            val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras2", true)
+            for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras", "extras2")) out.put(k, root.get(k))
+            f.writeText(out.toString())
+        }
+        // Grok's prebuilt woods (release osm-extras) first; live Overpass only when the release cannot be reached.
+        val pre = runCatching { OsmExtras.woods(ctx, icao) }
+        if (pre.isSuccess) {
+            val els = root.getJSONObject("osm").getJSONArray("elements")
+            val n = pre.getOrNull()?.let { woodsToElements(JSONObject(it), els) } ?: 0
+            save()
+            return "+$n woods (osm-extras)"
+        }
         val d = 0.04
         val bb = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
         val q = "[out:json][timeout:25];(node[\"natural\"=\"tree\"]($bb);way[\"natural\"=\"wood\"]($bb);" +
@@ -170,16 +186,35 @@ object GroundStore {
                     val e = add.getJSONObject(i)
                     if (e.optString("type") != "relation") els.put(e)
                 }
-                root.put("extras", true)
-                // "extras" up front, where hasExtras reads the header.
-                val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras", true)
-                for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras")) out.put(k, root.get(k))
-                f.writeText(out.toString())
-                return "+${add.length()} elements"
+                save()
+                return "+${add.length()} elements (Overpass)"
             } catch (e: Exception) { why += " ${URL(server).host}:${e.javaClass.simpleName}"
             } finally { kill.cancel(false); conn.disconnect() }
         }
-        return "failed$why"
+        return "failed (${pre.exceptionOrNull()?.javaClass?.simpleName})$why"
+    }
+
+    /** Woods GeoJSON (kind wood|forest|tree_row|tree) as Overpass-style elements that [load] reads. */
+    private fun woodsToElements(gj: JSONObject, els: JSONArray): Int {
+        val feats = gj.optJSONArray("features") ?: return 0
+        fun pts(a: JSONArray) = JSONArray().also { g -> for (i in 0 until a.length()) a.getJSONArray(i).let { p -> g.put(JSONObject().put("lon", p.getDouble(0)).put("lat", p.getDouble(1))) } }
+        var n = 0
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i)
+            val kind = f.optJSONObject("properties")?.optString("kind") ?: continue
+            val g = f.optJSONObject("geometry") ?: continue
+            val co = g.getJSONArray("coordinates")
+            val tags = JSONObject().put("natural", if (kind == "forest") "wood" else kind)
+            when (g.getString("type")) {
+                "Point" -> els.put(JSONObject().put("type", "node").put("lon", co.getDouble(0)).put("lat", co.getDouble(1)).put("tags", tags))
+                "LineString" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co)).put("tags", tags))
+                "Polygon" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(0))).put("tags", tags))
+                "MultiPolygon" -> for (k in 0 until co.length()) els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(k).getJSONArray(0))).put("tags", tags))
+                else -> continue
+            }
+            n++
+        }
+        return n
     }
 
     private val extrasBusy = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -286,6 +321,7 @@ object GroundStore {
                 bld == "warehouse" || (bld.isNotBlank() && tags.optString("name").contains("cargo", true)) -> "cargo"
                 bld.isNotBlank() && bld != "no" -> "building"
                 tags.optString("natural") == "tree" -> "tree"
+                tags.optString("natural") == "tree_row" -> "tree_row"
                 tags.optString("natural") == "wood" || tags.optString("landuse") in setOf("forest", "orchard") -> "wood"
                 else -> ""
             } }
