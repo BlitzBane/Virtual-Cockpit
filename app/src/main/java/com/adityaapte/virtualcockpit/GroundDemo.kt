@@ -98,7 +98,7 @@ object GroundDemo {
                 g.lat, g.lon,
                 runways = g.features.filter { it.kind == "runway" && !it.closed && it.pts.size >= 2 }.map { it.pts },
                 taxiways = g.features.filter { (it.kind == "taxiway" || it.kind == "taxilane") && it.pts.size >= 2 }.map { it.pts },
-                gates = g.features.filter { (it.kind == "parking_position" || it.kind == "gate") }.map { it.pts.first() },
+                gates = contactStands(g),
             )
         }
         val rwy = layout?.runways?.maxByOrNull { distanceNm(it.first().first, it.first().second, it.last().first, it.last().second) }
@@ -157,5 +157,19 @@ object GroundDemo {
         val raw = DemTiles.gridM(ctx, north, west, n, n, step) ?: return null
         val h = com.adityaapte.virtualcockpit.navmath.SpotGround.despike(raw, n)
         return com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
+    }
+
+    /**
+     * Stands for the demos: contact stands first (a building centroid within 150 m, where the 3D scene puts a jet
+     * bridge; the arrival always parked at one remote stand, Fold test build 286), else every stand.
+     */
+    private fun contactStands(g: GroundData): List<Pair<Double, Double>> {
+        val pp = g.features.filter { it.kind == "parking_position" && it.pts.size == 1 }
+            .ifEmpty { g.features.filter { it.kind == "gate" && it.pts.size == 1 } }.map { it.pts[0] }
+        val kx = 111_320.0 * kotlin.math.cos(Math.toRadians(g.lat)); val kz = 110_574.0
+        val bld = g.features.filter { it.closed && it.pts.size >= 4 && it.kind in setOf("terminal", "hangar", "building", "cargo", "storage_tank") }
+            .map { f -> val r = f.pts.dropLast(1); r.sumOf { it.first } / r.size to r.sumOf { it.second } / r.size }
+        val contact = pp.filter { s -> bld.any { b -> kotlin.math.hypot((b.first - s.first) * kz, (b.second - s.second) * kx) < 150.0 } }
+        return contact.ifEmpty { pp }
     }
 }

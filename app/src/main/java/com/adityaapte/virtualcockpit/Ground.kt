@@ -129,7 +129,7 @@ object GroundStore {
     /** Downloads the aeroway data: Grok's prepared OSM file first, else Overpass within about 4 km of the airport. */
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
         if (!fetchPack(ctx, icao, lat, lon)) fetchOverpass(ctx, icao, lat, lon)
-        runCatching { fetchExtras(ctx, icao) }
+        runCatching { android.util.Log.i("VCSmoke", "ground extras $icao: " + fetchExtras(ctx, icao)) }
     }
 
     /** True once [fetchExtras] has run for this airport (trees, radar domes, tanks merged into its file). */
@@ -142,8 +142,8 @@ object GroundStore {
      * its file; the prepared ground files hold only aeroways and buildings. One short try per server, best effort:
      * the file is marked done either way unless every server failed.
      */
-    fun fetchExtras(ctx: Context, icao: String) {
-        val f = file(ctx, icao); if (!f.isFile) return
+    fun fetchExtras(ctx: Context, icao: String): String {
+        val f = file(ctx, icao); if (!f.isFile) return "no file"
         val root = JSONObject(f.readText())
         val lat = root.getDouble("lat"); val lon = root.getDouble("lon")
         val d = 0.04
@@ -151,16 +151,18 @@ object GroundStore {
         val q = "[out:json][timeout:25];(node[\"natural\"=\"tree\"]($bb);way[\"natural\"=\"wood\"]($bb);" +
             "way[\"landuse\"~\"^(forest|orchard)$\"]($bb);nwr[\"man_made\"~\"^(radar|storage_tank)$\"]($bb);" +
             "nwr[\"tower:type\"=\"radar\"]($bb););out geom;"
+        var why = ""
         for (server in SERVERS) {
             val conn = (URL(server).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"; doOutput = true; connectTimeout = 10_000; readTimeout = 30_000
+                requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 60_000
                 setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             }
-            val kill = DEADLINE.schedule({ conn.disconnect() }, 35L, java.util.concurrent.TimeUnit.SECONDS)
+            val kill = DEADLINE.schedule({ conn.disconnect() }, 70L, java.util.concurrent.TimeUnit.SECONDS)
             try {
                 conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
-                if (conn.responseCode !in 200..299) continue
+                val code = conn.responseCode
+                if (code !in 200..299) { why += " ${URL(server).host}:$code"; continue }
                 val add = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("elements")
                 val els = root.getJSONObject("osm").getJSONArray("elements")
                 for (i in 0 until add.length()) {
@@ -173,10 +175,11 @@ object GroundStore {
                 val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras", true)
                 for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras")) out.put(k, root.get(k))
                 f.writeText(out.toString())
-                return
-            } catch (_: Exception) {
+                return "+${add.length()} elements"
+            } catch (e: Exception) { why += " ${URL(server).host}:${e.javaClass.simpleName}"
             } finally { kill.cancel(false); conn.disconnect() }
         }
+        return "failed$why"
     }
 
     private val extrasBusy = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -186,7 +189,14 @@ object GroundStore {
         val todo = ids.filter { !hasExtras(ctx, it) && extrasBusy.add(it) }
         if (todo.isEmpty()) return
         Thread {
-            for (id in todo) { runCatching { fetchExtras(ctx, id) }; onDone() }
+            for (id in todo) {
+                val r = runCatching { fetchExtras(ctx, id) }.getOrElse { "error ${it.javaClass.simpleName}" }
+                android.util.Log.i("VCSmoke", "ground extras $id: $r")
+                // A failed fetch may try again in 3 minutes (servers busy), not only after a restart.
+                if (r.startsWith("failed") || r.startsWith("error")) Thread.sleep(180_000)
+                extrasBusy.remove(id)
+                onDone()
+            }
         }.apply { isDaemon = true; name = "ground-extras" }.start()
     }
 

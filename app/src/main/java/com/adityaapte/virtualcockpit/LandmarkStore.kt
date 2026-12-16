@@ -191,4 +191,26 @@ object LandmarkStore {
         val lat0 = z(0.0) / mz; val lon0 = -x(0.0) / mx
         return gy(lat0 - pz / mz, lon0 + px / mx)
     }
+
+    /** Model heights (m, assets2 manifest) of the landmarks that carry lights on top. */
+    private val TOP_M = mapOf("chimney" to 150.0, "wind_turbine_tower_nacelle" to 92.8, "cooling_tower" to 121.0,
+        "monument_tower" to 205.4, "container_crane" to 81.8, "worship_spire" to 58.0, "water_tower" to 42.6, "lighthouse" to 35.8)
+
+    /**
+     * Lights on top of tall landmarks, in the airport light format (x, y, z, r, g, b, 1, size m): red obstacle lights
+     * on anything 45 m or taller (ICAO Annex 14), white on lighthouses. They make landmarks findable at night,
+     * when the models themselves are dark (Fold test build 286: 382 loaded, one seen).
+     */
+    fun lights(props: List<AirportMesh.Prop>): FloatArray {
+        val out = ArrayList<Float>()
+        for (p in props) {
+            val h = (TOP_M[p.id] ?: continue) * p.scale
+            val lighthouse = p.id == "lighthouse"
+            if (!lighthouse && h < 45.0) continue
+            out += p.x.toFloat(); out += (p.y + h + 1.0).toFloat(); out += p.z.toFloat()
+            if (lighthouse) { out += 1f; out += 0.95f; out += 0.8f } else { out += 1f; out += 0.08f; out += 0.05f }
+            out += 1f; out += if (lighthouse) 10f else 6f
+        }
+        return out.toFloatArray()
+    }
 }

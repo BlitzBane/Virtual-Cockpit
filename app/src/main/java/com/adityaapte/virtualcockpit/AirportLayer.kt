@@ -102,7 +102,7 @@ class AirportLayer(private val ctx: Context) {
                 // OSM landmarks around the window (Grok's assets2 landmark kit), fetched in the background.
                 LandmarkStore.prefetch(ctx, lat0, lon0, 30.0) { stale = true }
                 val lm = runCatching { LandmarkStore.props(ctx, lat0, lon0, radiusKm.coerceAtMost(60.0), ground) }.getOrDefault(emptyList())
-                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights, apt.runways, apt.buildings, apt.props + lm, apt.signs, apt.trees)
+                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights + LandmarkStore.lights(lm), apt.runways, apt.buildings, apt.props + lm, apt.signs, apt.trees)
                 readySigns = runCatching { kit.buildSigns(built.signs) }.getOrNull()
                 if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "scenery ${ids.joinToString(",")}: props ${apt.props.size} " +
                     apt.props.groupingBy { it.id }.eachCount().entries.joinToString(" ") { "${it.key}=${it.value}" } +
