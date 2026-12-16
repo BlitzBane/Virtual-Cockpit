@@ -51,17 +51,19 @@ WARN  tug: grok/assets item kept under the old 1500-tri rule (LOD0 304 tris); an
       jb2_cab: part (pivot at its own origin) - centring check skipped, min y = 0.000
       jb2_bogie: part (pivot at its own origin) - centring check skipped, min y = 0.000
       jb2_column_sleeve: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      container_crane_boom: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      wind_turbine_rotor: part (pivot at its own origin) - centring check skipped, min y = 0.000
       
       Section sizes (committed files on disk):
         section 6 airport extras                 62 files     3.36 MB (cap 12 MB) ok
         section 4 sky                            16 files     4.74 MB (cap 12 MB) ok
         section 5 terrain                        23 files    19.77 MB (cap 20 MB) ok
-        section 3 landmark                     absent
+        section 3 landmark                       44 files     3.38 MB (cap 12 MB) ok
         section 7 media                        absent
-        section 9 night lights                 absent
+        section 9 night lights                  495 files    13.58 MB (cap 40 MB) ok
         grok/assets base kit (pre-assets2)       83 files     6.28 MB (cap  8 MB) ok
-        assets/ + media/ total                    33.97 MB (cap 60 MB)
+        assets/ + media/ total                    50.96 MB (cap 60 MB)
         data/ total                               11.05 MB
-      File counts by extension: (none)=1, csv=4, glb=112, json=24, png=50
+      File counts by extension: (none)=1, csv=4, glb=152, json=26, png=547
       
-RESULT: PASS - 2597 checks, 0 failed, 4 warnings, 191 files scanned
+RESULT: PASS - 5270 checks, 0 failed, 4 warnings, 730 files scanned

@@ -3269,6 +3269,1258 @@
     0.0,
     -0.05
    ]
+  },
+  {
+   "id": "stadium_small",
+   "name": "stadium_small",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/stadium_small_lod0.glb",
+    "tris": 456,
+    "bytes": 29480
+   },
+   "lod1": {
+    "path": "landmark/stadium_small_lod1.glb",
+    "tris": 38,
+    "bytes": 3536
+   },
+   "tris_lod0": 456,
+   "tris_lod1": 38,
+   "bytes": 33016,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    176.0,
+    132.0
+   ],
+   "height_m": 36.5,
+   "attach_points_m": {
+    "floodlight_ne": [
+     80.0,
+     35.0,
+     -62.0
+    ],
+    "floodlight_nw": [
+     -80.0,
+     35.0,
+     -62.0
+    ],
+    "floodlight_se": [
+     80.0,
+     35.0,
+     62.0
+    ],
+    "floodlight_sw": [
+     -80.0,
+     35.0,
+     62.0
+    ],
+    "pitch_centre": [
+     0.0,
+     0.1,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "leisure=stadium",
+    "building=stadium"
+   ],
+   "keywords": [
+    "stadium",
+    "arena",
+    "sports",
+    "bowl"
+   ],
+   "notes": "Small open bowl stadium (176 x 132 m) with a 90 x 56 m pitch and four floodlight masts. Scale uniformly to the OSM footprint.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "floodlight",
+    "pitch",
+    "stadium_facade",
+    "stadium_seats",
+    "surround"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "stadium_large",
+   "name": "stadium_large",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/stadium_large_lod0.glb",
+    "tris": 924,
+    "bytes": 61484
+   },
+   "lod1": {
+    "path": "landmark/stadium_large_lod1.glb",
+    "tris": 88,
+    "bytes": 6940
+   },
+   "tris_lod0": 924,
+   "tris_lod1": 88,
+   "bytes": 68424,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    260.0,
+    200.0
+   ],
+   "height_m": 40.75,
+   "attach_points_m": {
+    "pitch_centre": [
+     0.0,
+     0.1,
+     0.0
+    ],
+    "roof_edge_light_ring_y": [
+     0.0,
+     40.75,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "leisure=stadium",
+    "building=stadium"
+   ],
+   "keywords": [
+    "stadium",
+    "arena",
+    "sports",
+    "roof",
+    "bowl"
+   ],
+   "notes": "Large two-tier bowl stadium (260 x 200 m) with a ring roof, 105 x 68 m pitch and 8 floodlight heads on the roof edge.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "floodlight",
+    "pitch",
+    "stadium_facade",
+    "stadium_seats",
+    "surround"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "bridge_cable_stay_span",
+   "name": "bridge_cable_stay_span",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/bridge_cable_stay_span_lod0.glb",
+    "tris": 358,
+    "bytes": 26360
+   },
+   "lod1": {
+    "path": "landmark/bridge_cable_stay_span_lod1.glb",
+    "tris": 62,
+    "bytes": 5892
+   },
+   "tris_lod0": 358,
+   "tris_lod1": 62,
+   "bytes": 32252,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    44.0,
+    120.0
+   ],
+   "height_m": 96.2,
+   "attach_points_m": {
+    "deck_start": [
+     0.0,
+     30.0,
+     -60.0
+    ],
+    "deck_end": [
+     0.0,
+     30.0,
+     60.0
+    ],
+    "next_segment_origin": [
+     0.0,
+     0.0,
+     120.0
+    ],
+    "obstruction_light_l": [
+     -14.5,
+     96.2,
+     0.0
+    ],
+    "obstruction_light_r": [
+     14.5,
+     96.2,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "bridge=yes",
+    "bridge:structure=cable-stayed"
+   ],
+   "keywords": [
+    "bridge",
+    "cable-stayed",
+    "pylon",
+    "span",
+    "tileable"
+   ],
+   "notes": "120 m cable-stayed span with an H pylon at its middle; road deck top at 30 m. Tileable: place copies every segment_length_m along tileable_axis (attach next_segment_origin); end planes match exactly. Origin = pylon foot on the ground (water / valley floor); lower the asset if the terrain under the pylon is higher.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red",
+    "girder_side"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "tileable_axis": "+Z",
+   "segment_length_m": 120.0,
+   "deck_height_m": 30.0,
+   "deck_width_m": 26.0,
+   "clearance_m": 27.0
+  },
+  {
+   "id": "bridge_truss_span",
+   "name": "bridge_truss_span",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/bridge_truss_span_lod0.glb",
+    "tris": 380,
+    "bytes": 27892
+   },
+   "lod1": {
+    "path": "landmark/bridge_truss_span_lod1.glb",
+    "tris": 80,
+    "bytes": 6884
+   },
+   "tris_lod0": 380,
+   "tris_lod1": 80,
+   "bytes": 34776,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    12.0,
+    60.0
+   ],
+   "height_m": 20.4,
+   "attach_points_m": {
+    "deck_start": [
+     0.0,
+     12.0,
+     -30.0
+    ],
+    "deck_end": [
+     0.0,
+     12.0,
+     30.0
+    ],
+    "next_segment_origin": [
+     0.0,
+     0.0,
+     60.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "bridge=yes",
+    "bridge:structure=truss"
+   ],
+   "keywords": [
+    "bridge",
+    "truss",
+    "steel",
+    "span",
+    "tileable"
+   ],
+   "notes": "60 m through-truss span (Warren pattern) with half piers at both ends, so two spans share one full pier; deck top at 12 m. Tileable: place copies every segment_length_m along tileable_axis (attach next_segment_origin); end planes match exactly.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "girder_side",
+    "lamp_warm"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "tileable_axis": "+Z",
+   "segment_length_m": 60.0,
+   "deck_height_m": 12.0,
+   "deck_width_m": 10.0,
+   "clearance_m": 11.2
+  },
+  {
+   "id": "dam_wall_segment",
+   "name": "dam_wall_segment",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/dam_wall_segment_lod0.glb",
+    "tris": 92,
+    "bytes": 7712
+   },
+   "lod1": {
+    "path": "landmark/dam_wall_segment_lod1.glb",
+    "tris": 10,
+    "bytes": 1960
+   },
+   "tris_lod0": 92,
+   "tris_lod1": 10,
+   "bytes": 9672,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    40.0,
+    38.0
+   ],
+   "height_m": 52.0,
+   "attach_points_m": {
+    "crest_start": [
+     -20.0,
+     45.0,
+     -14.0
+    ],
+    "crest_end": [
+     20.0,
+     45.0,
+     -14.0
+    ],
+    "next_segment_origin": [
+     40.0,
+     0.0,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "waterway=dam"
+   ],
+   "keywords": [
+    "dam",
+    "gravity dam",
+    "wall",
+    "reservoir",
+    "tileable"
+   ],
+   "notes": "40 m gravity-dam wall segment, crest at 45 m, upstream (reservoir) face is -Z, sloped downstream face +Z. Tileable: place copies every segment_length_m along tileable_axis (attach next_segment_origin); end planes match exactly. Lay copies along the OSM waterway=dam way.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lamp_warm"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "tileable_axis": "+X",
+   "segment_length_m": 40.0,
+   "crest_height_m": 45.0,
+   "upstream_face": "-Z"
+  },
+  {
+   "id": "worship_dome",
+   "name": "worship_dome",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/worship_dome_lod0.glb",
+    "tris": 729,
+    "bytes": 37672
+   },
+   "lod1": {
+    "path": "landmark/worship_dome_lod1.glb",
+    "tris": 106,
+    "bytes": 8328
+   },
+   "tris_lod0": 729,
+   "tris_lod1": 106,
+   "bytes": 46000,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    37.2,
+    42.6
+   ],
+   "height_m": 34.0,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [
+    "amenity=place_of_worship",
+    "roof:shape=dome"
+   ],
+   "keywords": [
+    "worship",
+    "dome",
+    "turrets",
+    "portico"
+   ],
+   "notes": "Generic domed place of worship: square hall, drum and dome, four corner turrets, front portico. Not a copy of any building.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "worship_wall"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -2.7
+   ]
+  },
+  {
+   "id": "worship_spire",
+   "name": "worship_spire",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/worship_spire_lod0.glb",
+    "tris": 212,
+    "bytes": 16968
+   },
+   "lod1": {
+    "path": "landmark/worship_spire_lod1.glb",
+    "tris": 28,
+    "bytes": 3436
+   },
+   "tris_lod0": 212,
+   "tris_lod1": 28,
+   "bytes": 20404,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    18.4,
+    51.0
+   ],
+   "height_m": 58.0,
+   "attach_points_m": {
+    "spire_tip": [
+     0.0,
+     58.0,
+     20.1
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "amenity=place_of_worship",
+    "building=church"
+   ],
+   "keywords": [
+    "worship",
+    "spire",
+    "steeple",
+    "nave"
+   ],
+   "notes": "Generic nave with a front tower and octagonal spire (58 m). Not a copy of any building.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "worship_wall"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -0.9
+   ]
+  },
+  {
+   "id": "worship_tiered_roof",
+   "name": "worship_tiered_roof",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/worship_tiered_roof_lod0.glb",
+    "tris": 418,
+    "bytes": 29232
+   },
+   "lod1": {
+    "path": "landmark/worship_tiered_roof_lod1.glb",
+    "tris": 94,
+    "bytes": 7984
+   },
+   "tris_lod0": 418,
+   "tris_lod1": 94,
+   "bytes": 37216,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    30.0,
+    35.0
+   ],
+   "height_m": 42.0,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [
+    "amenity=place_of_worship",
+    "building=temple"
+   ],
+   "keywords": [
+    "worship",
+    "temple",
+    "pagoda",
+    "tiered roof"
+   ],
+   "notes": "Generic five-tier roofed temple / pagoda on a stone platform with a veranda and corner lanterns. Not a copy of any building.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lamp_warm",
+    "temple_wall"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -2.5
+   ]
+  },
+  {
+   "id": "monument_tower",
+   "name": "monument_tower",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/monument_tower_lod0.glb",
+    "tris": 452,
+    "bytes": 24128
+   },
+   "lod1": {
+    "path": "landmark/monument_tower_lod1.glb",
+    "tris": 68,
+    "bytes": 6092
+   },
+   "tris_lod0": 452,
+   "tris_lod1": 68,
+   "bytes": 30220,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    30.0,
+    30.0
+   ],
+   "height_m": 205.4,
+   "attach_points_m": {
+    "obstruction_light_top": [
+     0.0,
+     205.4,
+     0.0
+    ],
+    "observation_deck": [
+     0.0,
+     142.0,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "man_made=tower",
+    "tower:type=observation"
+   ],
+   "keywords": [
+    "tower",
+    "observation",
+    "monument",
+    "antenna"
+   ],
+   "notes": "Generic 205 m observation / TV-style tower: tapered shaft, glazed pod at 142-150 m, banded antenna mast.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red",
+    "pod_glass"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "container_crane",
+   "name": "container_crane",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/container_crane_lod0.glb",
+    "tris": 298,
+    "bytes": 22148
+   },
+   "lod1": {
+    "path": "landmark/container_crane_lod1.glb",
+    "tris": 74,
+    "bytes": 6504
+   },
+   "tris_lod0": 298,
+   "tris_lod1": 74,
+   "bytes": 28652,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    21.0,
+    59.0
+   ],
+   "height_m": 81.8,
+   "attach_points_m": {
+    "boom_hinge": [
+     0.0,
+     48.0,
+     25.5
+    ],
+    "obstruction_light": [
+     0.0,
+     81.8,
+     16.5
+    ]
+   },
+   "parts": [
+    "container_crane_boom"
+   ],
+   "tags": [
+    "man_made=crane",
+    "crane:type=gantry_crane"
+   ],
+   "keywords": [
+    "crane",
+    "container crane",
+    "ship-to-shore",
+    "port",
+    "gantry"
+   ],
+   "notes": "Ship-to-shore container gantry crane without its boom; the boom is the separate part container_crane_boom. Waterside is +Z, rails run along X.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red",
+    "machinery_house"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    10.5
+   ],
+   "assembly": "container_crane"
+  },
+  {
+   "id": "container_crane_boom",
+   "name": "container_crane_boom",
+   "category": "landmark",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "landmark/container_crane_boom_lod0.glb",
+    "tris": 138,
+    "bytes": 10976
+   },
+   "lod1": {
+    "path": "landmark/container_crane_boom_lod1.glb",
+    "tris": 28,
+    "bytes": 3268
+   },
+   "tris_lod0": 138,
+   "tris_lod1": 28,
+   "bytes": 14244,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    15.4,
+    55.0
+   ],
+   "height_m": 9.297,
+   "attach_points_m": {
+    "hinge": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "tip": [
+     0.0,
+     1.0,
+     55.0
+    ],
+    "trolley_rest": [
+     0.0,
+     2.0,
+     21.5
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "keywords": [
+    "crane",
+    "boom",
+    "moving part"
+   ],
+   "notes": "Boom of container_crane. Origin = hinge (rear-bottom centre between the girders). Raise by rotating about the local -X axis (right hand), 0 deg = horizontal over the water, 80 deg = stowed upright.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red",
+    "machinery_house"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "parent": "container_crane",
+   "pivot": "boom hinge at the origin",
+   "rotation_axis": "-X",
+   "rotation_range_deg": [
+    0,
+    80
+   ]
+  },
+  {
+   "id": "container_stack",
+   "name": "container_stack",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/container_stack_lod0.glb",
+    "tris": 80,
+    "bytes": 6932
+   },
+   "lod1": {
+    "path": "landmark/container_stack_lod1.glb",
+    "tris": 20,
+    "bytes": 2724
+   },
+   "tris_lod0": 80,
+   "tris_lod1": 20,
+   "bytes": 9656,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    36.57,
+    21.62
+   ],
+   "height_m": 12.95,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [],
+   "keywords": [
+    "containers",
+    "stack",
+    "port",
+    "terminal"
+   ],
+   "notes": "Block of 40 ft containers: 3 boxes long x 8 rows, 2-5 high. No established OSM tag for a stack; place inside port container terminals (see the mapping doc).",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "power_plant_hall",
+   "name": "power_plant_hall",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/power_plant_hall_lod0.glb",
+    "tris": 148,
+    "bytes": 11700
+   },
+   "lod1": {
+    "path": "landmark/power_plant_hall_lod1.glb",
+    "tris": 28,
+    "bytes": 3224
+   },
+   "tris_lod0": 148,
+   "tris_lod1": 28,
+   "bytes": 14924,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    90.5,
+    113.0
+   ],
+   "height_m": 51.0,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [
+    "power=plant"
+   ],
+   "keywords": [
+    "power plant",
+    "turbine hall",
+    "boiler house",
+    "industrial"
+   ],
+   "notes": "Generic thermal power plant block: gabled turbine hall, tall boiler house, transformers, coal conveyor and control annex. Combine with chimney and cooling_tower placed from their own OSM objects.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "cladding",
+    "window_wall"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    -9.75,
+    0.0,
+    17.5
+   ]
+  },
+  {
+   "id": "cooling_tower",
+   "name": "cooling_tower",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/cooling_tower_lod0.glb",
+    "tris": 734,
+    "bytes": 34096
+   },
+   "lod1": {
+    "path": "landmark/cooling_tower_lod1.glb",
+    "tris": 84,
+    "bytes": 5804
+   },
+   "tris_lod0": 734,
+   "tris_lod1": 84,
+   "bytes": 39900,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    90.0,
+    90.0
+   ],
+   "height_m": 121.0,
+   "attach_points_m": {
+    "obstruction_light_ring_y": [
+     0.0,
+     120.5,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "man_made=tower",
+    "tower:type=cooling"
+   ],
+   "keywords": [
+    "cooling tower",
+    "hyperboloid",
+    "power plant"
+   ],
+   "notes": "Natural-draught hyperboloid cooling tower, 90 m base diameter, 120 m tall, open top with water basin.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "chimney",
+   "name": "chimney",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/chimney_lod0.glb",
+    "tris": 224,
+    "bytes": 12708
+   },
+   "lod1": {
+    "path": "landmark/chimney_lod1.glb",
+    "tris": 38,
+    "bytes": 3840
+   },
+   "tris_lod0": 224,
+   "tris_lod1": 38,
+   "bytes": 16548,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    18.0,
+    18.0
+   ],
+   "height_m": 150.0,
+   "attach_points_m": {
+    "top": [
+     0.0,
+     150.0,
+     0.0
+    ],
+    "obstruction_light_top_y": [
+     0.0,
+     148.0,
+     0.0
+    ],
+    "obstruction_light_mid_y": [
+     0.0,
+     75.5,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "man_made=chimney"
+   ],
+   "keywords": [
+    "chimney",
+    "stack",
+    "industrial"
+   ],
+   "notes": "150 m tapered industrial chimney with red / white top bands and obstruction lights. Scale by the OSM height tag.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "wind_turbine_tower_nacelle",
+   "name": "wind_turbine_tower_nacelle",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/wind_turbine_tower_nacelle_lod0.glb",
+    "tris": 130,
+    "bytes": 8672
+   },
+   "lod1": {
+    "path": "landmark/wind_turbine_tower_nacelle_lod1.glb",
+    "tris": 24,
+    "bytes": 2988
+   },
+   "tris_lod0": 130,
+   "tris_lod1": 24,
+   "bytes": 11660,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    12.0,
+    12.0
+   ],
+   "height_m": 92.8,
+   "attach_points_m": {
+    "rotor_hub": [
+     0.0,
+     89.5,
+     3.5
+    ],
+    "obstruction_light": [
+     0.0,
+     92.8,
+     -4.5
+    ]
+   },
+   "parts": [
+    "wind_turbine_rotor"
+   ],
+   "tags": [
+    "power=generator",
+    "generator:source=wind"
+   ],
+   "keywords": [
+    "wind turbine",
+    "tower",
+    "nacelle"
+   ],
+   "notes": "Wind turbine tower and nacelle (hub height 89.5 m) without its rotor; the rotor is the separate part wind_turbine_rotor.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "assembly": "wind_turbine",
+   "hub_height_m": 89.5
+  },
+  {
+   "id": "wind_turbine_rotor",
+   "name": "wind_turbine_rotor",
+   "category": "landmark",
+   "type": "part",
+   "budget_class": "prop",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "landmark/wind_turbine_rotor_lod0.glb",
+    "tris": 112,
+    "bytes": 7876
+   },
+   "lod1": {
+    "path": "landmark/wind_turbine_rotor_lod1.glb",
+    "tris": 28,
+    "bytes": 3056
+   },
+   "tris_lod0": 112,
+   "tris_lod1": 28,
+   "bytes": 10932,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    104.423,
+    4.6
+   ],
+   "height_m": 90.433,
+   "attach_points_m": {
+    "hub_centre": [
+     0.0,
+     30.433,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "keywords": [
+    "wind turbine",
+    "rotor",
+    "blades",
+    "moving part"
+   ],
+   "notes": "Three-blade rotor (120 m diameter) of wind_turbine_tower_nacelle. Spin axis = local +Z through hub_centre. The origin is on the spin axis in X and Z but sits at the lowest blade tip height (one blade straight up) so the model rests on y = 0 like every kit LOD0; place it so hub_centre lands on the tower's rotor_hub attach point.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "parent": "wind_turbine_tower_nacelle",
+   "pivot": "spin axis through hub_centre (origin on the axis in X/Z, at the lowest tip in Y)",
+   "rotation_axis": "+Z",
+   "rotor_diameter_m": 120.0
+  },
+  {
+   "id": "water_tower",
+   "name": "water_tower",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/water_tower_lod0.glb",
+    "tris": 318,
+    "bytes": 21004
+   },
+   "lod1": {
+    "path": "landmark/water_tower_lod1.glb",
+    "tris": 54,
+    "bytes": 5300
+   },
+   "tris_lod0": 318,
+   "tris_lod1": 54,
+   "bytes": 26304,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    21.919,
+    25.0
+   ],
+   "height_m": 42.6,
+   "attach_points_m": {
+    "obstruction_light": [
+     0.0,
+     42.6,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "man_made=water_tower"
+   ],
+   "keywords": [
+    "water tower",
+    "tank",
+    "legs"
+   ],
+   "notes": "Elevated steel water tank on six legs with a central riser, 42 m tall.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "aviation_red"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3"
+  },
+  {
+   "id": "oil_tank",
+   "name": "oil_tank",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/oil_tank_lod0.glb",
+    "tris": 214,
+    "bytes": 14500
+   },
+   "lod1": {
+    "path": "landmark/oil_tank_lod1.glb",
+    "tris": 24,
+    "bytes": 3212
+   },
+   "tris_lod0": 214,
+   "tris_lod1": 24,
+   "bytes": 17712,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    41.981,
+    42.9
+   ],
+   "height_m": 18.5,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [
+    "man_made=storage_tank",
+    "content=oil"
+   ],
+   "keywords": [
+    "oil tank",
+    "storage tank",
+    "refinery",
+    "fuel"
+   ],
+   "notes": "40 m diameter fixed-roof storage tank with a wind girder and spiral stair. Scale to the OSM tank outline.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    -0.291,
+    0.0,
+    -0.75
+   ]
+  },
+  {
+   "id": "lighthouse",
+   "name": "lighthouse",
+   "category": "landmark",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "landmark/lighthouse_lod0.glb",
+    "tris": 328,
+    "bytes": 20196
+   },
+   "lod1": {
+    "path": "landmark/lighthouse_lod1.glb",
+    "tris": 52,
+    "bytes": 5156
+   },
+   "tris_lod0": 328,
+   "tris_lod1": 52,
+   "bytes": 25352,
+   "atlas": "atlas/landmark.png",
+   "night_atlas": "atlas/landmark_night.png",
+   "footprint_m": [
+    18.3,
+    10.0
+   ],
+   "height_m": 35.8,
+   "attach_points_m": {
+    "lantern_centre": [
+     -4.15,
+     31.8,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "man_made=lighthouse"
+   ],
+   "keywords": [
+    "lighthouse",
+    "beacon",
+    "coast"
+   ],
+   "notes": "Generic banded lighthouse (36 m) with gallery, glazed lantern (lit at night) and a keeper's house.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lantern_glass",
+    "window_wall"
+   ],
+   "emissive": true,
+   "osm_mapping": "docs/research/osm-landmark-mapping.md",
+   "section": "assets2 section 3",
+   "design_origin_m": [
+    -4.15,
+    0.0,
+    0.0
+   ]
   }
  ],
  "facade_sets": [
@@ -3411,7 +4663,14 @@
   "keywords": "free-form descriptive tags (grok/assets 'tags' field before assets2)",
   "budget_class": "structure / roof: LOD0 <= 1500 tris; prop / tree: LOD0 <= 300; legacy: grok/assets item built under the old 1500 rule (flagged by the validator); LOD1 <= 25 % of LOD0 for all",
   "anchor": "ground_center: origin at the LOD0 footprint centre on the ground (min y = 0). pivot: origin at the part's own pivot (see 'pivot'); every LOD0 still has min y = 0",
-  "is_part / parent / pivot": "moving parts are separate files whose origin is their pivot"
+  "is_part / parent / pivot": "moving parts are separate files whose origin is their pivot",
+  "tileable_axis / segment_length_m": "tileable assets: lay copies every segment_length_m along tileable_axis (+X or +Z); both end planes carry the same vertex profile (validator-checked). attach next_segment_origin = the next copy's origin",
+  "deck_height_m / deck_width_m / clearance_m": "bridge spans: road-deck top height above the asset origin, deck width, height of the deck underside",
+  "crest_height_m / upstream_face": "dam_wall_segment: crest height and the reservoir-side face",
+  "rotation_axis / rotation_range_deg": "moving parts: local axis (right hand) through the pivot and the allowed angle range",
+  "assembly": "name of the entry in the top-level assemblies object that explains how root and parts fit together",
+  "hub_height_m / rotor_diameter_m": "wind turbine dimensions in metres",
+  "osm_mapping": "document with the OSM tag -> asset -> scale rule -> minimum footprint table (section 3 landmarks)"
  },
  "atlases": {
   "airport2": {
@@ -3447,6 +4706,32 @@
    ],
    "padding_px": 4,
    "note": "Glyph atlas for taxiway / stand signs; glyph JSON per scheme is {char: {x, y, w, h, advance}} in pixels."
+  },
+  "landmark": {
+   "image": "atlas/landmark.png",
+   "night_image": "atlas/landmark_night.png",
+   "rects": "atlas/landmark.json",
+   "rect_format": "{name: {x, y, w, h}} in pixels, top-left origin, 2048 x 2048",
+   "padding_px": 4,
+   "emissive_regions": [
+    "aviation_red",
+    "cladding",
+    "floodlight",
+    "girder_side",
+    "lamp_warm",
+    "lantern_glass",
+    "machinery_house",
+    "pitch",
+    "pod_glass",
+    "stadium_facade",
+    "stadium_seats",
+    "surround",
+    "temple_wall",
+    "window_wall",
+    "worship_wall"
+   ],
+   "night_note": "Same layout as the day atlas, black except lit areas; add it on top of the lit day colour at night.",
+   "normal_maps": "none for this category"
   }
  },
  "data": {
@@ -3472,6 +4757,28 @@
     "jb2_cab origin at inner attach cab_joint; cab yaw C about +Y (relative), keep it level (undo the pitch).",
     "jb2_bogie on the ground directly below inner attach bogie_mount (wheels on the apron), yaw toward the drive direction.",
     "jb2_column_sleeve origin at bogie_mount - [0, 2.52, 0] (world vertical), so its plate meets the tunnel underside."
+   ]
+  },
+  "container_crane": {
+   "root": "container_crane",
+   "parts": [
+    "container_crane_boom"
+   ],
+   "steps": [
+    "Place container_crane on the quay (origin on the ground); its rails run along local X and the waterside is +Z.",
+    "Put container_crane_boom's origin on the crane's boom_hinge attach point with the same yaw.",
+    "Raise the boom by rotating it about its local -X axis: 0 deg = working (horizontal over the water), 80 deg = stowed."
+   ]
+  },
+  "wind_turbine": {
+   "root": "wind_turbine_tower_nacelle",
+   "parts": [
+    "wind_turbine_rotor"
+   ],
+   "steps": [
+    "Place wind_turbine_tower_nacelle (origin on the ground); yaw the whole asset so +Z faces into the wind.",
+    "Place wind_turbine_rotor so its hub_centre attach point coincides with the tower's rotor_hub attach point (i.e. rotor origin = rotor_hub - hub_centre), same yaw.",
+    "Spin the rotor about its local +Z axis through hub_centre."
    ]
   }
  }

@@ -107,3 +107,12 @@ manual below; no WorldCover raster data is included or redistributed.
 | Input | URL | Licence | Attribution | Fetched |
 |---|---|---|---|---|
 | ESA WorldCover Product User Manual V2.0 (WorldCover_PUM_v2.0, issue 2.0, 2022-10-24), Table 3 "Coding of the Map layer and definition of the classes", pp. 15-16 (sha256 4301a3d9...d8490107) | https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf | CC BY 4.0 (manual section 5.1); facts only, no text copied | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium | 2026-12-16 |
+
+## Section 3
+
+Own work, CC0 1.0: every .glb in assets/kit/landmark/, assets/kit/atlas/landmark*.png/json (procedural textures made with numpy noise and simple shapes, no photographs), assets/kit/previews/landmark_sheet.png, docs/research/osm-landmark-mapping.md and the generator, QA and validator code in tools/assets2/. The assets are generic building types. None of them copies a real building, and they contain no brands or logos.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| OpenStreetMap wiki tag pages (tag names, definitions and status values only; no text copied beyond short quoted definitions), as listed in docs/research/osm-landmark-mapping.md | https://wiki.openstreetmap.org/wiki/Map_features | CC BY-SA 2.0 (wiki text); tag names are facts | OpenStreetMap wiki contributors | 2026-12-16 |
+| Blender 4.2.3 LTS (QA renders only; nothing from Blender is shipped) | https://www.blender.org | GPL-2.0-or-later (software); render output is ours | Blender Foundation | 2026-12-16 (installed copy) |

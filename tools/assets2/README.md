@@ -61,6 +61,10 @@ In the QA renders back faces are drawn magenta (camera rays only), so any magent
 | sky_haze.py | Haze presets (with the rationale) and the sky.json index |
 | sky_png.py | pngquant wrapper that keeps palette entries premultiplied (rgb <= alpha) |
 | qa_sky.py | Section 4 QA sheets |
+| atlas_landmark.py | Section 3 procedural day/night landmark atlas (periodic noise so facades, decks and the dam face tile) |
+| build_landmark.py | Section 3 landmark models and parts, tile end-profile assert, manifest entries, atlas entry and assemblies |
+| render_previews_landmark.py | Blender QA tiles for section 3 (LOD0/LOD1, 3-segment tiling + joint close-ups, assemblies, night) |
+| compose_previews_landmark.py | Section 3 QA contact sheet |
 | validate.py | Whole-tree validator (glTF profile, manifest, atlases, JSON, sizes, licences); robust to missing directories |
 
 ## Manifest conventions (assets2 additions)
@@ -80,3 +84,17 @@ python3 tools/assets2/validate.py --report
 ```
 
 terrain_classes.json is maintained by hand (class codes and names from the ESA WorldCover PUM V2.0, Table 3).
+
+## Section 3 (landmark kit) rebuild order
+
+```
+python3 tools/assets2/atlas_landmark.py           # assets/kit/atlas/landmark.png, landmark_night.png, landmark.json
+python3 tools/assets2/build_landmark.py           # assets/kit/landmark/*.glb + landmark entries/atlas/assemblies in manifest.json
+blender -b --factory-startup --python tools/assets2/render_previews_landmark.py -- /tmp/lmtiles
+python3 tools/assets2/compose_previews_landmark.py /tmp/lmtiles /workspace/vc-studio/previews/assets2 --repo-copy
+python3 tools/assets2/validate.py --report
+```
+
+build_landmark.py replaces only category "landmark" entries; update_manifest.py (section 6) keeps them and owns the
+shared assets2_schema text (the tileable / rotation / osm_mapping keys are documented there). Tileable assets carry
+tileable_axis + segment_length_m and must have identical end-plane vertex profiles (asserted here, checked by validate.py).

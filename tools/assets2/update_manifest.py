@@ -71,6 +71,13 @@ SCHEMA_DOC = {
     "budget_class": "structure / roof: LOD0 <= 1500 tris; prop / tree: LOD0 <= 300; legacy: grok/assets item built under the old 1500 rule (flagged by the validator); LOD1 <= 25 % of LOD0 for all",
     "anchor": "ground_center: origin at the LOD0 footprint centre on the ground (min y = 0). pivot: origin at the part's own pivot (see 'pivot'); every LOD0 still has min y = 0",
     "is_part / parent / pivot": "moving parts are separate files whose origin is their pivot",
+    "tileable_axis / segment_length_m": "tileable assets: lay copies every segment_length_m along tileable_axis (+X or +Z); both end planes carry the same vertex profile (validator-checked). attach next_segment_origin = the next copy's origin",
+    "deck_height_m / deck_width_m / clearance_m": "bridge spans: road-deck top height above the asset origin, deck width, height of the deck underside",
+    "crest_height_m / upstream_face": "dam_wall_segment: crest height and the reservoir-side face",
+    "rotation_axis / rotation_range_deg": "moving parts: local axis (right hand) through the pivot and the allowed angle range",
+    "assembly": "name of the entry in the top-level assemblies object that explains how root and parts fit together",
+    "hub_height_m / rotor_diameter_m": "wind turbine dimensions in metres",
+    "osm_mapping": "document with the OSM tag -> asset -> scale rule -> minimum footprint table (section 3 landmarks)",
 }
 
 

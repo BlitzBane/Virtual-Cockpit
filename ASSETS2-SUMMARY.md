@@ -238,3 +238,55 @@ Unverified / deviations:
 - The water normals have no albedo, so their Y+ orientation is not checked against an albedo cue; they use the same
   encoder as the others, which the synthetic-dome test covers.
 <!-- END section 5 -->
+
+<!-- BEGIN section 3 -->
+## Section 3: landmark kit
+
+Status: done. All original CC0 work: procedural geometry and textures. These are generic types, not copies of real buildings, and carry no brands or logos.
+
+| Item | Location | Count |
+|---|---|---|
+| Landmark models, LOD0 + LOD1 strict .glb (one primitive, f32 POSITION/NORMAL/TEXCOORD_0, u16 indices, no extensions, Y up, +Z front, ground-centre origin, external ../atlas/landmark.png) | assets/kit/landmark/<id>_lod0.glb, _lod1.glb | 18 assets + 2 moving parts = 40 files |
+| Day and night atlases, 2048², 4 px edge-replicated padding, pixel rects | assets/kit/atlas/landmark.png, landmark_night.png, landmark.json | 52 regions |
+| Manifest entries (all v2 fields + keywords, OSM tags, parts, attach_points_m, osm_mapping), atlas entry, assemblies container_crane and wind_turbine | assets/kit/manifest.json | 20 entries |
+| OSM tag → asset → scale rule → minimum footprint table, with wiki citations | docs/research/osm-landmark-mapping.md | 22 rows |
+| QA sheet, repo copy (1024×2048) | assets/kit/previews/landmark_sheet.png | 1 |
+
+Assets, with LOD0/LOD1 triangle counts:
+
+- stadium_small 456/38 and stadium_large 924/88
+- bridge_cable_stay_span 358/62: tileable along +Z every 120 m, deck top at 30 m
+- bridge_truss_span 380/80: tileable along +Z every 60 m, deck top at 12 m
+- dam_wall_segment 92/10: tileable along +X every 40 m, crest at 45 m
+- worship_dome 729/106, worship_spire 212/28, worship_tiered_roof 418/94
+- monument_tower 452/68 (205 m)
+- container_crane 298/74, plus the part container_crane_boom 138/28
+- container_stack 80/20
+- power_plant_hall 148/28, cooling_tower 734/84, chimney 224/38
+- wind_turbine_tower_nacelle 130/24, plus the part wind_turbine_rotor 112/28
+- water_tower 318/54, oil_tank 214/24, lighthouse 328/52
+
+Every asset is within LOD0 ≤ 1500 (rotor prop ≤ 300) and LOD1 ≤ 25 %.
+
+- **Size.** Section 3 is 3.38 MB in 44 files (cap 12 MB).
+- **Tileable spans.** Both end planes have the same vertex profile, and the span length equals segment_length_m. build_landmark.py asserts this at build time, and validate.py checks it (new check_tileable). The QA sheet shows three copies end to end plus a close-up of a joint.
+- **Moving parts.** Each part is a separate file with its pivot at its origin, and the assembly steps are in manifest.assemblies.
+  - The boom hinge is at the boom's origin. Raise the boom about local −X from 0° to 80°.
+  - The rotor spins about local +Z through attach point hub_centre.
+- **Night.** The night atlas lights the stadium glazing, pitch and floodlights, the arched worship windows, temple lattices, the tower pod glazing, machinery-house and cladding window strips, the lighthouse lantern, warm lamps, and red aviation obstruction lights on every tall asset. Obstruction lights also have attach points (obstruction_light*).
+- **Generators.** tools/assets2/atlas_landmark.py, build_landmark.py (also writes the manifest), render_previews_landmark.py and compose_previews_landmark.py. The full-size QA sheet is on the studio box at /workspace/vc-studio/previews/assets2/landmark_sheet.png.
+- **Integration notes for Claude Code:**
+  - Load the landmark atlas like airport2: add the night atlas on top of the lit day colour at night.
+  - For tileable spans, use attach next_segment_origin for spacing.
+  - For the crane and turbine, follow manifest.assemblies.
+  - Scale and placement rules are in docs/research/osm-landmark-mapping.md.
+
+Unverified / deviations:
+
+- **wind_turbine_rotor origin.** The origin is on the spin axis in X and Z, but at the lowest blade-tip height in Y (hub_centre = [0, 30.433, 0] in its own frame). This is because the app's GlbTest requires every LOD0 to have min y ≈ 0. Place the rotor so that hub_centre lands on the tower's rotor_hub point.
+- **Double-sided LOD1 cards.** Two LOD1 meshes, the rotor blades and the cable-stay cable fans, use two one-sided faces 4 cm apart so that they show from both sides without coplanar z-fighting.
+- **Untagged container stack.** container_stack has no established OSM tag. The doc places it inside industrial=port + cargo=container areas, and how consistently those terminals are tagged is unverified.
+- **STS crane tag.** That ship-to-shore cranes are tagged crane:type=gantry_crane is unverified.
+- **Our own rules, not OSM data.** All size thresholds, default heights and asset-choice rules in the mapping doc are marked "(VC rule)". These are our design choices.
+- **Dimensions.** Dimensions are plausible generic values, not taken from any specific structure or standard: stadium sizes, the 120 m / 60 m spans, the 45 m dam, the 205 m tower, the 90 m cooling tower, the 120 m rotor, and so on.
+<!-- END section 3 -->

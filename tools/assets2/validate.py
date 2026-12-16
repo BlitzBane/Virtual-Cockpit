@@ -409,7 +409,40 @@ def check_manifest(rep, glb_stats_cache):
                      (aid, "part" if a.get("is_part") else "pivot anchor", mn[1]))
         rep.check(h > 0 and s0["up_area"] > 0 and s0["up_area"] >= 0.5 * s0["down_area"] and mn[1] >= -TOL - 0.05,
                   "%s: Y-up sanity (up-facing area %.2f m2 vs down %.2f m2)" % (aid, s0["up_area"], s0["down_area"]))
+        if a.get("tileable_axis"):
+            check_tileable(rep, a, os.path.join(KIT, a["lod0"]["path"]))
     return referenced
+
+
+def check_tileable(rep, a, path):
+    """Tileable spans: the LOD0 is exactly segment_length_m long on tileable_axis (centred for ground-anchored models),
+    and both end planes carry the same vertex profile, so copies laid end to end meet without a seam or step."""
+    aid = a["id"]
+    ax = {"+X": 0, "+Z": 2}.get(a["tileable_axis"])
+    L = a.get("segment_length_m")
+    if not rep.check(ax is not None and isinstance(L, (int, float)) and L > 0,
+                     "%s: tileable_axis %r is +X/+Z and segment_length_m given" % (aid, a["tileable_axis"])):
+        return
+    try:
+        gltf, binc, _ = read_glb(path)
+        _, pos = _accessor(gltf, binc, gltf["meshes"][0]["primitives"][0]["attributes"]["POSITION"], 3)
+    except Exception as e:
+        rep.bad("%s: tileable check could not read positions: %s" % (aid, e))
+        return
+    P = [(pos[i], pos[i + 1], pos[i + 2]) for i in range(0, len(pos), 3)]
+    lo, hi = min(p[ax] for p in P), max(p[ax] for p in P)
+    centred = a.get("anchor", "ground_center") == "ground_center" and not a.get("is_part")
+    rep.check(abs((hi - lo) - L) <= 1e-3 and (not centred or abs(lo + L / 2) <= 1e-3),
+              "%s: span %.3f..%.3f on %s equals segment_length_m %.2f%s" % (aid, lo, hi, a["tileable_axis"], L, " (centred)" if centred else ""))
+    oth = [k for k in range(3) if k != ax]
+    prof = lambda v: sorted({(round(p[oth[0]], 3), round(p[oth[1]], 3)) for p in P if abs(p[ax] - v) <= 1e-3})
+    e0, e1 = prof(lo), prof(hi)
+    rep.check(bool(e0) and e0 == e1, "%s: both end planes carry the same vertex profile (%d / %d points)" % (aid, len(e0), len(e1)))
+    if "next_segment_origin" in a.get("attach_points_m", {}):
+        n = a["attach_points_m"]["next_segment_origin"]
+        want = [0.0, 0.0, 0.0]
+        want[ax] = float(L)
+        rep.check(all(abs(n[i] - want[i]) <= 1e-3 for i in range(3)), "%s: next_segment_origin %s == segment_length_m on the axis" % (aid, n))
 
 
 def check_atlas_json(rep, path, data):
