@@ -1,37 +1,33 @@
 # GEAR-SUMMARY - split landing-gear aircraft models
 
-Branch grok/aircraft-gear (based on main 4308c92). Built by Skunkworks (vc-studio) for Claude Code integration. Generated 2026-12-16 16:20 IST.
+Branch grok/aircraft-gear (based on main 4308c92). Built by Skunkworks (vc-studio) for Claude Code integration. Generated 2026-12-16 16:25 IST.
 
 ## Status
 
-Inputs: every aircraft model on main in app/src/main/assets/models/ (read-only; not modified): bizjet, ga_single, narrow, quad, regional, turboprop, wide.
+**Scope: narrow only.** Aditya reduced the scope on 16 Dec 2026: "Lets not do it for all the models. we dont need for ATR etc. Just 737/Airbus 320 is good". So only `narrow` (the generic narrowbody standing for the 737/A320 class) is delivered and listed in the manifest. The other models on main (bizjet, ga_single, quad, turboprop, wide) were not done.
+
+Note: `regional` was built and pushed (commit f035343) before the scope change. Its files stay under assets/models/aircraft/regional/ without any history rewrite, but it is **not in the manifest and not maintained**. Its part files also still use the old body-coordinate convention (vertices in body frame, not hinge-local), so do not integrate it as-is.
 
 | model | category | gear | status | body tris | parts | max gear tris | max door tris | bytes (obj+mtl+glb+atlas) | validator |
 |---|---|---|---|---|---|---|---|---|---|
-| bizjet | - | - | pending | - | - | - | - | - | - |
-| ga_single | - | - | pending | - | - | - | - | - | - |
-| narrow | narrowbody | retractable | done | 4590 | 11 | 388 | 76 | 603,579 | PASS |
-| quad | - | - | pending | - | - | - | - | - | - |
-| regional | regional_jet | retractable | done | 4578 | 11 | 388 | 76 | 604,108 | PASS |
-| turboprop | - | - | pending | - | - | - | - | - | - |
-| wide | - | - | pending | - | - | - | - | - | - |
+| narrow | narrowbody | retractable | done | 4590 | 11 | 388 | 76 | 603,884 | PASS |
 
-Validator (tools/assets2/validate_gear.py, report in tools/assets2/validate_gear-report.txt): **RESULT: PASS - 2 aircraft, 1577 checks, 0 failures**
+Validator (tools/assets2/validate_gear.py, report in tools/assets2/validate_gear-report.txt): **RESULT: PASS - 1 aircraft, 789 checks, 0 failures**
 
-Branch addition so far: 1.61 MB (limit 15 MB).
+Branch addition so far: 1.60 MB (limit 15 MB).
 
 ## Frame and file layout (read this first)
 
 - One body frame per aircraft, the same as the existing models on main: metres, +X = right wing, +Y = up, +Z = aft, **nose points -Z**. The origin is on the fuselage centreline (nose near -L/2, tail near +L/2), so the gear-down ground plane is at a negative y, given per aircraft as `ground_plane_y_gear_down` (e.g. -3.32 for narrow).
 - Primary format: Wavefront OBJ (`f v//vn`, triangulated, CCW = outward, `mtllib <part>.mtl`) with a same-named MTL (Kd = metadata base_color_hex). Each part also has a same-named .glb in the **same frame** (glTF 2.0, one mesh, one TRIANGLES primitive, POSITION/NORMAL/TEXCOORD_0 float32, UNSIGNED_SHORT indices, no extensions/materials/images). GLB colours come from `atlas.png` (1024x1024 flat-colour swatches, one 64 px cell per material; each UV points at its cell centre).
 - Files: `assets/models/aircraft/<id>/body.*`, `gear_*.*`, `door_*.*`, `atlas.png`; manifest `assets/models/aircraft_manifest.json` (paths relative to assets/models/; `file` = OBJ).
-- **Part vertices are already in body coordinates**, in the gear-DOWN pose (doors as on the ground). Load them all with no offset and you get the assembled gear-down aircraft. `hinge_m` is the pivot in that same frame. (The original spec asked for per-part origins at the hinge; the correction asked for the existing-model frame for everything. I kept one shared frame so OBJ and GLB match exactly. To get hinge-local meshes, subtract hinge_m.)
+- **Every gear/door part file has its origin at its HINGE** (as the spec requires): body-frame position = local vertex + `hinge_m`. The parts are modelled in the gear-DOWN pose. `hinge_m` and `axis` are in the body frame (as the correction requires). The first two pushes (narrow 6839828, regional f035343) had parts in body coordinates. The follow-up commits replaced them with hinge-local parts.
 - Material names follow the existing style; the prefix before the first `_` is the SpotView paint key. One new material: `dark_wheel_well` (#17191D, paint key `dark`) for the wheel-well recesses.
 
 ## Animation contract
 
 - t = retraction progress, 0 = down, 1 = up, over `retract_s`. Extension plays t from 1 to 0 over `extend_s`.
-- angle(t) = piecewise-linear interpolation of `keys` [[t, deg], ...], clamped. M = T(hinge) R(axis, angle) T(-hinge), right-hand rule about the unit `axis`. If a part has `parent`, M_world = M_parent(t) M_part(t). Only bogie sub-parts use `parent`.
+- angle(t) = piecewise-linear interpolation of `keys` [[t, deg], ...], clamped. Part model matrix = T(hinge_m) R(axis, angle(t)), applied to hinge-local vertices (right-hand rule about the unit `axis`). At t=0 it is just T(hinge_m), which gives the assembled gear-down aircraft. If a part has `parent` (bogie sub-parts only), pre-multiply by the parent pose in body coordinates, P_parent(t) = T(h_p) R_p(t) T(-h_p).
 - `retract_deg` is the net down-to-up angle. Doors that open and then close again have retract_deg 0, and the excursion is in `keys` and `open_deg`. Doors with `open_when_down: true` are modelled open and close at the end of retraction.
 - Fixed gear: `fixed: true`, retract_deg 0, no keys. hinge_m is only the structural attach point (top of the leg).
 
@@ -41,18 +37,18 @@ Branch addition so far: 1.61 MB (limit 15 MB).
 
 | part | kind | tris | obj bytes | glb bytes | hinge_m | axis | retract_deg | keys |
 |---|---|---|---|---|---|---|---|---|
-| body | body | 4590 | 276,565 | 147,044 | - | - | - | - |
-| gear_nose | gear | 324 | 14,581 | 14,720 | [0.0, -1.35, -14.63] | [1.0, 0.0, 0.0] | 96.0 | [[0.15, 0.0], [0.85, 96.0]] |
-| gear_main_l | gear | 388 | 16,855 | 17,152 | [-3.8, -0.74, 0.7] | [0.0, 0.0, 1.0] | 77.0 | [[0.15, 0.0], [0.85, 77.0]] |
-| gear_main_r | gear | 388 | 16,639 | 17,152 | [3.8, -0.74, 0.7] | [0.0, 0.0, 1.0] | -77.0 | [[0.15, 0.0], [0.85, -77.0]] |
-| door_nose_l | door | 76 | 4,686 | 4,524 | [-0.59, -1.782, -15.997] | [0.0, -0.123, 0.992] | 0.0 | [[0.0, 0.0], [0.15, -85.0], [0.85, -85.0], [1.0, 0.0]] |
-| door_nose_r | door | 76 | 4,658 | 4,524 | [0.59, -1.781, -15.997] | [0.0, -0.123, 0.992] | 0.0 | [[0.0, 0.0], [0.15, 85.0], [0.85, 85.0], [1.0, 0.0]] |
-| door_nose_aft_l | door, open when down | 76 | 4,713 | 4,528 | [-0.59, -1.891, -14.793] | [0.0, -0.035, 0.999] | 85.0 | [[0.85, 0.0], [1.0, 85.0]] |
-| door_nose_aft_r | door, open when down | 76 | 4,671 | 4,524 | [0.59, -1.89, -14.793] | [0.0, -0.036, 0.999] | -85.0 | [[0.85, 0.0], [1.0, -85.0]] |
-| door_main_l_inner | door | 76 | 3,772 | 4,528 | [-0.78, -1.901, 0.71] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, 90.0], [0.85, 90.0], [1.0, 0.0]] |
-| door_main_l_outer | door, open when down | 76 | 4,637 | 4,528 | [-4.42, -0.88, 0.71] | [0.0, 0.059, 0.998] | 88.0 | [[0.85, 0.0], [1.0, 88.0]] |
-| door_main_r_inner | door | 76 | 3,732 | 4,524 | [0.78, -1.901, 0.71] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, -90.0], [0.85, -90.0], [1.0, 0.0]] |
-| door_main_r_outer | door, open when down | 76 | 4,601 | 4,524 | [4.42, -0.88, 0.71] | [0.0, 0.059, 0.998] | -88.0 | [[0.85, 0.0], [1.0, -88.0]] |
+| body | body | 4590 | 276,627 | 147,044 | - | - | - | - |
+| gear_nose | gear | 324 | 14,342 | 14,720 | [0.0, -1.35, -14.63] | [1.0, 0.0, 0.0] | 96.0 | [[0.15, 0.0], [0.85, 96.0]] |
+| gear_main_l | gear | 388 | 16,886 | 17,156 | [-3.8, -0.74, 0.7] | [0.0, 0.0, 1.0] | 77.0 | [[0.15, 0.0], [0.85, 77.0]] |
+| gear_main_r | gear | 388 | 16,894 | 17,156 | [3.8, -0.74, 0.7] | [0.0, 0.0, 1.0] | -77.0 | [[0.15, 0.0], [0.85, -77.0]] |
+| door_nose_l | door | 76 | 4,647 | 4,504 | [-0.59, -1.782, -15.997] | [0.0, -0.123, 0.992] | 0.0 | [[0.0, 0.0], [0.15, -85.0], [0.85, -85.0], [1.0, 0.0]] |
+| door_nose_r | door | 76 | 4,683 | 4,508 | [0.59, -1.781, -15.997] | [0.0, -0.123, 0.992] | 0.0 | [[0.0, 0.0], [0.15, 85.0], [0.85, 85.0], [1.0, 0.0]] |
+| door_nose_aft_l | door, open when down | 76 | 4,705 | 4,528 | [-0.59, -1.891, -14.793] | [0.0, -0.035, 0.999] | 85.0 | [[0.85, 0.0], [1.0, 85.0]] |
+| door_nose_aft_r | door, open when down | 76 | 4,675 | 4,528 | [0.59, -1.89, -14.793] | [0.0, -0.036, 0.999] | -85.0 | [[0.85, 0.0], [1.0, -85.0]] |
+| door_main_l_inner | door | 76 | 3,801 | 4,516 | [-0.78, -1.901, 0.71] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, 90.0], [0.85, 90.0], [1.0, 0.0]] |
+| door_main_l_outer | door, open when down | 76 | 4,709 | 4,532 | [-4.42, -0.88, 0.71] | [0.0, 0.059, 0.998] | 88.0 | [[0.85, 0.0], [1.0, 88.0]] |
+| door_main_r_inner | door | 76 | 3,775 | 4,536 | [0.78, -1.901, 0.71] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, -90.0], [0.85, -90.0], [1.0, 0.0]] |
+| door_main_r_outer | door, open when down | 76 | 4,683 | 4,532 | [4.42, -0.88, 0.71] | [0.0, 0.059, 0.998] | -88.0 | [[0.85, 0.0], [1.0, -88.0]] |
 
 Retraction directions and sources:
 
@@ -65,34 +61,6 @@ Retraction directions and sources:
 - Note: Added a belly / wing-root fairing (belly_grey pod under the wing box) so the main wheels have somewhere to stow. Real types have one, but the body silhouette changes a little.
 
 Preview: docs/gear-previews/narrow.png
-
-### regional - Generic regional twinjet
-
-| part | kind | tris | obj bytes | glb bytes | hinge_m | axis | retract_deg | keys |
-|---|---|---|---|---|---|---|---|---|
-| body | body | 4578 | 277,024 | 146,312 | - | - | - | - |
-| gear_nose | gear | 324 | 14,581 | 14,700 | [0.0, -1.05, -12.16] | [1.0, 0.0, 0.0] | 96.0 | [[0.15, 0.0], [0.85, 96.0]] |
-| gear_main_l | gear | 388 | 16,855 | 17,140 | [-2.9, -0.58, 0.55] | [0.0, 0.0, 1.0] | 78.0 | [[0.15, 0.0], [0.85, 78.0]] |
-| gear_main_r | gear | 388 | 16,639 | 17,136 | [2.9, -0.58, 0.55] | [0.0, 0.0, 1.0] | -78.0 | [[0.15, 0.0], [0.85, -78.0]] |
-| door_nose_l | door | 76 | 4,687 | 4,528 | [-0.42, -1.401, -13.172] | [0.0, -0.062, 0.998] | 0.0 | [[0.0, 0.0], [0.15, -85.0], [0.85, -85.0], [1.0, 0.0]] |
-| door_nose_r | door | 76 | 4,659 | 4,528 | [0.42, -1.401, -13.172] | [0.0, -0.062, 0.998] | 0.0 | [[0.0, 0.0], [0.15, 85.0], [0.85, 85.0], [1.0, 0.0]] |
-| door_nose_aft_l | door, open when down | 76 | 4,713 | 4,528 | [-0.42, -1.443, -12.258] | [0.0, -0.018, 1.0] | 85.0 | [[0.85, 0.0], [1.0, 85.0]] |
-| door_nose_aft_r | door, open when down | 76 | 4,671 | 4,524 | [0.42, -1.443, -12.258] | [0.0, -0.018, 1.0] | -85.0 | [[0.85, 0.0], [1.0, -85.0]] |
-| door_main_l_inner | door | 76 | 4,178 | 4,528 | [-0.58, -1.502, 0.55] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, 90.0], [0.85, 90.0], [1.0, 0.0]] |
-| door_main_l_outer | door, open when down | 76 | 4,648 | 4,528 | [-3.39, -0.691, 0.55] | [0.0, 0.053, 0.999] | 88.0 | [[0.85, 0.0], [1.0, 88.0]] |
-| door_main_r_inner | door | 76 | 4,114 | 4,528 | [0.58, -1.502, 0.55] | [0.0, 0.0, 1.0] | 0.0 | [[0.0, 0.0], [0.15, -90.0], [0.85, -90.0], [1.0, 0.0]] |
-| door_main_r_outer | door, open when down | 76 | 4,610 | 4,528 | [3.39, -0.691, 0.55] | [0.0, 0.053, 0.999] | -88.0 | [[0.85, 0.0], [1.0, -88.0]] |
-
-Retraction directions and sources:
-
-- gear_nose: forward (about +X, +96 deg). Source: S5 (ERJ-190 training manual); verified.
-- gear_main_l/r: sideways inboard (about +Z, +/-78 deg). Source: S5 "twin wheels retracting sideways"; inboard is the only stowage possible for wing-mounted legs, so the direction is inferred; verified as sideways.
-- doors: nose front doors close after the gear moves and rear doors stay open while down (S5, verified); main inner doors open and close, main outer leg doors stay open while down (generic simplification, UNVERIFIED in detail). Source: S5.
-- Timing: retract_s 9.0 / extend_s 10.0 are the spec's "typical 8-10 s" default. UNVERIFIED for this type: no type-specific published timing was found; S11 (9 s retraction on a different jet) is only a plausibility reference. Phase split doors-open 0-0.15, gear 0.15-0.85, doors-close 0.85-1.0 is generic (S12 puts real door travel at ~3 s, i.e. longer than the 1.35 s used here).
-
-- Note: Added a belly / wing-root fairing (belly_grey) so the main wheels can stow inside the skin.
-
-Preview: docs/gear-previews/regional.png
 
 ## Sources
 
@@ -112,6 +80,10 @@ Preview: docs/gear-previews/regional.png
 
 ## Open issues / unverified
 
+- Gear-up visual QA (16 Dec, follow-up to the first push): the t=1 panels really do render t=1. I rendered t=1 at 1200x675 twice from three views (3/4 below, straight below, side), once with the gear shown and once hidden, then diffed the images. Side and below: 0 pixels differ. 3/4: 43 pixels differ, all on the outline of the nose-door seam where the 3 cm hinge-edge gap is. No wheel or strut is visible. The shapes under the belly are the added wing-root/belly fairing pods (belly_grey), the engine pylons and the door seam outlines, not gear. The preview footer now says this. QA images are in /workspace/gear-spec/previews/qa/ (not committed).
+- Hinge origin: the first push (6839828) wrote part vertices in body coordinates. That is consistent with M = T(h) R T(-h), but it breaks the spec rule "every part file: its own origin is at its HINGE point". If Claude Code applies T(hinge) R to them as the spec describes, the parts would be offset by hinge_m. Fixed in this commit: part files are now hinge-local (body = local + hinge_m), the contract is model matrix = T(hinge_m) R(axis, angle(t)), and the validator and preview renderer use the same convention.
+- Open question for Mia: the manifest category enum and the frame (nose -Z, centreline origin) follow the correction. Please confirm that hinge-local part origins combined with the body-frame hinge_m is the intended reading.
+- Design deviations: a belly/wing-root fairing was added to the narrow body so the main wheels can stow inside the skin, which changes the belly silhouette a little. Doors follow the A320 pattern; a real 737 has no main wheel doors (S3).
 - All retraction timings are UNVERIFIED per type (spec default). The door/gear phase split is generic.
 - validate_gear.py also does stricter checks than the spec asked for: retracted-gear enclosure by skin + closed doors (6-ray test), and edge-vs-skin/part crossing at t = 0, 0.1, ... 1. These are sampled, so I also checked the previews by eye. Thin gaps between door edges (3 to 30 mm insets) are intentional.
 

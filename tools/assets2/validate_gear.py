@@ -10,7 +10,7 @@ Checks (per aircraft, per part):
        winding CCW-outward (face normal agrees with vn), no brand strings,
   GLB: strict glTF 2.0 binary, 1 mesh / 1 TRIANGLES primitive, POSITION+NORMAL+TEXCOORD_0 float32 only,
        UNSIGNED_SHORT indices, no extensions/animations/skins/morphs/cameras/lights/images/textures,
-  OBJ vs GLB: same triangle count and bounds (same body frame: metres, y up, nose -z),
+  OBJ vs GLB: same triangle count and bounds (same frame: metres, y up, nose -z; part files hinge-local, body = local + hinge_m),
   budgets: body <= 6000 tris, gear leg <= 800, door <= 100,
   frame: nose (glass_cockpit) at -z, body length matches length_m,
   animation: unit axis, keys monotonic, keys end at retract_deg, t_start/t_end in [0,1],
@@ -156,6 +156,7 @@ def main():
                 v.ok(abs(ks[-1][1]-p['retract_deg'])<1e-6,f'{aid}/{pid}: last key == retract_deg')
                 v.ok(abs(ks[0][0]-p['t_start'])<1e-9 and abs(ks[-1][0]-p['t_end'])<1e-9,f'{aid}/{pid}: keys span t_start..t_end')
             if p['kind']=='door' and p.get('open_when_down'): v.ok(p['retract_deg']!=0,f'{aid}/{pid}: open_when_down door closes on retraction')
+            h=np.asarray(p['hinge_m'],float); d['T']=d['T']+h; d['V']=d['V']+h   # part files are hinge-local: body coords = local + hinge_m
             parts[pid]=dict(p=p,d=d)
         def Mat(pid,t):
             p=parts[pid]['p']; M=M4(p['hinge_m'],p['axis'],angle(p['keys'],t))

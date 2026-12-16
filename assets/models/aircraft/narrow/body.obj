@@ -1,6 +1,6 @@
 # Virtual Cockpit gear-split model: narrow (Generic narrowbody twinjet); original generic geometry, no liveries/logos
 # Frame: metres, x right wing, y up, z aft (nose -z), origin on fuselage centreline, ground_plane_y_gear_down=-3.32
-# Triangulated, CCW outward, f v//vn. All parts share this body frame (gear-down / doors-as-on-ground pose).
+# Triangulated, CCW outward, f v//vn. Gear/door part files: origin at the part HINGE (body = local + hinge_m), gear-down / doors-as-on-ground pose; body file: body frame.
 mtllib body.mtl
 o body
 v -0.20352 -0.58146 -18.89087
