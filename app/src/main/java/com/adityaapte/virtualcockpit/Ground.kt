@@ -87,7 +87,7 @@ object GroundStore {
      * airport's GeoJSON is converted to the Overpass layout [load] reads. False when the airport is not in it.
      */
     private fun fetchPack(ctx: Context, icao: String, lat: Double, lon: Double): Boolean = runCatching {
-        val key = icao.uppercase(); val c = key.first().lowercaseChar()
+        val key = icao.uppercase(); val c = key.first()   // release assets are ground_V.zip, entries ground/V/…
         val zip = File(ctx.filesDir, "assets2/ground_$c.zip")
         if (!zip.isFile) {
             zip.parentFile?.mkdirs()
