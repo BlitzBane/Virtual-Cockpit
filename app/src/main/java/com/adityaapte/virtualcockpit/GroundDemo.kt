@@ -113,7 +113,7 @@ object GroundDemo {
             runCatching {
                 when (kind) {
                     Kind.DEPARTURE -> df.departure(it, fieldM, wind)
-                    Kind.SCENIC -> df.scenic(it, fieldM, wind)
+                    Kind.SCENIC -> df.scenic(it.copy(via = LandmarkStore.showcase(ctx, it.refLat, it.refLon)), fieldM, wind)
                     Kind.ARRIVAL -> df.arrival(it, fieldM, wind, aimM = aimM)
                 }
             }.onFailure { e -> android.util.Log.w("GroundDemo", "demo build failed", e) }.getOrNull()
@@ -130,7 +130,8 @@ object GroundDemo {
                 val a = destinationPoint(d.airport.lat, d.airport.lon, hdg + 180.0, half)
                 val b = destinationPoint(d.airport.lat, d.airport.lon, hdg, half)
                 val l = com.adityaapte.virtualcockpit.navmath.DemoLayout(d.airport.lat, d.airport.lon,
-                    listOf(listOf(a.lat to a.lon, b.lat to b.lon)), emptyList(), emptyList())
+                    listOf(listOf(a.lat to a.lon, b.lat to b.lon)), emptyList(), emptyList(),
+                    via = LandmarkStore.showcase(ctx, d.airport.lat, d.airport.lon))
                 val elev = runCatching { meshElevM(ctx, d.airport.lat, d.airport.lon) }.getOrNull() ?: 0.0
                 val tr = df.scenic(l, elev, df.windFor(l)) ?: return@withContext null
                 withContext(Dispatchers.Main) { flight.startTrajectoryDemo(tr) }

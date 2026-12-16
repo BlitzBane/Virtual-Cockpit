@@ -52,6 +52,7 @@ class SceneryKit(private val ctx: Context) {
         )
         private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night", "nature")
         private const val LOD0_M = 500.0
+        private val LM_IDS = setOf("chimney", "wind_turbine_tower_nacelle", "cooling_tower", "water_tower", "lighthouse", "oil_tank")
         /** Trees are drawn within this range of the camera, the set refreshed every [TREE_STEP_M] of movement. */
         private const val TREE_M = 2500.0
         private const val TREE_STEP_M = 150.0
@@ -270,6 +271,7 @@ class SceneryKit(private val ctx: Context) {
     }
 
     private val model = FloatArray(16)
+    private var lmLogMs = 0L
 
     /**
      * One instance buffer per tree species: x, y, z, yaw (rad), scale per tree. [all] is every tree of the species;
@@ -383,6 +385,19 @@ class SceneryKit(private val ctx: Context) {
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
         var boundCat = ""
         setPlanes(vp)
+        if (BuildConfig.DEBUG && android.os.SystemClock.elapsedRealtime() - lmLogMs > 5000) {
+            lmLogMs = android.os.SystemClock.elapsedRealtime()
+            // Nearest landmark and why it is or is not drawn (Fold test build 288: 382 loaded, none seen).
+            val lms = props.filter { assets[it.id]?.category == "landmark" || it.id in LM_IDS }
+            val n = lms.minByOrNull { (it.x - eye[0]) * (it.x - eye[0]) + (it.z - eye[2]) * (it.z - eye[2]) }
+            if (n != null) {
+                val a = assets[n.id]
+                val d = sqrt((n.x - eye[0]) * (n.x - eye[0]) + (n.y - eye[1]) * (n.y - eye[1]) + (n.z - eye[2]) * (n.z - eye[2]))
+                val off = a?.let { outside(n.x, n.y + it.heightM * n.scale / 2, n.z, it.heightM * n.scale + 40.0 * n.scale) }
+                android.util.Log.i("VCSmoke", "landmark nearest ${n.id} d=%.0f m y=%.0f eyeY=%.0f scale=%.2f asset=%s gpu0=%s gpu1=%s offscreen=%s | %d landmarks".format(
+                    java.util.Locale.US, d, n.y, eye[1], n.scale, a?.category, gpu.containsKey("${n.id}/0"), gpu.containsKey("${n.id}/1"), off, lms.size))
+            } else android.util.Log.i("VCSmoke", "landmark nearest: none in ${props.size} props")
+        }
         for (p in props) {
             val a = assets[p.id] ?: continue
             val dx = p.x - eye[0]; val dy = p.y - eye[1]; val dz = p.z - eye[2]

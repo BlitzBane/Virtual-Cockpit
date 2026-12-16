@@ -29,6 +29,8 @@ data class DemoLayout(
     /** Gates and parking positions. */
     val gates: List<Pair<Double, Double>>,
     val holds: List<Pair<Double, Double>> = emptyList(),
+    /** Scenic flight: a landmark (lat, lon) to fly past after the circuit. */
+    val via: Pair<Double, Double>? = null,
 )
 
 /** Wind for the demos: [fromDeg] true, [kt]. Gives a crab angle in the air and drift on the FPM. */
@@ -399,8 +401,21 @@ object DemoFlights {
             Leg(listOf(turn1.last(), back), v, alt + 150 * 0.3048, alt + 150 * 0.3048, 1.0, 1.0, pitchDeg = 2.0),
             Leg(turn2, v, alt + 150 * 0.3048, alt, 1.0, 1.0, pitchDeg = 2.5),
             Leg(listOf(turn2.last(), mid, overEnd), v, alt, alt, 1.0, 1.0, pitchDeg = 2.0),
-        )
-        return build("Scenic flight", ap.frame, fieldM, legs, v, v, wind, "Runway overflight at 1,500 ft, 25 deg turns round the field")
+        ).toMutableList()
+        // Then a turn toward a landmark and a pass beside it (the circuit alone passed none, Fold test build 288).
+        val via = layout.via?.let { ap.frame.xy(it) }
+        if (via != null && (via - overEnd).len() > 3000) {
+            val delta = (((via - overEnd).brg() - hdg) % 360 + 540) % 360 - 180
+            val right = delta >= 0
+            val c = overEnd + unit(hdg + if (right) 90.0 else -90.0) * r
+            val turn = arc(c, r, hdg + if (right) -90.0 else 90.0, delta)
+            // Pass 600 m to the side so the landmark stays in view from the chase camera.
+            val dir = unit((via - turn.last()).brg()); val side = unit((via - turn.last()).brg() + 90) * 600.0
+            legs += Leg(turn, v, alt, alt, 1.0, 1.0, pitchDeg = 2.5)
+            legs += Leg(listOf(turn.last(), via + side, via + side + dir * 5000.0), v, alt, alt, 1.0, 1.0, pitchDeg = 2.0)
+        }
+        return build("Scenic flight", ap.frame, fieldM, legs, v, v, wind,
+            "Runway overflight at 1,500 ft, 25 deg turns round the field" + if (via != null) ", then past a landmark" else "")
     }
 
     /** Demo 3: 3 deg approach from 6 NM, landing, roll-out, runway exit and taxi to a gate. */

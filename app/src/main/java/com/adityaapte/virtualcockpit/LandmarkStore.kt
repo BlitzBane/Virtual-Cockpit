@@ -213,4 +213,17 @@ object LandmarkStore {
         }
         return out.toFloatArray()
     }
+
+    /** Ids worth flying past in the scenic demo (tall or large), best first. */
+    private val SHOWCASE = listOf("wind_turbine_tower_nacelle", "cooling_tower", "chimney", "monument_tower", "stadium_large",
+        "lighthouse", "container_crane", "stadium_small", "power_plant_hall", "water_tower", "worship_spire", "worship_dome")
+
+    /** A saved landmark 4-25 km from an airport for the scenic demo to pass (lat, lon), or null. */
+    fun showcase(ctx: Context, lat: Double, lon: Double): Pair<Double, Double>? {
+        val ps = props(ctx, lat, lon, 25.0, { _, _ -> 0.0 }, max = 2000).filter { hypot(it.x, it.z) in 4000.0..25_000.0 }
+        val p = ps.minByOrNull { SHOWCASE.indexOf(it.id).let { i -> if (i < 0) 99 else i } * 1e6 + hypot(it.x, it.z) }
+            ?.takeIf { it.id in SHOWCASE } ?: return null
+        val mx = 111_320.0 * cos(Math.toRadians(lat))
+        return (lat - p.z / 110_574.0) to (lon + p.x / mx)
+    }
 }
