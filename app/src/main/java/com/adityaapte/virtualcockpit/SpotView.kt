@@ -1250,16 +1250,19 @@ void main() {
     vec3 C = texture(uTx2, vXz / 80.0).rgb / vec3(0.4798, 0.4897, 0.4699);
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     float mx = max(c.r, max(c.g, c.b)); float sat = mx - min(c.r, min(c.g, c.b));
-    float green = step(0.0, c.g - max(c.r, c.b));
-    float water = step(max(c.r, c.g) + 0.02, c.b);
-    float warm = (1.0 - green) * step(c.b, c.r);
-    vec3 wa = green * vec3(1.0 - step(0.2, lum), step(0.2, lum) * (1.0 - step(0.1, sat)), step(0.2, lum) * step(0.1, sat));
-    vec3 wb = vec3((1.0 - green) * step(sat, 0.07) * step(0.2, lum), warm * step(0.07, sat) * (1.0 - step(0.45, lum)), warm * step(0.07, sat) * step(0.45, lum));
-    vec3 wc = vec3((1.0 - green) * step(sat, 0.07) * (1.0 - step(0.2, lum)), 0.0, green * step(c.r, c.b) * 0.5);
+    // Soft class edges (hard steps outlined every imagery pixel as patches, Fold test build 285) and a gentle
+    // luminance-only detail; cropland rows at half weight (they read as stripes from the air).
+    float green = smoothstep(-0.02, 0.03, c.g - max(c.r, c.b));
+    float water = smoothstep(0.0, 0.04, c.b - max(c.r, c.g) - 0.02);
+    float warm = (1.0 - green) * smoothstep(-0.02, 0.02, c.r - c.b);
+    float bright = smoothstep(0.16, 0.24, lum); float sats = smoothstep(0.06, 0.14, sat); float grey = 1.0 - smoothstep(0.04, 0.1, sat);
+    vec3 wa = green * vec3(1.0 - bright, bright * (1.0 - sats), bright * sats * 0.5);
+    vec3 wb = vec3((1.0 - green) * grey * bright, warm * (1.0 - grey) * (1.0 - smoothstep(0.4, 0.5, lum)), warm * (1.0 - grey) * smoothstep(0.4, 0.5, lum));
+    vec3 wc = vec3((1.0 - green) * grey * (1.0 - bright), 0.0, green * smoothstep(-0.02, 0.02, c.b - c.r) * 0.5);
     float tot = dot(wa, vec3(1.0)) + dot(wb, vec3(1.0)) + dot(wc, vec3(1.0));
-    float det = tot > 0.0 ? (dot(wa, A) + dot(wb, B) + dot(wc, C)) / tot : 1.0;
-    float k = (1.0 - smoothstep(1500.0, 7000.0, vDist)) * (1.0 - water) * 0.55;
-    c *= mix(1.0, clamp(det, 0.4, 1.8), k);
+    float det = tot > 0.01 ? (dot(wa, A) + dot(wb, B) + dot(wc, C)) / tot : 1.0;
+    float k = (1.0 - smoothstep(1500.0, 7000.0, vDist)) * (1.0 - water) * 0.4;
+    c *= mix(1.0, clamp(det, 0.72, 1.35), k);
   }
   vec3 lit = c * uLight;
   if (uNlK > 0.0) {

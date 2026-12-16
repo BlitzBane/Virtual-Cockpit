@@ -1,5 +1,9 @@
 package com.adityaapte.virtualcockpit.ui.reimagined.hud
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -45,13 +49,17 @@ private fun Chip(label: String, value: String, color: Color = G.t.ink, onClick: 
 @Composable
 fun CameraSwitcher(cam: SpotView.Cam, onCam: (SpotView.Cam) -> Unit, modifier: Modifier = Modifier) {
     val t = G.t
+    val pick by androidx.compose.runtime.rememberUpdatedState(onCam)
     Row(modifier.glass(GlassShapes.pill, GlassElevation.E2).padding(4.dp)) {
         SpotView.Cam.entries.forEach { c ->
             val on = c == cam
             Box(
                 Modifier.heightIn(min = 44.dp).widthIn(min = 64.dp)
                     .then(if (on) Modifier.glass(GlassShapes.pill, GlassElevation.E0, tokens = t.copy(glass = t.guidanceGlow, glassStrong = t.guidanceGlow)) else Modifier)
-                    .clickable { onCam(c) }.semantics { selected = on; contentDescription = "${c.label} camera" }
+                    // Switch on touch-down: a tap that rolled a little during a janky frame was dropped as a drag
+                    // (TOWER/WING "sometimes don't switch", Fold test build 285). clickable stays for accessibility.
+                    .pointerInput(c) { awaitEachGesture { awaitFirstDown(); pick(c) } }
+                    .clickable { pick(c) }.semantics { selected = on; contentDescription = "${c.label} camera" }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(c.label, style = GlassType.capsule, color = if (on) t.ink else t.inkDim) }

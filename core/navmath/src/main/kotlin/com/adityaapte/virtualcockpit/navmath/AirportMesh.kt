@@ -194,7 +194,7 @@ object AirportMesh {
         "fuel_farm_tank" to (28.0 to 29.5),
     )
     private val MODEL_KINDS = setOf("hangar", "cargo", "storage_tank")
-    const val MAX_TREES = 6000
+    const val MAX_TREES = 12_000
 
     /**
      * Oriented bounding box of a ring (rotating calipers over its edge directions): centre x/z, long-axis angle

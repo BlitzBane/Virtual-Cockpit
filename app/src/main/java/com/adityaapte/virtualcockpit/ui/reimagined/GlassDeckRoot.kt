@@ -99,6 +99,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     var hudPfd by remember { mutableStateOf(prefs.getBoolean("hud_pfd", false)) }
     // Pane indices on screen now (set by the layout below): the one-3D-view rule only looks at these.
     var visiblePanes by remember { mutableStateOf(listOf(0)) }
+    // Pane index of the user's latest pick from the pill (the one-3D-view rule keeps it).
+    var lastPick by remember { mutableStateOf(-1) }
     // Split layouts keep their panes above the command pill (it covered the map's logo and the PFD's heading
     // in a quad pane, Fold test build 271); a single full-screen pane still runs under it.
     var panesAbovePill by remember { mutableStateOf(false) }
@@ -291,17 +293,22 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         // over a PFD, Fold test build 276).
         LaunchedEffect(visiblePanes, s.deck, s.rightDeck, s.pane3, s.pane4, hudPfd) {
             val p = deck.panes()
-            val first = visiblePanes.firstOrNull { it in p.indices && is3dPane(p[it]) } ?: return@LaunchedEffect
-            deck.keepOneGl(first, visiblePanes, ::is3dPane)
+            // The user's newest 3D pick wins over pane order (tabletop: HUD picked top-left gave way to SPOT, Fold
+            // test build 285).
+            val keep = lastPick.takeIf { it in visiblePanes && it in p.indices && is3dPane(p[it]) }
+                ?: visiblePanes.firstOrNull { it in p.indices && is3dPane(p[it]) } ?: return@LaunchedEffect
+            deck.keepOneGl(keep, visiblePanes, ::is3dPane)
         }
         // A pick from the pill: the newest 3D view wins and the other 3D pane falls back to a 2D view.
         fun pick(i: Int, d: DeckMode) {
             val prev = deck.panes().getOrNull(i)
+            lastPick = i
             // Picking HUD shows the HUD: it reopened in PFD mode once while the pill said HUD (Fold test, build 274).
             // The PFD has its own pane now.
             if (d == DeckMode.HUD && hudPfd) { hudPfd = false; prefs.edit().putBoolean("hud_pfd", false).apply() }
             when (i) { 0 -> deck.selectDeck(d); 1 -> deck.selectRightDeck(d); else -> deck.selectPane(i, d) }
             deck.keepOneGl(i, visiblePanes, ::is3dPane, prev)
+            if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "pick $i=$d prev=$prev hudPfd=$hudPfd -> ${deck.panes()} visible=$visiblePanes")
         }
         if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) LaunchedEffect(layout, maxWidth, maxHeight) {
             android.util.Log.i("VCSmoke", "glass layout=$layout w=$maxWidth h=$maxHeight compactLand=$compactLand lens=${s.lens} deck=${s.deck}/${s.rightDeck}")

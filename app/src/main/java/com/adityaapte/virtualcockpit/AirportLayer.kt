@@ -46,7 +46,8 @@ class AirportLayer(private val ctx: Context) {
     /** Airports drawn (for the attribution / DIAG line). */
     @Volatile var airports: List<String> = emptyList()
         private set
-    val hasGeometry get() = total > 0
+    // Landmarks and trees count too: the scenic flight (no airport in the window) drew nothing (Fold test build 285).
+    val hasGeometry get() = total > 0 || props.isNotEmpty() || kit.hasTrees
 
     /** Approach-light layouts (assets/scenery/approach_lights.json, from Grok's assets2), read once on the worker. */
     private val als: Map<String, List<AirportMesh.AlsLight>> by lazy {
@@ -138,7 +139,8 @@ class AirportLayer(private val ctx: Context) {
      */
     fun draw(vp: FloatArray, eye: DoubleArray, fogM: Float, fogCol: FloatArray, light: Float, sun: FloatArray,
              sunCol: FloatArray, nightK: Float) {
-        if (total == 0 || prog == 0) return
+        if (prog == 0) return
+        if (total == 0) { kit.drawProps(props, vp, eye, fogM, fogCol, light, sun, sunCol, nightK); return }
         GLES30.glUseProgram(prog)
         fun u(n: String) = GLES30.glGetUniformLocation(prog, n)
         GLES30.glUniformMatrix4fv(u("uVP"), 1, false, vp, 0)

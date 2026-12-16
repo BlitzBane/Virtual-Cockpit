@@ -52,6 +52,9 @@ class SceneryKit(private val ctx: Context) {
         )
         private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night", "nature")
         private const val LOD0_M = 500.0
+        /** Trees are drawn within this range of the camera, the set refreshed every [TREE_STEP_M] of movement. */
+        private const val TREE_M = 2500.0
+        private const val TREE_STEP_M = 150.0
         private const val MAX_M = 6000.0
         /** Landmarks stay visible much further (towers, cooling towers, turbines are seen from cruise). */
         private const val MAX_LANDMARK_M = 40_000.0
@@ -268,9 +271,14 @@ class SceneryKit(private val ctx: Context) {
 
     private val model = FloatArray(16)
 
-    /** One instance buffer per tree species: x, y, z, yaw (rad), scale per tree. */
-    private class Inst(val id: String, val vbo: Int, val count: Int)
+    /**
+     * One instance buffer per tree species: x, y, z, yaw (rad), scale per tree. [all] is every tree of the species;
+     * the buffer holds only those within [TREE_M] of the camera, refreshed when it has moved (TOWER jank, build 285).
+     */
+    private class Inst(val id: String, val vbo: Int, val all: FloatArray, var count: Int = 0)
     private val treeInst = ArrayList<Inst>()
+    private var treeEye = doubleArrayOf(Double.NaN, 0.0, 0.0)
+    val hasTrees get() = treeInst.isNotEmpty()
 
     /** Trees of an airport build, replacing the previous ones (GL thread). */
     fun uploadTrees(trees: List<AirportMesh.Prop>) {
@@ -283,15 +291,52 @@ class SceneryKit(private val ctx: Context) {
                 a[i * 5 + 3] = Math.toRadians(p.yawDeg).toFloat(); a[i * 5 + 4] = p.scale.toFloat()
             }
             val ids = IntArray(1); GLES30.glGenBuffers(1, ids, 0)
-            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0])
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, a.size * 4, fb(a), GLES30.GL_STATIC_DRAW)
-            treeInst += Inst(id, ids[0], list.size)
+            treeInst += Inst(id, ids[0], a)
         }
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        treeEye[0] = Double.NaN
     }
 
-    private fun drawTrees(u: (String) -> Int) {
+    /** Refills each species' buffer with the trees near the camera (only after it moved [TREE_STEP_M]). */
+    private fun cullTrees(eye: DoubleArray) {
+        val dx = eye[0] - treeEye[0]; val dz = eye[2] - treeEye[2]
+        if (!treeEye[0].isNaN() && dx * dx + dz * dz < TREE_STEP_M * TREE_STEP_M) return
+        treeEye = eye.copyOf()
+        val r2 = TREE_M * TREE_M
+        for (t in treeInst) {
+            val out = FloatArray(t.all.size); var n = 0
+            var i = 0
+            while (i < t.all.size) {
+                val ex = t.all[i] - eye[0]; val ez = t.all[i + 2] - eye[2]
+                if (ex * ex + ez * ez < r2) { System.arraycopy(t.all, i, out, n * 5, 5); n++ }
+                i += 5
+            }
+            t.count = n
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, t.vbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, maxOf(n, 1) * 20, fb(out.copyOf(maxOf(n, 1) * 5)), GLES30.GL_DYNAMIC_DRAW)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "trees drawn: " + treeInst.joinToString(" ") { "${it.id}=${it.count}/${it.all.size / 5}" })
+    }
+
+    /** Camera frustum side planes (normalised, from the view-projection matrix) for culling props. */
+    private val planes = FloatArray(16)
+    private fun setPlanes(vp: FloatArray) {
+        // Row r of the column-major matrix: vp[r], vp[4 + r], vp[8 + r], vp[12 + r]. Planes: w+x, w-x, w+y, w-y.
+        var k = 0
+        for ((r, sg) in listOf(0 to 1f, 0 to -1f, 1 to 1f, 1 to -1f)) {
+            val a = vp[3] + sg * vp[r]; val b = vp[7] + sg * vp[4 + r]; val c = vp[11] + sg * vp[8 + r]; val d = vp[15] + sg * vp[12 + r]
+            val l = sqrt((a * a + b * b + c * c).toDouble()).toFloat().coerceAtLeast(1e-6f)
+            planes[k] = a / l; planes[k + 1] = b / l; planes[k + 2] = c / l; planes[k + 3] = d / l; k += 4
+        }
+    }
+    private fun outside(x: Double, y: Double, z: Double, r: Double): Boolean {
+        for (k in 0 until 16 step 4) if (planes[k] * x + planes[k + 1] * y + planes[k + 2] * z + planes[k + 3] < -r) return true
+        return false
+    }
+
+    private fun drawTrees(u: (String) -> Int, eye: DoubleArray) {
         if (treeInst.isEmpty()) return
+        cullTrees(eye)
         GLES30.glUniform1i(u("uInst"), 1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture("nature_night"))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture("nature"))
@@ -299,6 +344,7 @@ class SceneryKit(private val ctx: Context) {
         GLES30.glEnableVertexAttribArray(3); GLES30.glEnableVertexAttribArray(4)
         GLES30.glVertexAttribDivisor(3, 1); GLES30.glVertexAttribDivisor(4, 1)
         for (t in treeInst) {
+            if (t.count == 0) continue
             val a = assets[t.id] ?: continue
             val g = gpu["${t.id}/1"] ?: continue
             GLES30.glUniform3f(uOrigin, a.origin[0], a.origin[1], a.origin[2])
@@ -336,10 +382,13 @@ class SceneryKit(private val ctx: Context) {
         GLES30.glUniform1i(u("uInst"), 0)
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
         var boundCat = ""
+        setPlanes(vp)
         for (p in props) {
             val a = assets[p.id] ?: continue
             val dx = p.x - eye[0]; val dy = p.y - eye[1]; val dz = p.z - eye[2]
             val d = sqrt(dx * dx + dy * dy + dz * dz)
+            // Off-screen props cost a draw call each (TOWER: 35 % janky frames at VOMM, build 285).
+            if (outside(p.x, p.y + a.heightM * p.scale / 2 - (dx * dx + dz * dz) / 12_742_000.0, p.z, a.heightM * p.scale + 40.0 * p.scale)) continue
             // Small props only near the camera (a cone at 600 m, a truck to ~1.4 km): keeps draw calls down at big airports.
             val maxD = if (a.category == "landmark") MAX_LANDMARK_M * p.scale.coerceAtLeast(1.0) else (a.heightM * 400).coerceIn(600.0, MAX_M)
             if (d > maxD) continue
@@ -369,7 +418,7 @@ class SceneryKit(private val ctx: Context) {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, g.ibo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, g.count, GLES30.GL_UNSIGNED_INT, 0)
         }
-        drawTrees(::u)
+        drawTrees(::u, eye)
         signGpu?.let { g ->
             // Sign legends: lit by day like any surface, self-lit at night (signs are internally illuminated).
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, signTex)
