@@ -21,43 +21,68 @@ import kotlin.math.sqrt
  * null and the airport falls back to procedural colours.
  */
 class SceneryKit(private val ctx: Context) {
-    class Asset(val id: String, val category: String, val lod0: String, val lod1: String, val origin: FloatArray)
+    class Asset(val id: String, val category: String, val lod0: String, val lod1: String, val origin: FloatArray,
+                val attach: Map<String, FloatArray> = emptyMap(), val heightM: Double = 10.0)
     class Decoded(val bitmaps: Map<String, Bitmap>, val meshes: Map<String, Glb.Mesh>, val assets: Map<String, Asset>,
                   val rects: FloatArray, val tiles: FloatArray)
 
     companion object {
         /** Models placed from OSM data (control towers, windsocks) and from runway geometry (PAPI). */
-        val MODELS = listOf("control_tower_a", "windsock", "papi_unit")
+        /** Every kit model the scene places (bundled kit + Grok's assets2 airport2 and landmark kits). */
+        val MODELS = listOf(
+            "control_tower_a", "control_tower_b", "windsock", "papi_unit", "ils_localizer_array", "atc_radar_dome", "fuel_farm_tank",
+            "bus", "fuel_truck", "stairs_truck", "tug", "approach_light",
+            "jb2_rotunda", "jb2_tunnel_outer", "jb2_tunnel_inner", "jb2_cab", "jb2_bogie", "jb2_column_sleeve",
+            "als_light_bar", "stand_stop_board", "stand_number_sign", "twy_sign_1", "twy_sign_2", "twy_sign_3", "twy_sign_4",
+            "baggage_cart", "uld_ld3", "uld_dolly", "chocks", "cone", "gpu", "belt_loader", "catering_truck",
+            "stadium_small", "stadium_large", "bridge_cable_stay_span", "bridge_truss_span", "dam_wall_segment", "worship_dome",
+            "worship_spire", "worship_tiered_roof", "monument_tower", "container_crane", "container_crane_boom", "container_stack",
+            "power_plant_hall", "cooling_tower", "chimney", "wind_turbine_tower_nacelle", "wind_turbine_rotor", "water_tower",
+            "oil_tank", "lighthouse",
+        )
+        /** Categories that come from Grok's assets2 (downloaded, not in the APK). */
+        private val REMOTE = setOf("airport2", "landmark")
+        private val REMOTE_ATLASES = listOf("airport2", "airport2_night", "landmark", "landmark_night")
         /** Wall / roof texture regions, in the order the airport shader indexes them (uRect[i]). */
         val REGIONS = listOf(
             "airport" to "terminal_lower", "airport" to "glass_curtain", "airport" to "cladding_grey",
             "city" to "facade_commercial_ground", "city" to "facade_commercial",
             "city" to "facade_industrial_ground", "city" to "facade_industrial", "city" to "roof_membrane",
         )
-        /** assets2 airport2 props placed at stands by AirportMesh.standProps. */
-        val APRON = setOf("stand_stop_board", "gpu", "baggage_cart", "uld_dolly", "cone")
         private val ATLASES = listOf("airport", "airport_night", "city", "city_night", "airside", "airside_night")
         private const val LOD0_M = 500.0
         private const val MAX_M = 6000.0
+        /** Landmarks stay visible much further (towers, cooling towers, turbines are seen from cruise). */
+        private const val MAX_LANDMARK_M = 40_000.0
     }
 
     fun decode(): Decoded? = runCatching {
         val am = ctx.assets
-        val man = JSONObject(am.open("kit/manifest.json").bufferedReader().readText())
-        val arr = man.getJSONArray("assets")
         val assets = HashMap<String, Asset>()
-        for (i in 0 until arr.length()) {
-            val a = arr.getJSONObject(i)
-            val o = a.optJSONArray("design_origin_m")
-            assets[a.getString("id")] = Asset(a.getString("id"), a.getString("category"),
-                a.getJSONObject("lod0").getString("path"), a.getJSONObject("lod1").getString("path"),
-                if (o != null && o.length() == 3) FloatArray(3) { o.getDouble(it).toFloat() } else FloatArray(3))
+        fun read(arr: org.json.JSONArray) {
+            for (i in 0 until arr.length()) {
+                val a = arr.getJSONObject(i)
+                val o = a.optJSONArray("design_origin_m")
+                val att = HashMap<String, FloatArray>()
+                a.optJSONObject("attach_points_m")?.let { ap -> ap.keys().forEach { k -> ap.optJSONArray(k)?.takeIf { it.length() == 3 }?.let { v -> att[k] = FloatArray(3) { v.getDouble(it).toFloat() } } } }
+                assets[a.getString("id")] = Asset(a.getString("id"), a.getString("category"),
+                    a.getJSONObject("lod0").getString("path"), a.getJSONObject("lod1").getString("path"),
+                    if (o != null && o.length() == 3) FloatArray(3) { o.getDouble(it).toFloat() } else FloatArray(3), att,
+                    a.optDouble("height_m", 10.0))
+            }
         }
+        read(JSONObject(am.open("kit/manifest.json").bufferedReader().readText()).getJSONArray("assets"))
+        // Grok's assets2 kit (airport2 props, landmarks): manifest v2, models and atlases downloaded on first use.
+        val v2 = runCatching { Assets2.get(ctx, "assets/kit/manifest.json")?.readText()?.let { JSONObject(it) } }.getOrNull()
+        v2?.let { read(it.getJSONArray("assets")) }
         val meshes = HashMap<String, Glb.Mesh>()
         for (id in MODELS) {
             val a = assets[id] ?: continue
-            meshes["$id/0"] = Glb.parse(am.open("kit/${a.lod0}").readBytes())
-            meshes["$id/1"] = Glb.parse(am.open("kit/${a.lod1}").readBytes())
+            runCatching {
+                fun bytes(path: String) = if (a.category in REMOTE) Assets2.get(ctx, "assets/kit/$path")?.readBytes() else am.open("kit/$path").readBytes()
+                val b0 = bytes(a.lod0) ?: return@runCatching; val b1 = bytes(a.lod1) ?: return@runCatching
+                meshes["$id/0"] = Glb.parse(b0); meshes["$id/1"] = Glb.parse(b1)
+            }.onFailure { android.util.Log.w("SceneryKit", "model $id", it) }
         }
         val rects = FloatArray(REGIONS.size * 4); val tiles = FloatArray(REGIONS.size * 2)
         val jsons = HashMap<String, JSONObject>()
@@ -72,25 +97,113 @@ class SceneryKit(private val ctx: Context) {
         val opts = BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val bmps = HashMap<String, Bitmap>()
         for (n in ATLASES) runCatching { am.open("kit/atlas/$n.png").use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull()?.let { bmps[n] = it }
-        // Apron props from Grok's assets2 airport2 kit, downloaded on first use (not in the APK); offline = none.
-        runCatching {
-            val man2 = JSONObject((Assets2.get(ctx, "assets/kit/manifest.json") ?: return@runCatching).readText()).getJSONArray("assets")
-            for (i in 0 until man2.length()) {
-                val a = man2.getJSONObject(i)
-                val id = a.getString("id")
-                if (id !in APRON) continue
-                val l0 = Assets2.get(ctx, "assets/kit/" + a.getJSONObject("lod0").getString("path")) ?: continue
-                val l1 = Assets2.get(ctx, "assets/kit/" + a.getJSONObject("lod1").getString("path")) ?: continue
-                val o = a.optJSONArray("design_origin_m")
-                meshes["$id/0"] = Glb.parse(l0.readBytes()); meshes["$id/1"] = Glb.parse(l1.readBytes())
-                assets[id] = Asset(id, "airport2", "", "", if (o != null && o.length() == 3) FloatArray(3) { o.getDouble(it).toFloat() } else FloatArray(3))
-            }
-            for (n in listOf("airport2", "airport2_night")) {
-                Assets2.get(ctx, "assets/kit/atlas/$n.png")?.let { f -> BitmapFactory.decodeFile(f.path, opts)?.let { bmps[n] = it } }
-            }
-        }.onFailure { android.util.Log.w("SceneryKit", "airport2 props unavailable", it) }
+        if (v2 != null) for (n in REMOTE_ATLASES) runCatching {
+            Assets2.get(ctx, "assets/kit/atlas/$n.png")?.let { f -> BitmapFactory.decodeFile(f.path, opts) }
+        }.getOrNull()?.let { bmps[n] = it }
+        // Sign font (full resolution: glyphs are small) for taxiway sign faces.
+        if (v2 != null) runCatching {
+            val g = Assets2.get(ctx, "assets/kit/atlas/sign_font.json")?.readText()
+            val img = Assets2.get(ctx, "assets/kit/atlas/sign_font.png")
+            if (g != null && img != null) { signFont = JSONObject(g); signFontBmp = BitmapFactory.decodeFile(img.path) }
+        }
         Decoded(bmps, meshes, assets, rects, tiles)
     }.onFailure { android.util.Log.w("SceneryKit", "kit unavailable", it) }.getOrNull()
+
+    /** Sign faces of one airport build: their text atlas and quads (front and back of each face). */
+    class Signs(val bmp: Bitmap, val mesh: Glb.Mesh)
+
+    /**
+     * Renders every sign legend into one atlas (cells of the assets2 sign font, ICAO scheme colours, 56 px tall,
+     * each slot as wide as its face's aspect) and builds the face quads in scene metres. Null without the font.
+     */
+    fun buildSigns(faces: List<AirportMesh.SignFace>): Signs? {
+        val font = signFont ?: return null; val src = signFontBmp ?: return null
+        if (faces.isEmpty()) return null
+        val cellH = 56; val atlasW = 2048
+        val slots = ArrayList<IntArray>()
+        var cx = 0; var cy = 0
+        for (f in faces) {
+            val w = (cellH * f.w / f.h).toInt().coerceIn(cellH, atlasW)
+            if (cx + w > atlasW) { cx = 0; cy += cellH + 2 }
+            if (cy + cellH > atlasW) break
+            slots += intArrayOf(cx, cy, w); cx += w + 2
+        }
+        if (slots.isEmpty()) return null
+        var atlasH = 64; while (atlasH < cy + cellH) atlasH *= 2
+        val bmp = Bitmap.createBitmap(atlasW, atlasH, Bitmap.Config.RGB_565)
+        val cv = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val fill = android.graphics.Paint()
+        val schemes = font.getJSONObject("schemes")
+        val verts = ArrayList<Float>(); val idx = ArrayList<Int>()
+        slots.forEachIndexed { i, (sx, sy, sw) ->
+            val f = faces[i]
+            val sc = schemes.optJSONObject(f.scheme) ?: schemes.getJSONObject("location")
+            val bg = sc.getJSONArray("bg")
+            fill.color = android.graphics.Color.rgb(bg.getInt(0), bg.getInt(1), bg.getInt(2))
+            cv.drawRect(sx.toFloat(), sy.toFloat(), (sx + sw).toFloat(), (sy + cellH).toFloat(), fill)
+            val gl = sc.getJSONObject("glyphs")
+            val chars = f.text.map { it.toString() }.filter { gl.has(it) || it == " " }
+            val adv = chars.sumOf { c -> gl.optJSONObject(c)?.getInt("advance") ?: 60 }.coerceAtLeast(1)
+            val k = minOf(cellH * 0.95 / 160.0, sw * 0.9 / adv)
+            var x = sx + (sw - adv * k) / 2; val y0 = sy + (cellH - 160 * k) / 2
+            for (c in chars) {
+                val g = gl.optJSONObject(c)
+                if (g != null) {
+                    cv.drawBitmap(src, android.graphics.Rect(g.getInt("x"), g.getInt("y"), g.getInt("x") + g.getInt("w"), g.getInt("y") + g.getInt("h")),
+                        android.graphics.RectF(x.toFloat(), y0.toFloat(), (x + g.getInt("w") * k).toFloat(), (y0 + g.getInt("h") * k).toFloat()), paint)
+                }
+                x += (g?.getInt("advance") ?: 60) * k
+            }
+            // Quads: front along the face normal n = (sin yaw, 0, cos yaw); a viewer's right there is (cos yaw, 0, -sin yaw).
+            val yr = Math.toRadians(f.yawDeg); val nx = kotlin.math.sin(yr); val nz = kotlin.math.cos(yr)
+            val rx = nz; val rz = -nx
+            val u0 = sx.toFloat() / atlasW; val u1 = (sx + sw).toFloat() / atlasW
+            val v0 = sy.toFloat() / atlasH; val v1 = (sy + cellH).toFloat() / atlasH
+            for (side in listOf(1.0, -1.0)) {
+                val ox = f.x + nx * f.inset * side; val oz = f.z + nz * f.inset * side
+                val base = verts.size / Glb.STRIDE
+                // Corners left-bottom, right-bottom, right-top, left-top as the viewer on that side sees them.
+                for ((a, b, uv) in listOf(Triple(-1.0, -1.0, u0 to v1), Triple(1.0, -1.0, u1 to v1), Triple(1.0, 1.0, u1 to v0), Triple(-1.0, 1.0, u0 to v0))) {
+                    val px = ox + rx * a * side * f.w / 2; val pz = oz + rz * a * side * f.w / 2; val py = f.y + b * f.h / 2
+                    verts += px.toFloat(); verts += py.toFloat(); verts += pz.toFloat()
+                    verts += (nx * side).toFloat(); verts += 0f; verts += (nz * side).toFloat()
+                    verts += uv.first; verts += uv.second
+                }
+                idx += listOf(base, base + 1, base + 2, base, base + 2, base + 3)
+            }
+        }
+        return Signs(bmp, Glb.Mesh(verts.toFloatArray(), idx.toIntArray(), null, FloatArray(3), FloatArray(3)))
+    }
+
+    private var signTex = 0
+    private var signGpu: Gpu? = null
+
+    /** GL thread: replaces the drawn sign faces. */
+    fun uploadSigns(s: Signs?) {
+        signGpu?.let { GLES30.glDeleteBuffers(2, intArrayOf(it.vbo, it.ibo), 0) }; signGpu = null
+        if (s == null) return
+        if (signTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); signTex = t[0] }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, signTex)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, s.bmp, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        s.bmp.recycle()
+        val ids = IntArray(2); GLES30.glGenBuffers(2, ids, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0])
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, s.mesh.verts.size * 4, fb(s.mesh.verts), GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ids[1])
+        val ib = ByteBuffer.allocateDirect(s.mesh.idx.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(s.mesh.idx); position(0) }
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, s.mesh.idx.size * 4, ib, GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        signGpu = Gpu(ids[0], ids[1], s.mesh.idx.size)
+    }
+
+    /** Sign glyph atlas (assets2 sign_font): {schemes: {mandatory|location|direction: {char: {x,y,w,h,advance}}}}. */
+    @Volatile var signFont: JSONObject? = null; private set
+    @Volatile var signFontBmp: Bitmap? = null; private set
 
     // ---------- GL thread ----------
     private class Gpu(val vbo: Int, val ibo: Int, val count: Int)
@@ -105,7 +218,7 @@ class SceneryKit(private val ctx: Context) {
     var ready = false; private set
 
     fun glInit() {
-        tex.clear(); gpu.clear(); ready = false; black = 0
+        tex.clear(); gpu.clear(); ready = false; black = 0; signTex = 0; signGpu = null
         prog = program(VS, FS)
     }
 
@@ -176,8 +289,10 @@ class SceneryKit(private val ctx: Context) {
             val a = assets[p.id] ?: continue
             val dx = p.x - eye[0]; val dy = p.y - eye[1]; val dz = p.z - eye[2]
             val d = sqrt(dx * dx + dy * dy + dz * dz)
-            if (d > MAX_M) continue
-            val g = gpu["${p.id}/${if (d < LOD0_M) 0 else 1}"] ?: continue
+            // Small props only near the camera (a cone at 600 m, a truck to ~1.4 km): keeps draw calls down at big airports.
+            val maxD = if (a.category == "landmark") MAX_LANDMARK_M * p.scale.coerceAtLeast(1.0) else (a.heightM * 400).coerceIn(600.0, MAX_M)
+            if (d > maxD) continue
+            val g = gpu["${p.id}/${if (d < LOD0_M * p.scale.coerceAtLeast(1.0)) 0 else 1}"] ?: continue
             if (a.category != boundCat) {
                 boundCat = a.category
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture("${a.category}_night"))
@@ -186,7 +301,28 @@ class SceneryKit(private val ctx: Context) {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
             Matrix.rotateM(model, 0, p.yawDeg.toFloat(), 0f, 1f, 0f)
+            if (p.scale != 1.0) Matrix.scaleM(model, 0, p.scale.toFloat(), p.scale.toFloat(), p.scale.toFloat())
+            if (p.spinRpm != 0.0) {
+                // Spinning part (wind turbine rotor): about local +Z through its hub centre.
+                val hub = a.attach["hub_centre"] ?: FloatArray(3)
+                val ang = ((android.os.SystemClock.elapsedRealtime() / 60_000.0 * p.spinRpm * 360.0 + p.x) % 360.0).toFloat()
+                Matrix.translateM(model, 0, hub[0], hub[1], hub[2]); Matrix.rotateM(model, 0, ang, 0f, 0f, 1f)
+                Matrix.translateM(model, 0, -hub[0], -hub[1], -hub[2])
+            }
             Matrix.translateM(model, 0, -a.origin[0], -a.origin[1], -a.origin[2])
+            GLES30.glUniformMatrix4fv(uModel, 1, false, model, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, g.vbo)
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 0)
+            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 12)
+            GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 24)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, g.ibo)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, g.count, GLES30.GL_UNSIGNED_INT, 0)
+        }
+        signGpu?.let { g ->
+            // Sign legends: lit by day like any surface, self-lit at night (signs are internally illuminated).
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, signTex)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, signTex)
+            Matrix.setIdentityM(model, 0)
             GLES30.glUniformMatrix4fv(uModel, 1, false, model, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, g.vbo)
             GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, Glb.STRIDE * 4, 0)

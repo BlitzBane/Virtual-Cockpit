@@ -81,8 +81,54 @@ object GroundStore {
     fun has(ctx: Context, icao: String) = file(ctx, icao).isFile
     fun sizeBytes(ctx: Context, icao: String) = file(ctx, icao).takeIf { it.isFile }?.length() ?: 0L
 
-    /** Downloads the aeroway data within about 4 km of the airport reference point. */
+    /**
+     * Grok's assets2 airport ground files (OSM planet 7 Dec 2026, clipped to the aerodrome, 6,338 airports) from the
+     * release assets2-data: ground_<first char>.zip holds ground/<c>/<KEY>.geojson.gz. The zip is cached; the
+     * airport's GeoJSON is converted to the Overpass layout [load] reads. False when the airport is not in it.
+     */
+    private fun fetchPack(ctx: Context, icao: String, lat: Double, lon: Double): Boolean = runCatching {
+        val key = icao.uppercase(); val c = key.first().lowercaseChar()
+        val zip = File(ctx.filesDir, "assets2/ground_$c.zip")
+        if (!zip.isFile) {
+            zip.parentFile?.mkdirs()
+            val conn = URL("https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/ground_$c.zip").openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000; conn.readTimeout = 30_000
+            try {
+                if (conn.responseCode != 200) return false
+                val tmp = File(zip.path + ".part")
+                conn.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                tmp.renameTo(zip)
+            } finally { conn.disconnect() }
+        }
+        val gj = java.util.zip.ZipFile(zip).use { z ->
+            val e = z.getEntry("ground/$c/$key.geojson.gz") ?: return false
+            java.util.zip.GZIPInputStream(z.getInputStream(e)).bufferedReader().use { it.readText() }
+        }
+        val feats = JSONObject(gj).getJSONArray("features")
+        val els = JSONArray()
+        fun pts(a: JSONArray) = JSONArray().also { g -> for (i in 0 until a.length()) a.getJSONArray(i).let { p -> g.put(JSONObject().put("lon", p.getDouble(0)).put("lat", p.getDouble(1))) } }
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i)
+            val tags = JSONObject(f.getJSONObject("properties").toString()).apply { remove("id") }
+            val g = f.optJSONObject("geometry") ?: continue
+            val co = g.getJSONArray("coordinates")
+            when (g.getString("type")) {
+                "Point" -> els.put(JSONObject().put("type", "node").put("lon", co.getDouble(0)).put("lat", co.getDouble(1)).put("tags", tags))
+                "LineString" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co)).put("tags", tags))
+                "Polygon" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(0))).put("tags", tags))
+                "MultiPolygon" -> for (k in 0 until co.length()) els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(k).getJSONArray(0))).put("tags", tags))
+            }
+        }
+        if (els.length() == 0) return false
+        val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("src", "assets2")
+            .put("osm", JSONObject().put("elements", els))
+        file(ctx, icao).writeText(wrapped.toString())
+        true
+    }.getOrElse { android.util.Log.w("GroundStore", "assets2 ground $icao", it); false }
+
+    /** Downloads the aeroway data: Grok's prepared OSM file first, else Overpass within about 4 km of the airport. */
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
+        if (fetchPack(ctx, icao, lat, lon)) return
         val d = 0.04
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
         val base = "[out:json][timeout:30];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +

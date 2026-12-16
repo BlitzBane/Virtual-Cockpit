@@ -120,6 +120,24 @@ fun SpotPane(
     var dumpMsg by remember { mutableStateOf<String?>(null) }
     // 1 Hz GPS moved the 3D aircraft and scenery in steps (Aditya, 15 Dec): dead-reckoned between fixes.
     val smoother = remember { NavSmoother() }
+    // Clouds from the nearest route airport's saved METAR (within 150 NM, under 6 h old); fair weather otherwise.
+    LaunchedEffect(renderer) {
+        while (true) {
+            val n = navNow
+            renderer.clouds.layers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val la = n.lat; val lo = n.lon
+                if (la == null || lo == null) CloudWx.FAIR else listOfNotNull(n.directTo.from, n.directTo.to).filter { it.ident != "POS" }
+                    .sortedBy { com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, it.lat, it.lon) }
+                    .firstNotNullOfOrNull { w ->
+                        if (com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, w.lat, w.lon) > 150) return@firstNotNullOfOrNull null
+                        val wx = WeatherStore.airport(ctx, w.ident) ?: return@firstNotNullOfOrNull null
+                        if (System.currentTimeMillis() - wx.fetchedMs > 6 * 3_600_000L) return@firstNotNullOfOrNull null
+                        wx.metar?.let { CloudWx.parse(it) }
+                    } ?: CloudWx.FAIR
+            }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {

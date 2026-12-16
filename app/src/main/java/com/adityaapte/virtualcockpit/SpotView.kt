@@ -130,6 +130,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         private set
     /** Synthetic-vision airports from saved OpenStreetMap layouts (SVT phase 1). */
     private val airport = AirportLayer(ctx)
+    /** Clouds from the METAR and the moon (Grok's assets2 sky kit). */
+    val clouds = CloudLayer(ctx)
     /** PAPI readout (angle and R/W per unit from the aircraft's eye), shown in DEMO and logged as PapiDiag. */
     @Volatile var papiDiag: String? = null
         private set
@@ -330,6 +332,41 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    // ---------- terrain detail textures (Grok's assets2 section 5), on demand ----------
+    @Volatile private var readyDetailTex: List<java.nio.ByteBuffer>? = null
+    @Volatile private var detailTexAsked = false
+    private val detTexIds = IntArray(3)
+
+    /**
+     * Nine greyscale albedo detail maps packed three per RGB texture (no alpha: Android would premultiply it):
+     * A = forest canopy, grassland, cropland; B = urban, bare ground, sand; C = rock, shrubland, wetland.
+     * The shader picks the class from the ground colour, since no land-cover raster ships with the app.
+     */
+    private fun requestTerrainTextures() {
+        if (detailTexAsked) return
+        detailTexAsked = true
+        nightWorker.execute {
+            runCatching {
+                val names = listOf("forest_canopy", "grassland", "cropland", "urban", "bare_ground", "sand", "rock", "shrubland", "wetland")
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                val grey = names.map { n ->
+                    val f = Assets2.get(ctx, "assets/terrain/${n}_albedo.png") ?: error("missing $n")
+                    val b = BitmapFactory.decodeFile(f.path, opts) ?: error("decode $n")
+                    val px = IntArray(1024 * 1024)
+                    val sb = if (b.width == 1024 && b.height == 1024) b else Bitmap.createScaledBitmap(b, 1024, 1024, true)
+                    sb.getPixels(px, 0, 1024, 0, 0, 1024, 1024)
+                    if (sb !== b) sb.recycle(); b.recycle()
+                    px
+                }
+                readyDetailTex = (0 until 3).map { t ->
+                    val buf = java.nio.ByteBuffer.allocateDirect(1024 * 1024 * 3)
+                    for (i in 0 until 1024 * 1024) for (c in 0 until 3) buf.put(((grey[t * 3 + c][i] shr 16) and 0xff).toByte())
+                    buf.position(0); buf
+                }
+            }.onFailure { detailTexAsked = false; android.util.Log.w("SpotView", "terrain textures", it) }
+        }
+    }
+
     /** Local ENU (world x east, y up, z south) to J2000 equatorial, column-major, for the star map. */
     private fun eqMatrix(lat: Double, lon: Double): FloatArray {
         val jd = System.currentTimeMillis() / 86_400_000.0 + 2_440_587.5
@@ -394,11 +431,12 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progPts = program(PTS_VS, PTS_FS)
         progShadow = program(SHADOW_VS, SHADOW_FS)
         airport.glInit()
+        clouds.glInit()
         ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
-        nlTex = 0; nl = null; nightKey = null; starTex = 0; starsAsked = false
+        nlTex = 0; nl = null; nightKey = null; starTex = 0; starsAsked = false; detTexIds.fill(0); detailTexAsked = false
         val mt = IntArray(1); GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mt, 0); maxTex = mt[0]
         val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         maxAniso = if ("texture_filter_anisotropic" in ext) {
@@ -445,6 +483,23 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 uploadTexture(nlTex, b.bmp)
             }
             nl = b; readyNight = null
+        }
+        if (p.altM - (mesh?.groundM(p.lat, p.lon) ?: 0.0) < 4000) requestTerrainTextures()
+        readyDetailTex?.let { bufs ->
+            GLES30.glGenTextures(3, detTexIds, 0)
+            bufs.forEachIndexed { i, b ->
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, detTexIds[i])
+                GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB8, 1024, 1024, 0, GLES30.GL_RGB, GLES30.GL_UNSIGNED_BYTE, b)
+                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+            }
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            readyDetailTex = null
         }
         readyStars?.let { b ->
             if (starTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); starTex = t[0] }
@@ -601,6 +656,14 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             }
             GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uNl"), 2)
+            val texOn = detTexIds[0] != 0
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasTex"), if (texOn) 1f else 0f)
+            for (i in 0 until 3) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE3 + i)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (texOn) detTexIds[i] else 0)
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uTx$i"), 3 + i)
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             val st = VS * 4
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
@@ -610,7 +673,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
             GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE2); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            for (u in 5 downTo 2) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -748,6 +811,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         updateTrail(p, ax, ay, az, lat0, lon0, tS)
         drawTrail(lat0, lon0, fov, tS, dayL)
         drawLights(p, agl, fov, tS, night)
+        if (m != null) runCatching {
+            clouds.draw(vp, eye, p.lat, p.lon, m.lat0, m.lon0, { la, lo -> m.groundM(la, lo) }, night, max(dayLight(night), 0.15f), fogM.toFloat(), horizon)
+        }
 
         val dump = dumpTo
         if (diagOn || dump != null) {
@@ -1147,6 +1213,7 @@ in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
 uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;
 uniform float uNlK; uniform sampler2D uNl; uniform vec4 uNlRect;
+uniform float uHasTex; uniform sampler2D uTx0; uniform sampler2D uTx1; uniform sampler2D uTx2;
 out vec4 o;
 // Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
 vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
@@ -1176,14 +1243,46 @@ void main() {
       c = mix(c, sat(t), k);
     }
   }
+  if (uHasTex > 0.5) {
+    // Ground detail near the camera (Grok's terrain textures): the class comes from the ground colour.
+    vec3 A = texture(uTx0, vXz / 120.0).rgb / vec3(0.4645, 0.5003, 0.5004);
+    vec3 B = texture(uTx1, vXz / 90.0).rgb / vec3(0.4973, 0.519, 0.56);
+    vec3 C = texture(uTx2, vXz / 80.0).rgb / vec3(0.4798, 0.4897, 0.4699);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    float mx = max(c.r, max(c.g, c.b)); float sat = mx - min(c.r, min(c.g, c.b));
+    float green = step(0.0, c.g - max(c.r, c.b));
+    float water = step(max(c.r, c.g) + 0.02, c.b);
+    float warm = (1.0 - green) * step(c.b, c.r);
+    vec3 wa = green * vec3(1.0 - step(0.2, lum), step(0.2, lum) * (1.0 - step(0.1, sat)), step(0.2, lum) * step(0.1, sat));
+    vec3 wb = vec3((1.0 - green) * step(sat, 0.07) * step(0.2, lum), warm * step(0.07, sat) * (1.0 - step(0.45, lum)), warm * step(0.07, sat) * step(0.45, lum));
+    vec3 wc = vec3((1.0 - green) * step(sat, 0.07) * (1.0 - step(0.2, lum)), 0.0, green * step(c.r, c.b) * 0.5);
+    float tot = dot(wa, vec3(1.0)) + dot(wb, vec3(1.0)) + dot(wc, vec3(1.0));
+    float det = tot > 0.0 ? (dot(wa, A) + dot(wb, B) + dot(wc, C)) / tot : 1.0;
+    float k = (1.0 - smoothstep(1500.0, 7000.0, vDist)) * (1.0 - water) * 0.55;
+    c *= mix(1.0, clamp(det, 0.4, 1.8), k);
+  }
   vec3 lit = c * uLight;
   if (uNlK > 0.0) {
-    // Night city lights: a sodium glow from the Black Marble radiance (brightness is relative, cores saturate).
+    // Night city lights (Fold 281: a plain glow flooded Chennai yellow, like day). Black Marble radiance (~1 km/px,
+    // cores saturate) only sets how many street lights a 45 m cell holds: sparse points on dark ground, plus a faint
+    // haze. Far away a point is smaller than a pixel: its light is spread over the pixel instead (no shimmer).
     vec2 u = (vXz - uNlRect.xy) * uNlRect.zw;
-    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) lit += vec3(1.0, 0.72, 0.38) * pow(texture(uNl, u).r, 1.5) * uNlK * 0.9;
+    float px = max(fwidth(vXz.x), fwidth(vXz.y));   // metres per pixel (derivatives before the branch)
+    float L = texture(uNl, u).r;
+    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) {
+      vec2 g = vXz / 45.0; vec2 cell = floor(g);
+      float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      vec2 c0 = vec2(fract(h * 7.13), fract(h * 3.71)) * 0.6 + 0.2;
+      float r = length(fract(g) - c0) * 45.0;
+      float rad = max(2.5, px * 0.7);
+      float on = step(h, L * L * 0.5);
+      float pt = on * (1.0 - smoothstep(rad * 0.4, rad, r)) * min(1.0, 6.25 / (rad * rad) + 0.15);
+      pt = mix(pt, L * L * 0.12, smoothstep(15.0, 45.0, px));
+      lit += (vec3(1.0, 0.78, 0.48) * pt * 1.2 + vec3(0.9, 0.55, 0.25) * L * L * 0.05) * uNlK;
+    }
   }
   float f = 1.0 - exp(-vDist / uFog);
-  o = vec4(mix(lit, uFogCol, clamp(f, 0.0, 1.0) * (1.0 - 0.6 * uNlK)), 1.0);
+  o = vec4(mix(lit, uFogCol, clamp(f, 0.0, 1.0) * (1.0 - 0.3 * uNlK)), 1.0);
 }"""
         private const val PLANE_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec3 aNrm;

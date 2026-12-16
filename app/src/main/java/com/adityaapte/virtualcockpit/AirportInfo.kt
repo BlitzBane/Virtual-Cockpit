@@ -15,6 +15,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +76,11 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
             }
         }
 
+        // Threshold elevations the AIP leaves out: Copernicus DEM samples (marked ~), downloaded on demand.
+        var demThr by remember(ad.icao) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+        LaunchedEffect(ad.icao) {
+            if (ad.runways.any { it.thrElevFt == null }) demThr = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThresholdStore.forAirport(ctx, ad.icao) }
+        }
         Section("RUNWAYS") {
             // Fits a phone width without sideways scrolling; notes go on a line under the runway.
             Column {
@@ -82,7 +91,7 @@ fun AirportInfoCard(rec: AipRecord, modifier: Modifier = Modifier, name: String?
                         listOf(
                             r.designator to 40.dp, mag to 44.dp,
                             (if (r.lengthM != null) "${r.lengthM}x${r.widthM ?: "—"}" else "—") to 84.dp,
-                            (r.thrElevFt?.roundToInt()?.toString() ?: "—") to 48.dp,
+                            (r.thrElevFt?.roundToInt()?.toString() ?: demThr[r.designator.uppercase()]?.let { "~$it" } ?: "—") to 48.dp,
                             (r.tora?.toString() ?: "—") to 48.dp, (r.lda?.toString() ?: "—") to 48.dp,
                         ),
                         highlight = 0,

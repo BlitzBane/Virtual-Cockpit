@@ -34,6 +34,6 @@ class AlsTest {
         val props = AirportMesh.build(listOf(term, stand), 0.0, 0.0) { _, _ -> 0.0 }.props
         val board = props.first { it.id == "stand_stop_board" }; val cart = props.first { it.id == "baggage_cart" }
         assertTrue(board.z < -9 && cart.z > 19)
-        assertEquals(2, props.count { it.id == "cone" })
+        assertEquals(3, props.count { it.id == "cone" }); assertEquals(6, props.count { it.id.startsWith("jb2_") })
     }
 }

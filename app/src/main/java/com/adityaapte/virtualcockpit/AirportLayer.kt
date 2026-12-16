@@ -36,6 +36,8 @@ class AirportLayer(private val ctx: Context) {
     /** The bundled CC0 scenery kit: facade textures for walls, models for towers, windsocks and PAPIs. */
     private val kit = SceneryKit(ctx)
     @Volatile private var kitDecoded: SceneryKit.Decoded? = null
+    @Volatile private var readySigns: SceneryKit.Signs? = null
+    @Volatile private var stale = false
     private var kitRequested = false
     private var props: List<AirportMesh.Prop> = emptyList()
     /** Light sprites (x y z r g b a size), alpha scaled by the renderer at night. */
@@ -75,6 +77,8 @@ class AirportLayer(private val ctx: Context) {
     fun update(key: Any, lat0: Double, lon0: Double, spanDeg: Double, ground: (Double, Double) -> Double?) {
         kitDecoded?.let { kit.upload(it); kitDecoded = null }
         ready?.let { (k, b) -> if (k === key) { upload(b); builtFor = k }; ready = null }
+        // New landmark tiles arrived: build this window again so they appear.
+        if (stale && !building.get() && ready == null) { stale = false; builtFor = null; requestedFor = null }
         if (key === builtFor || key === requestedFor || !building.compareAndSet(false, true)) return
         requestedFor = key
         val needKit = !kitRequested
@@ -87,10 +91,19 @@ class AirportLayer(private val ctx: Context) {
                 val parts = ArrayList<AirportPart>()
                 for (id in ids) {
                     val g = GroundStore.load(ctx, id) ?: continue
-                    for (f in g.features) if (f.pts.size >= 2) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
+                    // Single nodes too: stands, holding positions and windsocks are OSM nodes.
+                    for (f in g.features) if (f.pts.isNotEmpty()) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
                 }
                 airports = ids.sorted()
-                val built = AirportMesh.build(parts, lat0, lon0, als, ground)
+                val apt = AirportMesh.build(parts, lat0, lon0, als, ground)
+                // OSM landmarks around the window (Grok's assets2 landmark kit), fetched in the background.
+                LandmarkStore.prefetch(ctx, lat0, lon0, 30.0) { stale = true }
+                val lm = runCatching { LandmarkStore.props(ctx, lat0, lon0, radiusKm.coerceAtMost(60.0), ground) }.getOrDefault(emptyList())
+                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights, apt.runways, apt.buildings, apt.props + lm, apt.signs)
+                readySigns = runCatching { kit.buildSigns(built.signs) }.getOrNull()
+                if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "scenery ${ids.joinToString(",")}: props ${apt.props.size} " +
+                    apt.props.groupingBy { it.id }.eachCount().entries.joinToString(" ") { "${it.key}=${it.value}" } +
+                    " | landmarks ${lm.size} | signs ${built.signs.size} atlas=${readySigns != null}")
                 val papis = built.props.filter { it.papiDeg > 0 }
                 AirportGlide.ref = if (papis.isEmpty()) null else { la, lo ->
                     val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)
@@ -113,6 +126,7 @@ class AirportLayer(private val ctx: Context) {
         }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         flat = b.flatVerts; total = b.vertexCount; lights = b.lights; props = b.props
+        kit.uploadSigns(readySigns); readySigns = null
     }
 
     /**
