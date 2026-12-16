@@ -44,6 +44,10 @@ size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                    
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo air;                            shot s09_glass_open_land 25
 size $OPENP 0; launch --es vc_shell glass --es vc_demo air;                            shot s10_glass_open_port 20
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo ground --es vc_deck MAP;        shot s11_glass_open_land_map 20
+size $COVER 0; launch --es vc_shell glass --es vc_demo air --es vc_hudpfd 1;              shot s14_glass_cover_pfd 20
+size $OPENP 0; launch --es vc_shell glass --es vc_demo air --es vc_hudpfd 1;              shot s15_glass_open_port_pfd 20
+size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_full 1;                shot s16_glass_open_left_full 20
+size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_full 2;                shot s17_glass_open_right_full 20
 
 echo "== VCSmoke log"; adb logcat -d -s VCSmoke:I | grep -v "dual \(left\|right\)" | tail -80
 echo "== crashes"; adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A15 | head -120

@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
  * Debug-build-only launch extras for the CI emulator smoke test (tools/smoke). Release builds ignore them.
  *   vc_shell=glass|std   vc_pane=<CoverPane/MfdPane name, e.g. GROUND, CHARTS, MAP>   vc_deck=<HUD|MAP|SPOT|TAXI>
  *   vc_demo=air|ground (ground also takes vc_lat, vc_lon, vc_hdg, vc_elev)   vc_cam=<CHASE|WING|TOWER|TOP>
+ *   vc_hudpfd=1 (HUD deck shows the PFD)   vc_full=1|2 (unfolded: left or right deck full screen)
  * The safety notice is accepted so the screens under test are visible.
  */
 object TestHooks {
@@ -20,6 +21,9 @@ object TestHooks {
         if (shell == null && i.getStringExtra("vc_demo") == null && i.getStringExtra("vc_pane") == null && i.getStringExtra("vc_fetch") == null) return
         val p = ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NOTICE_ACCEPTED, true)
         i.getStringExtra("vc_cam")?.let { p.putString("spot_cam", it) }
+        // vc_hudpfd=1|0: Glass HUD deck shows the PFD instead of the HUD. vc_full=0|1|2: unfolded split, left or right full.
+        p.putBoolean("hud_pfd", i.getStringExtra("vc_hudpfd") == "1")
+        p.putInt("dual_full", i.getStringExtra("vc_full")?.toIntOrNull() ?: 0)
         p.commit()
         if (shell != null) UiShell.setGlassDeck(ctx, shell == "glass")
         pane = i.getStringExtra("vc_pane")

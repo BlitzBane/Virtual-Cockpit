@@ -75,6 +75,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon :core:navmath:test
 
+      - name: App unit tests (deck state, split physics)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Build debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
