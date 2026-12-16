@@ -1,6 +1,6 @@
 # OSM scenery extras: summary
 
-Status: **built and validated (PASS). Release upload: in progress.**
+Status: **complete. Built, validated (PASS) and uploaded. Release osm-extras (prerelease, tag at 031375d) has 54 assets. All 54 were downloaded again, matched the local sha256 byte for byte, and passed the validator run against the downloaded zips (0 failures, 17 Dec 2026).**
 
 Branch `grok/osm-extras` (from main 4308c92). Release: https://github.com/BlitzBane/Virtual-Cockpit/releases/tag/osm-extras (prerelease). Licence: ODbL 1.0, "© OpenStreetMap contributors" (see docs/licences/OSM-EXTRAS.md). Rebuild with `tools/osm_extras/run_all.sh`, validate with `tools/osm_extras/validate.py`.
 
