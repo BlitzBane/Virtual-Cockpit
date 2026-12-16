@@ -156,3 +156,28 @@ Open / unverified:
 - Runways that were renumbered recently, or that sit in areas numbered to true north, can still land in unresolved.csv.
 - runways.csv now holds 754 OSM-derived coordinate pairs, so the file as a whole is distributed under ODbL 1.0 (see licences).
 <!-- END section 8b -->
+
+<!-- BEGIN section 8c -->
+## Section 8c: runway threshold elevations
+
+Status: done. Script tools/assets2/data/s8c_thresholds_dem.py.
+
+| File | Rows | Size |
+|---|---|---|
+| data/thresholds.csv (icao, runway, lat, lon, elev_m, elev_ft, dem, note) | 39,036 thresholds | 2.08 MB |
+
+- One row per runway end with coordinates in data/ourairports_clean/runways.csv (8b). "icao" is the same key rule as 8a.
+- DEM: Copernicus DEM GLO-30 for 38,967 points, GLO-90 for 68 (GLO-30 tile not public), none for 1 (NZKJ H1, no tile offshore).
+- 5,581 1x1 degree COG tiles opened through HTTP range reads on the public AWS buckets; no whole tiles downloaded.
+- Nearest-pixel sample; heights are EGM2008 (about MSL) of the surface model (DSM).
+- Notes column: closed runways, displaced thresholds (sampled at the runway end coordinate), and 110 points where the DEM
+  differs from the OurAirports elevation by more than 100 ft (flagged, not changed).
+- Validator: tools/assets2/validate.py PASS before push (CSV rows rectangular).
+
+Open / needs Aditya:
+
+- **Licence to accept:** Copernicus DEM is not CC BY/ODbL. It is the "Copernicus WorldDEM-30 / GLO-90 Full, Free & Open
+  Licence" (free, worldwide, allows reproduction, distribution, adaptation; requires the notice below and a liability
+  disclaimer). Full text and URL in docs/licences/ASSETS2.md, Section 8c. Please confirm it is acceptable for the app.
+- DSM, not bare earth: thresholds next to tall structures or vegetation may read high; spot checks (EGLL, KDEN) are within ~3 m.
+<!-- END section 8c -->

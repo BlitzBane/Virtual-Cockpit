@@ -73,3 +73,22 @@ Script: own work, CC0 1.0.
 | OpenStreetMap aeroway=runway lines (from the Section 8a extract, planet 2026-12-07) | https://osm-pds.s3.amazonaws.com/planet-latest.osm.pbf | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) | 2026-12-16 |
 | World Magnetic Model 2025 coefficients, as bundled in pygeomag 1.1.0 (declination check only, nothing redistributed) | https://www.ncei.noaa.gov/products/world-magnetic-model | US Government work, public domain | NOAA NCEI / British Geological Survey | 2026-12-16 |
 
+## Section 8c
+
+data/thresholds.csv: values sampled from Copernicus DEM (adapted), plus OurAirports/OSM coordinates from 8b. **Flag for
+Aditya: the Copernicus DEM licence is not one of the spec's listed licences (public domain, CC0, CC BY, ODbL) and needs
+his acceptance.**
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| Copernicus DEM GLO-30 Public (2021 release), COGs | https://copernicus-dem-30m.s3.amazonaws.com/ (registry: https://registry.opendata.aws/copernicus-dem/) | Licence for Copernicus DEM instance COP-DEM-GLO-30-F "Full, Free & Open Licence for the use of the Copernicus WorldDEM-30": https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf (also linked from https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) | produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved | 2026-12-16 |
+| Copernicus DEM GLO-90 (68 points where no public GLO-30 tile exists) | https://copernicus-dem-90m.s3.amazonaws.com/ | Copernicus DEM GLO-90 licence (same terms, WorldDEM-90), per the AWS registry entry above | produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved | 2026-12-16 |
+
+Licence terms quoted from the GLO-30 licence (Articles 4-6): rights granted are "(a) reproduction; (b) distribution;
+(c) communication to the General Public; (d) adaptation, modification and combination with other data and information",
+"free of charge", "worldwide and without limitation in time". Obligations: show the notice above when distributing;
+for modified data use the "produced using Copernicus WorldDEM-30 ..." notice; add this sentence to any licence or legal
+notice: "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for
+any use of the Copernicus WorldDEM-30"; do not imply endorsement; pass the same obligations on to subsequent users.
+The app's credits screen should carry both sentences if thresholds.csv ships.
+
