@@ -260,7 +260,7 @@ object AirportMesh {
     }
 
     /** A tree of the species mix for the latitude (palms in the tropics, conifers in the north), size jittered. */
-    private fun tree(x: Double, z: Double, lat: Double, gy: (Double, Double) -> Double): Prop {
+    fun tree(x: Double, z: Double, lat: Double, gy: (Double, Double) -> Double): Prop {
         val r = hash01(x, z, 1); val al = abs(lat)
         val id = when {
             al < 24 -> if (r < 0.4) "tree_palm" else if (r < 0.85) "tree_broadleaf" else "tree_shrub"
