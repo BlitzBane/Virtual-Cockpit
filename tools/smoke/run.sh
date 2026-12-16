@@ -44,6 +44,13 @@ size $COVERL 0; launch --es vc_shell glass --es vc_demo scenic;                 
 size $COVER 0; launch --es vc_shell std --es vc_demo landing --es vc_pane GROUND;       shot s20_demo_landing_start 10
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s21_glass_cover_land_rail 20
 size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_quad 1;                shot s22_glass_open_quad 25; gfx quad
+# Brief redesign (16 Dec): setup, flight, library at cover/unfolded, portrait/landscape.
+size $COVER 0;  launch --es vc_shell glass --es vc_plans clear --es vc_lens BRIEF;            shot s23_brief_cover_setup 15
+size $OPEN 0;   launch --es vc_shell glass --es vc_lens BRIEF;                                shot s24_brief_open_setup 15
+size $COVER 0;  launch --es vc_shell glass --es vc_plan VOMM,12.9945,80.1709,VICG,30.6735,76.7885 --es vc_lens BRIEF --es vc_brief FLIGHT;   shot s25_brief_cover_flight 15
+size $COVERL 0; launch --es vc_shell glass --es vc_lens BRIEF --es vc_brief FLIGHT;           shot s26_brief_cover_land_flight 15
+size $OPEN 0;   launch --es vc_shell glass --es vc_lens BRIEF --es vc_brief FLIGHT;           shot s27_brief_open_flight 15
+size $OPENP 0;  launch --es vc_shell glass --es vc_lens BRIEF --es vc_brief LIBRARY;          shot s28_brief_open_port_library 15
 # Glass Deck
 size $COVER 0; launch --es vc_shell glass --es vc_demo air --es vc_cam TOWER;          shot s07_glass_cover_port 20
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s08_glass_cover_land 20

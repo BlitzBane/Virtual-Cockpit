@@ -84,6 +84,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         DeckUiState(deck = pane(0, DeckMode.HUD), rightDeck = pane(1, DeckMode.MAP), pane3 = pane(2, DeckMode.CHARTS), pane4 = pane(3, DeckMode.PFD))
     }).also { c ->
         com.adityaapte.virtualcockpit.TestHooks.deck?.let { n -> DeckMode.entries.firstOrNull { it.name == n } }?.let { c.selectDeck(it) }
+        com.adityaapte.virtualcockpit.TestHooks.lens?.let { n -> Lens.entries.firstOrNull { it.name == n } }?.let { c.selectLens(it) }
     } }
     val s = deck.state
     var noticeAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_NOTICE_ACCEPTED, false)) }
@@ -97,6 +98,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     var hudPfd by remember { mutableStateOf(prefs.getBoolean("hud_pfd", false)) }
     // Pane indices on screen now (set by the layout below): the one-3D-view rule only looks at these.
     var visiblePanes by remember { mutableStateOf(listOf(0)) }
+    // Split layouts keep their panes above the command pill (it covered the map's logo and the PFD's heading
+    // in a quad pane, Fold test build 271); a single full-screen pane still runs under it.
+    var panesAbovePill by remember { mutableStateOf(false) }
     val setHudPfd: (Boolean) -> Unit = {
         hudPfd = it; prefs.edit().putBoolean("hud_pfd", it).apply()
         // HUD back to the 3D view while SPOT shows in another pane: the HUD wins, as for a fresh pick.
@@ -211,6 +215,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 val hudCam = if (spotCam == SpotView.Cam.WING) SpotView.Cam.WING else SpotView.Cam.CHASE
                 if (SpotView.supported(ctx)) SpotPane(navUi, Modifier.fillMaxSize(), camOverride = hudCam, showChrome = false)
                 OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
+                    bottomClear = if (panesAbovePill) 8.dp else 96.dp,
                     onAltTap = { open(ActiveSheet.Qnh) },
                     onHeadingTap = { open(ActiveSheet.Fms) },
                     onSourceTap = { setHudPfd(true) })
@@ -230,7 +235,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 nav = navUi, modifier = m, isActive = true, directTo = route.directTo, navSource = route.navSource,
                 onActivateGps = { route.activateGps(nav) }, onUseHdg = { route.useHdg() }, onClearPlan = { route.clearPlan() },
                 onMapViewReady = { },
-                bottomInset = GlassTouch.pillHeight + GlassTouch.edgeInset,
+                bottomInset = if (panesAbovePill) 0.dp else GlassTouch.pillHeight + GlassTouch.edgeInset,
             )
             DeckMode.TAXI -> Box(m.background(canvasBrush())) { GroundPane(navUi, groundAirports, Modifier.fillMaxSize()) }
             // Pane-only views for the split / quad layouts.
@@ -271,6 +276,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
         SideEffect {
             dual = layout == FlyLayout.SIDE_BY_SIDE
+            panesAbovePill = s.lens == Lens.FLY && (layout == FlyLayout.SIDE_BY_SIDE || layout == FlyLayout.TABLETOP)
             visiblePanes = when {
                 s.lens != Lens.FLY -> listOf(0)
                 layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf(0, 1, 2, 3)
@@ -315,7 +321,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     com.adityaapte.virtualcockpit.ui.reimagined.lens.LogbookLens(flight = flight)
                 }
                 Lens.FLY -> when (layout) {
-                    FlyLayout.SIDE_BY_SIDE -> if (quad) {
+                    FlyLayout.SIDE_BY_SIDE -> Box(Modifier.fillMaxSize().padding(bottom = if (s.locked) 0.dp else GlassTouch.pillHeight + GlassTouch.edgeInset * 2)) { if (quad) {
                         val p = oneGl(listOf(s.deck, s.rightDeck, s.pane3, s.pane4))
                         QuadDeck(modes = p, content = world, onTwoPanes = { setQuad(false) })
                     } else {
@@ -325,7 +331,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                             right = { m -> world(p[1], m) },
                             hinge = fold, onSwap = { deck.swapDecks() },
                         )
-                    }
+                    } }
                     // Tabletop (Aditya 16 Dec): the upright half is the same split as unfolded; the flat half is the
                     // control panel beside a pane that shows any view. Each half has its own divider and full screen.
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {

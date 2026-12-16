@@ -55,6 +55,8 @@ fun OpticalHudOverlay(
     onAltTap: () -> Unit = {},
     onHeadingTap: () -> Unit = {},
     onSourceTap: () -> Unit = {},
+    /** Space below the source line: the command pill's height when the HUD runs under it, small in a split pane. */
+    bottomClear: androidx.compose.ui.unit.Dp = 96.dp,
 ) {
     // Tapes and readouts at display rate between 1 Hz fixes (as on the standard PFD).
     val smoother = remember { com.adityaapte.virtualcockpit.NavSmoother() }
@@ -81,7 +83,7 @@ fun OpticalHudOverlay(
             // The ladder and horizon live in the band between the heading readout and the source line, so a
             // rung label never sits under the HDG box, the pills or the credit (Fold screenshot, build 271).
             val bandTop = HUD_HDG_BOX_BOTTOM.toPx()
-            val bandBottom = h - (if (declutter) HUD_BOTTOM_CLEAR_DECLUTTER else HUD_BOTTOM_CLEAR).toPx()
+            val bandBottom = h - (bottomClear + if (declutter) 0.dp else HUD_SOURCE_LINE).toPx()
             // ── Attitude: pitch ladder + horizon, rotated by roll ──
             if (attOk) clipRect(0f, bandTop, w, bandBottom.coerceAtLeast(bandTop + 1f)) {
                 val pxPerDeg = 0.018f * h
@@ -201,7 +203,7 @@ fun OpticalHudOverlay(
         if (!declutter) Text(
             "ATT ${nav.attitudeSource.name} · ALT ${if (held) "GPS HOLD" else nav.altitudeSource.name} · HDG ${nav.headingSource.name} · VS ${HudFormat.vs(nav.vsiFpm)}",
             style = GlassType.capsule, color = t.inkDim,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomClear)
                 .glass(GlassShapes.chip, GlassElevation.E1).heightIn(min = 32.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onSourceTap)
                 .semantics { contentDescription = "Sources, open instruments" }
@@ -228,9 +230,8 @@ private fun flag(s: DrawScope, at: Offset, text: String, color: Color, tm: andro
 
 /** Bottom of the HDG readout box (46 dp + its height): the ladder band starts here. */
 private val HUD_HDG_BOX_BOTTOM = 112.dp
-/** Above the source line (FULL) or the command pill (DECLUTTER). */
-private val HUD_BOTTOM_CLEAR = 140.dp
-private val HUD_BOTTOM_CLEAR_DECLUTTER = 96.dp
+/** Height of the source line plus a gap: the ladder stops above it in FULL. */
+private val HUD_SOURCE_LINE = 44.dp
 /** Heading tape labels this close to the centre sit under the HDG box: skip them. */
 private val HUD_HDG_LABEL_GAP = 58.dp
 private val HUD_MAGENTA = Color(0xFFFF4FE0)

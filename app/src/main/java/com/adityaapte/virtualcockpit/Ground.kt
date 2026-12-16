@@ -221,7 +221,7 @@ fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>,
     val id = loaded
     if (id == null || (data == null && aip == null)) {
         Text(
-            if (airports.isEmpty()) "Select a flight in Plan and download its flight pack."
+            if (airports.isEmpty()) "No flight set up yet. Set up a flight and download its Flight Pack."
             else "Nothing saved for ${airports.joinToString { it.first }}. Download the flight pack in Plan.",
             color = Av.dim, fontSize = AvType.lg, modifier = modifier.background(Av.bg).padding(14.dp)
         )

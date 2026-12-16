@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 object TestHooks {
     @Volatile var pane: String? = null; private set
     @Volatile var deck: String? = null; private set
+    @Volatile var lens: String? = null; private set
+    @Volatile var brief: String? = null; private set
 
     fun apply(ctx: Context, i: Intent?) {
         if (!BuildConfig.DEBUG || i == null) return
@@ -31,6 +33,16 @@ object TestHooks {
         if (shell != null) UiShell.setGlassDeck(ctx, shell == "glass")
         pane = i.getStringExtra("vc_pane")
         deck = i.getStringExtra("vc_deck")
+        // vc_lens=BRIEF|LOGBOOK: Glass Deck opens on that lens. vc_plans=clear wipes saved flights; vc_plan=A,lat,lon,B,lat,lon adds one.
+        lens = i.getStringExtra("vc_lens")
+        brief = i.getStringExtra("vc_brief") // SETUP | FLIGHT | LIBRARY
+        if (i.getStringExtra("vc_plans") == "clear") FlightPlanStore.all(ctx).forEach { FlightPlanStore.delete(ctx, it.id) }
+        i.getStringExtra("vc_plan")?.split(",")?.takeIf { it.size == 6 }?.let { v ->
+            val a = com.adityaapte.virtualcockpit.flightdata.Waypoint(v[0], v[0], v[1].toDouble(), v[2].toDouble())
+            val b = com.adityaapte.virtualcockpit.flightdata.Waypoint(v[3], v[3], v[4].toDouble(), v[5].toDouble())
+            val plan = FlightPlanStore.add(ctx, FlightPlan(FlightPlanStore.newId(), a, b, flight = "6E 2098", date = "2026-12-20", seat = "14A"))
+            ctx.getSharedPreferences("ui_prefs", Context.MODE_PRIVATE).edit().putString("plan_selected", plan.id).commit()
+        }
         // vc_fetch=ICAO,lat,lon: the airport's taxi map (Overpass) and AD 2 for TAXI/CHARTS on the emulator.
         i.getStringExtra("vc_fetch")?.split(",")?.takeIf { it.size == 3 }?.let { (icao, la, lo) ->
             val app = ctx.applicationContext
