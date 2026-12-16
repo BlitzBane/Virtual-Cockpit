@@ -24,7 +24,8 @@ class GlassDeckPhysicsTest {
 
     @Test fun hingeSplitDetentsAndCollapse() {
         assertNull(HingeSplit.settle(0.2f)); assertEquals(0.33f, HingeSplit.settle(0.25f)!!, 0f)
-        assertEquals(0.5f, HingeSplit.settle(0.45f)!!, 0f); assertEquals(0.67f, HingeSplit.settle(0.79f)!!, 0f)
+        assertEquals(0.5f, HingeSplit.settle(0.45f)!!, 0f); assertEquals(0.67f, HingeSplit.settle(0.75f)!!, 0f)
+        assertEquals(HingeSplit.LEFT_FULL, HingeSplit.settle(0.8f)!!, 0f)
     }
 
     @Test fun hudFormatting() {

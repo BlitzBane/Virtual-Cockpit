@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import com.adityaapte.virtualcockpit.navForUi
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -44,9 +45,14 @@ private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 object HingeSplit {
     val detents = listOf(0.33f, 0.5f, 0.67f)
     const val COLLAPSE = 0.22f
-    /** null = collapse the left deck (pfd_hidden). */
-    fun settle(fraction: Float): Float? =
-        if (fraction < COLLAPSE) null else detents.minBy { kotlin.math.abs(it - fraction.coerceIn(0.3f, 0.7f)) }
+    /** Dragged past 1 - [COLLAPSE]: the left deck goes full screen. */
+    const val LEFT_FULL = 1f
+    /** null = the right deck goes full screen (left collapsed); [LEFT_FULL] = the left deck does; else a detent. */
+    fun settle(fraction: Float): Float? = when {
+        fraction < COLLAPSE -> null
+        fraction > 1f - COLLAPSE -> LEFT_FULL
+        else -> detents.minBy { kotlin.math.abs(it - fraction.coerceIn(0.3f, 0.7f)) }
+    }
 }
 
 /**
@@ -75,6 +81,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         mutableStateOf(runCatching { SpotView.Cam.valueOf(prefs.getString("spot_cam", "CHASE")!!) }.getOrDefault(SpotView.Cam.CHASE))
     }
     var pfdControls by remember { mutableStateOf(false) }
+    // HUD deck shows either the optical HUD or the instruments (PFD), switched in place (Aditya, 16 Dec: a
+    // toggle instead of a separate Instruments tab). Kept across launches.
+    var hudPfd by remember { mutableStateOf(prefs.getBoolean("hud_pfd", false)) }
+    val setHudPfd: (Boolean) -> Unit = { hudPfd = it; prefs.edit().putBoolean("hud_pfd", it).apply() }
 
     // Back: sheet -> drawer -> lens -> legacy double-back exit (copy verbatim).
     var lastBackMs by remember { mutableLongStateOf(0L) }
@@ -166,7 +176,13 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val open: (ActiveSheet) -> Unit = { deck.open(it) }
     val world: @Composable (DeckMode, Modifier) -> Unit = { mode, m ->
         when (mode) {
-            DeckMode.HUD -> Box(m.background(canvasBrush())) {
+            DeckMode.HUD -> if (hudPfd) Box(m.background(canvasBrush())) {
+                PfdCanvas(nav = navUi, modifier = Modifier.fillMaxSize(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
+                PfdControlsHandle(onClick = { pfdControls = true }, modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = GlassTouch.pillHeight + GlassTouch.edgeInset + 10.dp))
+                HudPfdToggle(pfd = true, onPfd = setHudPfd, declutter = null, onDeclutter = {},
+                    modifier = Modifier.align(Alignment.TopEnd).padding(GlassTouch.edgeInset))
+            } else Box(m.background(canvasBrush())) {
                 // The HUD deck is the cockpit eye-point: CHASE or WING only. TOWER/TOP picked on the SPOT deck (the
                 // camera choice is shared) used to hide the whole HUD here (cover "no symbology", builds 227/233).
                 val hudCam = if (spotCam == SpotView.Cam.WING) SpotView.Cam.WING else SpotView.Cam.CHASE
@@ -174,7 +190,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 OpticalHudOverlay(navUi, Modifier.fillMaxSize(), s.hudDeclutter,
                     onAltTap = { open(ActiveSheet.Qnh) },
                     onHeadingTap = { open(ActiveSheet.Fms) },
-                    onSourceTap = { open(ActiveSheet.Instruments) })
+                    onSourceTap = { setHudPfd(true) })
+                HudPfdToggle(pfd = false, onPfd = setHudPfd, declutter = s.hudDeclutter, onDeclutter = { deck.toggleDeclutter() },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(GlassTouch.edgeInset))
             }
             DeckMode.SPOT -> Box(m) {
                 SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
@@ -297,13 +315,6 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         ActiveSheet.Nerds -> NerdsPane(nav = nav, flight = flight, modifier = m)
                         ActiveSheet.RawData -> RawDataScreen(nav = nav, flight = flight, modifier = m)
                         ActiveSheet.Recorder -> RecordingsScreen(nav = nav, flight = flight, onClose = { deck.dismissSheet() }, modifier = m)
-                        ActiveSheet.Instruments -> Column(m) {
-                            PfdCanvas(nav = navUi, modifier = Modifier.weight(1f).fillMaxWidth(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
-                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SheetButton("PFD controls") { pfdControls = true }
-                                SheetButton(if (s.hudDeclutter) "HUD: full" else "HUD: declutter") { deck.toggleDeclutter() }
-                            }
-                        }
                         ActiveSheet.OfflineMaps -> BasemapPacksScreen(onClose = { deck.dismissSheet() }, modifier = m)
                         ActiveSheet.Satellite -> SceneryPane(m)
                         ActiveSheet.Settings -> Column(m) {
@@ -339,8 +350,10 @@ private fun DualDeck(
 ) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
-    var hidden by remember { mutableStateOf(prefs.getBoolean("pfd_hidden", false)) }
-    val setHidden: (Boolean) -> Unit = { hidden = it; prefs.edit().putBoolean("pfd_hidden", it).apply() }
+    // Full-screen pane (Aditya, 16 Dec): 0 = split, 1 = left deck full screen, 2 = right deck full screen.
+    // Reached by dragging the divider to either edge or by its ◀ ▶ buttons; the edge tab brings the split back.
+    var full by remember { mutableIntStateOf(prefs.getInt("dual_full", 0)) }
+    val setFull: (Int) -> Unit = { full = it; prefs.edit().putInt("dual_full", it).apply() }
     val frac = remember { Animatable(0.5f) }
     val scope = rememberCoroutineScope()
     val spec = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
@@ -356,11 +369,14 @@ private fun DualDeck(
         // (Fold test build 233, VCSmoke "dual left 0 x 2138").
         val vertical = hinge?.orientation == androidx.window.layout.FoldingFeature.Orientation.VERTICAL
         val gutter = with(density) { (if (vertical) hinge?.bounds?.width() ?: 0 else 0).toFloat().toDp() }
-        if (hidden) {
-            right(Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(28.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)
-                .clickable { setHidden(false); scope.launch { frac.snapTo(0.33f); frac.animateTo(0.5f, spec) } }
-                .semantics { contentDescription = "Show left deck" }, contentAlignment = Alignment.Center) { Text("›", color = G.t.ink) }
+        if (full != 0) {
+            val leftFull = full == 1
+            if (leftFull) left(Modifier.fillMaxSize()) else right(Modifier.fillMaxSize())
+            Box(Modifier.align(if (leftFull) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 6.dp).size(32.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)
+                .clickable { setFull(0); scope.launch { frac.snapTo(if (leftFull) 0.67f else 0.33f); frac.animateTo(0.5f, spec) } }
+                .semantics { contentDescription = "Back to split screen" }, contentAlignment = Alignment.Center
+            ) { Text(if (leftFull) "‹" else "›", color = G.t.ink, style = GlassType.capsule) }
             return@BoxWithConstraints
         }
         Row(Modifier.fillMaxSize()) {
@@ -371,18 +387,29 @@ private fun DualDeck(
                 Modifier.width(gutter + 12.dp).fillMaxHeight()
                     .pointerInput(wPx) {
                         detectHorizontalDragGestures(
-                            onHorizontalDrag = { ch, dx -> ch.consume(); scope.launch { frac.snapTo((frac.value + dx / wPx).coerceIn(0.1f, 0.8f)) } },
+                            onHorizontalDrag = { ch, dx -> ch.consume(); scope.launch { frac.snapTo((frac.value + dx / wPx).coerceIn(0.08f, 0.92f)) } },
                             onDragEnd = {
-                                val target = HingeSplit.settle(frac.value)
-                                if (target == null) { setHidden(true); scope.launch { frac.snapTo(0.5f) } }
-                                else scope.launch { frac.animateTo(target, spec) }
+                                when (val target = HingeSplit.settle(frac.value)) {
+                                    null -> { setFull(2); scope.launch { frac.snapTo(0.5f) } }
+                                    HingeSplit.LEFT_FULL -> { setFull(1); scope.launch { frac.snapTo(0.5f) } }
+                                    else -> scope.launch { frac.animateTo(target, spec) }
+                                }
                             }
                         )
                     }
                     .pointerInput(Unit) { detectTapGestures(onTap = { onSwap() }, onDoubleTap = { scope.launch { frac.animateTo(0.5f, spec) } }) }
-                    .semantics { contentDescription = "Deck split: drag to resize, tap to swap, double-tap to centre" },
+                    .semantics { contentDescription = "Deck split: drag to resize or to an edge for full screen, tap to swap, double-tap to centre" },
                 contentAlignment = Alignment.Center
-            ) { Box(Modifier.size(5.dp, 56.dp).background(G.t.inkFaint, GlassShapes.pill)) }
+            ) {
+                // ◀ gives the right deck the whole screen, ▶ the left one (same as dragging to that edge).
+                Column(Modifier.requiredWidth(36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(36.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(2) }
+                        .semantics { contentDescription = "Right deck full screen" }, contentAlignment = Alignment.Center) { Text("◀", color = G.t.ink, style = GlassType.capsule) }
+                    Box(Modifier.size(5.dp, 56.dp).background(G.t.inkFaint, GlassShapes.pill))
+                    Box(Modifier.size(36.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(1) }
+                        .semantics { contentDescription = "Left deck full screen" }, contentAlignment = Alignment.Center) { Text("▶", color = G.t.ink, style = GlassType.capsule) }
+                }
+            }
             right(Modifier.weight(1f - frac.value).fillMaxHeight().onGloballyPositioned {
                 if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG && it.size != lastRight) { lastRight = it.size; android.util.Log.i("VCSmoke", "dual right ${it.size}") }
             })
@@ -394,7 +421,7 @@ enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
     FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
     TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
     RECORDER("Recorder", ActiveSheet.Recorder), SCENERY("Scenery", ActiveSheet.Satellite),
-    INSTRUMENTS("Instruments", ActiveSheet.Instruments), QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), LOCK("Lock", null),
+    QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), LOCK("Lock", null),
     OFFLINE("Offline maps", ActiveSheet.OfflineMaps), SETTINGS("Settings", ActiveSheet.Settings),
 }
 
@@ -451,3 +478,29 @@ private fun SheetButton(label: String, onClick: () -> Unit) {
 
 
 private fun DeckMode.is3d() = this == DeckMode.HUD || this == DeckMode.SPOT
+
+/** HUD ⇄ PFD switch in the HUD deck's top-right corner, plus DECLUTTER while the HUD is shown. */
+@Composable
+private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Boolean?, onDeclutter: () -> Unit, modifier: Modifier = Modifier) {
+    val t = G.t
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (declutter != null) Box(
+            Modifier.heightIn(min = 40.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { onDeclutter() }
+                .semantics { contentDescription = if (declutter) "Show full HUD" else "Declutter HUD" }
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) { Text(if (declutter) "FULL" else "DECLUTTER", style = GlassType.capsule, color = t.inkDim) }
+        Row(Modifier.glass(GlassShapes.pill, GlassElevation.E2).padding(3.dp)) {
+            listOf(false to "HUD", true to "PFD").forEach { (v, label) ->
+                val on = v == pfd
+                Box(
+                    Modifier.heightIn(min = 40.dp).widthIn(min = 56.dp).clip(GlassShapes.pill)
+                        .background(if (on) t.ink.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable { onPfd(v) }
+                        .semantics { contentDescription = "Show $label" },
+                    contentAlignment = Alignment.Center
+                ) { Text(label, style = GlassType.capsule, color = if (on) t.ink else t.inkDim) }
+            }
+        }
+    }
+}

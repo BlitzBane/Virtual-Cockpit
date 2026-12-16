@@ -860,8 +860,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val nightK = (1.0 - ((sunEl + 4) / 12).coerceIn(0.0, 1.0)).toFloat()   // 0 day .. 1 night
         val base = L.len / 38f
         val out = ArrayList<Float>(96)
+        // Aircraft lights at about half the glow and half the brightness (Aditya, 16 Dec: nav lights and strobes
+        // "a bit overpowering"). Airport lighting is drawn elsewhere and unchanged.
+        val k = AIRCRAFT_LIGHT_K
         fun put(b: FloatArray, r: Float, g: Float, bl: Float, a: Float, size: Float) {
-            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a; out += size
+            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a * k; out += size * k
         }
         val nav = (1.4f + 2.6f * nightK) * base
         put(L.navLeft, 1f, 0.12f, 0.10f, 1f, nav)
@@ -1109,3 +1112,6 @@ void main() {
 }"""
     }
 }
+
+/** Scale of the aircraft's own light glows (size and brightness); 1 = the 2.19.0 look. */
+const val AIRCRAFT_LIGHT_K = 0.5f
