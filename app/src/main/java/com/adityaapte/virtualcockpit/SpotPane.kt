@@ -299,17 +299,30 @@ fun SpotPane(
             if (status.isNotEmpty()) Text(status, color = Av.amber, style = AvType.caption,
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-        Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
+        val credit = (if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             (if (airports3d) "Airports: © OpenStreetMap contributors (ODbL) · " else "") +
-            "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
-            color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
-            maxLines = 2,
-            // Bottom left, clear of the ☰ pane pill (standard) or above the command pill (Glass Deck). Top right
-            // covered the HUD heading tape in Glass Deck (Fold test, build 225); above the HUD source strip (96 dp, build 237).
-            modifier = Modifier.align(if (smallPane) Alignment.BottomCenter else Alignment.BottomStart)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = when { showChrome -> 36.dp; smallPane -> 4.dp; else -> 132.dp })
-                .widthIn(max = when { showChrome -> 520.dp; smallPane -> maxOf(200.dp, maxWidth * 0.5f); else -> 280.dp }).clip(RoundedCornerShape(AvRadius.xs))
+            "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation"
+        if (showChrome) Text(credit,
+            color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm, maxLines = 2,
+            // Bottom left, clear of the ☰ pane pill (standard).
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 36.dp)
+                .widthIn(max = 520.dp).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
+        else {
+            // Glass Deck: a small (i) that opens the credit for 8 s, as MapLibre does. The always-open box sat over
+            // the HUD pitch ladder and speed box (Fold tests, builds 237 and 271).
+            var open by remember { mutableStateOf(false) }
+            LaunchedEffect(open) { if (open) { delay(8000); open = false } }
+            Row(Modifier.align(Alignment.BottomStart)
+                .padding(start = 6.dp, end = 6.dp, bottom = if (smallPane) 4.dp else 96.dp)
+                .widthIn(max = if (open) maxOf(220.dp, maxWidth * 0.7f) else 40.dp)
+                .clip(RoundedCornerShape(AvRadius.sm)).background(if (open) AvViz.glass80 else AvViz.glass60)
+                .clickable { open = !open }
+                .semantics { contentDescription = "Data credits" }
+                .padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Text(if (open) credit else "ⓘ", color = Av.dim, fontSize = if (open) AvType.sm else AvType.md, maxLines = 4)
+            }
+        }
     }
 }
 

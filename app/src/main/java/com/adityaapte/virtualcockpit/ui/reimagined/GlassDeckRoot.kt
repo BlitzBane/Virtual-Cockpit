@@ -77,6 +77,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val nav by flight.navForUi()
     val route = rememberRouteController(flight, nav)
     val navUi = route.navUi(nav)
+    com.adityaapte.virtualcockpit.MetarQnhEffect(ctx, flight, navUi)
     LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
     val deck = remember { DeckController(run {
         fun pane(i: Int, d: DeckMode) = prefs.getString("pane_$i", null)?.let { n -> DeckMode.entries.firstOrNull { it.name == n } } ?: d
@@ -228,7 +229,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
             DeckMode.MAP -> MapScreen(
                 nav = navUi, modifier = m, isActive = true, directTo = route.directTo, navSource = route.navSource,
                 onActivateGps = { route.activateGps(nav) }, onUseHdg = { route.useHdg() }, onClearPlan = { route.clearPlan() },
-                onMapViewReady = { }
+                onMapViewReady = { },
+                bottomInset = GlassTouch.pillHeight + GlassTouch.edgeInset,
             )
             DeckMode.TAXI -> Box(m.background(canvasBrush())) { GroundPane(navUi, groundAirports, Modifier.fillMaxSize()) }
             // Pane-only views for the split / quad layouts.
@@ -510,7 +512,7 @@ private fun DualDeck(
                 if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG && it.size != lastLeft) { lastLeft = it.size; android.util.Log.i("VCSmoke", "dual left ${it.size} hinge=${hinge?.bounds}") }
             })
             Box(
-                Modifier.width(gutter + 12.dp).fillMaxHeight()
+                Modifier.width(maxOf(gutter, 0.dp) + 24.dp).fillMaxHeight().background(G.t.canvasBottom)
                     .pointerInput(wPx) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { ch, dx -> ch.consume(); scope.launch { frac.snapTo((frac.value + dx / wPx).coerceIn(0.08f, 0.92f)) } },
@@ -528,11 +530,12 @@ private fun DualDeck(
                 contentAlignment = Alignment.Center
             ) {
                 // ◀ gives the right deck the whole screen, ▶ the left one (same as dragging to that edge).
-                Column(Modifier.requiredWidth(36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(36.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(2) }
+                // Inside the 24 dp divider: the 36 dp buttons hung over both panes' edges (Fold screenshot, build 271).
+                Column(Modifier.width(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(22.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(2) }
                         .semantics { contentDescription = "Right deck full screen" }, contentAlignment = Alignment.Center) { Text("◀", color = G.t.ink, style = GlassType.capsule) }
                     Box(Modifier.size(5.dp, 56.dp).background(G.t.inkFaint, GlassShapes.pill))
-                    Box(Modifier.size(36.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(1) }
+                    Box(Modifier.size(22.dp, 44.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { setFull(1) }
                         .semantics { contentDescription = "Left deck full screen" }, contentAlignment = Alignment.Center) { Text("▶", color = G.t.ink, style = GlassType.capsule) }
                 }
             }

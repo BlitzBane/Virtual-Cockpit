@@ -440,6 +440,18 @@ class FlightDataSource(context: Context) {
         return true
     }
 
+    /** QNH from the METAR of the airport the phone is at. Never replaces a QNH set by hand or by GPS. */
+    fun applyMetarQnh(q: Double, station: String) {
+        val n = _nav.value
+        if (n.qnhSource == "MANUAL" || n.qnhSource == "GPS") return
+        if (n.qnhSource == "METAR" && kotlin.math.abs(q - n.qnhHpa) < 0.5) return
+        val v = q.coerceIn(900.0, 1100.0)
+        prefs.edit().putFloat(KEY_QNH, v.toFloat()).apply()
+        baroFilter.reset()
+        recorder.log("EVT,${FlightRecorder.nowMs()},qnh_metar,$station,${"%.1f".format(java.util.Locale.US, v)}")
+        publish { it.copy(qnhHpa = v, qnhSyncedToGps = false, qnhSource = "METAR", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
+    }
+
     private fun applyGpsQnh(q: Double) {
         prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
         baroFilter.reset()

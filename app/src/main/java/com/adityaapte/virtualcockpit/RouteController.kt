@@ -191,6 +191,14 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
         val la = nav.lat; val lo = nav.lon
         if (nav.gpsValid && la != null && lo != null) TrailStore.add(ctx, la, lo)
     }
+    val trailRoute = rc.directTo.let { d -> if (d.from == null && d.to == null) null else "${d.from?.ident}>${d.to?.ident}" }
+    LaunchedEffect(trailRoute) { TrailStore.onRoute(ctx, trailRoute) }
+    // Taxiing out again after parking at a stand is a new flight: start a fresh trail.
+    var lastPhase by remember { mutableStateOf(nav.phase) }
+    LaunchedEffect(nav.phase) {
+        if (lastPhase == com.adityaapte.virtualcockpit.navmath.Phase.PARKED && nav.phase == com.adityaapte.virtualcockpit.navmath.Phase.TAXI) TrailStore.clear(ctx)
+        lastPhase = nav.phase
+    }
 
     // Airway route: move to the next leg when its fix is reached or passed abeam.
     LaunchedEffect(nav.lat, nav.lon, rc.directTo.isActive, rc.navSource) {

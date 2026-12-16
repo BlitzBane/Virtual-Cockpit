@@ -68,6 +68,25 @@ private const val AIRCRAFT_LAYER_ID = "aircraft_layer"
 private const val TRAIL_SRC_ID = "trail_src"
 private const val TRAIL_LAYER_ID = "trail_layer"
 
+/**
+ * The basemap label layer just above its last fill/line layer: overlay lines (route, trail, FIR) go below it,
+ * so place names draw over them, while every pack's land and roads stay underneath. Null without one.
+ */
+private fun basemapLabelAnchor(style: Style): String? {
+    // Basemap layers read the style's tile sources; every overlay of ours reads a GeoJSON source.
+    val geo = style.sources.filterIsInstance<GeoJsonSource>().map { it.id }.toSet()
+    fun ours(l: org.maplibre.android.style.layers.Layer): Boolean = when (l) {
+        is LineLayer -> l.sourceId in geo
+        is SymbolLayer -> l.sourceId in geo
+        is CircleLayer -> l.sourceId in geo
+        is org.maplibre.android.style.layers.FillLayer -> l.sourceId in geo
+        else -> false
+    }
+    val all = style.layers
+    val lastGeo = all.indexOfLast { !ours(it) && it !is SymbolLayer }
+    return all.drop(lastGeo + 1).firstOrNull { !ours(it) && it is SymbolLayer }?.id
+}
+
 private const val AIRPORT_SRC_ID = "airport_src"
 
 // Split airports into dot + label layers
@@ -95,7 +114,9 @@ fun MapScreen(
     onActivateGps: () -> Unit,
     onUseHdg: () -> Unit,
     onClearPlan: () -> Unit,
-    onMapViewReady: (org.maplibre.android.maps.MapView) -> Unit
+    onMapViewReady: (org.maplibre.android.maps.MapView) -> Unit,
+    /** Space kept free at the bottom (Glass Deck command pill) for the MapLibre logo, credits and RECENTER. */
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
 
     val ctx = LocalContext.current
@@ -213,6 +234,11 @@ fun MapScreen(
                     flingThreshold = (1000 * ctx.resources.displayMetrics.density).toLong()
                     flingAnimationBaseTime = 150L
                     isFlingVelocityAnimationEnabled = true
+                    // The logo and (i) sat under the Glass Deck pill (Fold screenshot, build 271).
+                    val px = (bottomInset.value * ctx.resources.displayMetrics.density).toInt()
+                    val m8 = (8 * ctx.resources.displayMetrics.density).toInt()
+                    setLogoMargins(m8, m8, m8, m8 + px)
+                    setAttributionMargins(m8 + (100 * ctx.resources.displayMetrics.density).toInt(), m8, m8, m8 + px)
                 }
 
                 fun applyStyle(uri: String) {
@@ -245,8 +271,9 @@ fun MapScreen(
                                 lineCap("round"),
                                 lineJoin("round")
                             )
-                            // Put above base map; if you have an airports layer id, place it below/above as needed
-                            style.addLayerBelow(layer, AIRCRAFT_LAYER_ID)
+                            // Above the basemap's roads and land, below its place names (the line ran through
+                            // "Chennai", Fold screenshot build 271).
+                            style.addLayerBelow(layer, basemapLabelAnchor(style) ?: AIRCRAFT_LAYER_ID)
 
                         }
                         // FIR boundaries (bundled, offline): thin dashed lines with the FIR code.
@@ -652,6 +679,9 @@ fun MapScreen(
                                 "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
+                        if (trailPts.isNotEmpty()) MenuRow("Clear trail", "${trailPts.size} pts", false) {
+                            TrailStore.clear(ctx); menuOpen = false
+                        }
                     }
                     }
                 }
@@ -692,7 +722,7 @@ fun MapScreen(
                 // RECENTER only when the map is not following the aircraft.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !follow,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp + bottomInset),
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f)
                 ) {
@@ -758,13 +788,11 @@ private fun setupStyle(
     )
 
     // ---- Layers ----
-    style.addLayer(
-        LineLayer(TRAIL_LAYER_ID, TRAIL_SRC_ID).withProperties(
-            lineColor("#00E676"),
-            lineWidth(3f),
-            lineOpacity(0.85f)
-        )
-    )
+    LineLayer(TRAIL_LAYER_ID, TRAIL_SRC_ID).withProperties(
+        lineColor("#00E676"),
+        lineWidth(3f),
+        lineOpacity(0.85f)
+    ).let { trail -> basemapLabelAnchor(style)?.let { style.addLayerBelow(trail, it) } ?: style.addLayer(trail) }
 
     style.addLayer(
         SymbolLayer(AIRCRAFT_LAYER_ID, AIRCRAFT_SRC_ID).withProperties(

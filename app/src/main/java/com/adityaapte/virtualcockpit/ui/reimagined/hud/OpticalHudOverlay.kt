@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
@@ -70,13 +72,18 @@ fun OpticalHudOverlay(
     val gs = nav.groundSpeedKt
     val numStyle = GlassType.numeral.copy(color = ink)
     val microStyle = GlassType.microNumeral.copy(color = t.inkDim)
-    Box(modifier.fillMaxSize()) {
+    // Clipped to its own pane: the full-width horizon crossed into the map pane (Fold test build 271).
+    Box(modifier.fillMaxSize().clipToBounds()) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
             val c = Offset(w / 2, h * 0.48f)
             val stroke = 1.6.dp.toPx()
+            // The ladder and horizon live in the band between the heading readout and the source line, so a
+            // rung label never sits under the HDG box, the pills or the credit (Fold screenshot, build 271).
+            val bandTop = HUD_HDG_BOX_BOTTOM.toPx()
+            val bandBottom = h - (if (declutter) HUD_BOTTOM_CLEAR_DECLUTTER else HUD_BOTTOM_CLEAR).toPx()
             // ── Attitude: pitch ladder + horizon, rotated by roll ──
-            if (attOk) {
+            if (attOk) clipRect(0f, bandTop, w, bandBottom.coerceAtLeast(bandTop + 1f)) {
                 val pxPerDeg = 0.018f * h
                 val pitch = nav.pitchDeg!!.toFloat(); val roll = nav.rollDeg!!.toFloat()
                 val horizonRot = com.adityaapte.virtualcockpit.navmath.PfdGeometry.horizonRotationDeg(roll.toDouble()).toFloat()
@@ -122,7 +129,8 @@ fun OpticalHudOverlay(
                 drawLine(glow, Offset(fp.x - 22f, fp.y), Offset(fp.x - 6f, fp.y), stroke)
                 drawLine(glow, Offset(fp.x + 6f, fp.y), Offset(fp.x + 22f, fp.y), stroke)
                 drawLine(glow, Offset(fp.x, fp.y - 6f), Offset(fp.x, fp.y - 14f), stroke)
-            } else flag(this, c, "ATT", t.alert, tm)
+            }
+            if (!attOk) flag(this, c, "ATT", t.alert, tm)
             // ── Heading arc (top) ──
             val hy = h * 0.07f
             if (hdgOk) {
@@ -134,12 +142,37 @@ fun OpticalHudOverlay(
                     val x = c.x + ((d - hd).toFloat() * pxPer)
                     val major = ((d % 10) + 10) % 10 == 0.0
                     drawLine(ink.copy(alpha = 0.7f), Offset(x, hy), Offset(x, hy + if (major) 14f else 7f), stroke)
-                    if (((d % 30) + 30) % 30 == 0.0) {
+                    if (((d % 30) + 30) % 30 == 0.0 && kotlin.math.abs(x - c.x) > HUD_HDG_LABEL_GAP.toPx()) {
                         val v = (((d.roundToInt() % 360) + 360) % 360) / 10
                         hudText(tm, when (v) { 0 -> "N"; 9 -> "E"; 18 -> "S"; 27 -> "W"; else -> v.toString() }, Offset(x - 8f, hy + 16f), microStyle)
                     }
                     d += 5
                 }
+                }
+                // Track diamond (where the aircraft is going) and the magenta bearing to the active fix, on the
+                // tape in both modes; pinned to the tape end when off scale.
+                val hd = nav.displayHeadingMagDeg!!
+                val pxPerDeg = (w * 0.5f) / 60f
+                fun xFor(deg: Double): Float {
+                    val dd = (((deg - hd) % 360.0) + 540.0) % 360.0 - 180.0
+                    return c.x + dd.coerceIn(-30.0, 30.0).toFloat() * pxPerDeg
+                }
+                val decl = nav.declinationDeg ?: 0.0
+                val trk = nav.validTrackDeg?.takeIf { (gs ?: 0.0) >= 5.0 }
+                if (trk != null) {
+                    val x = xFor(trk - decl); val y = hy + 22.dp.toPx(); val r = 5.dp.toPx()
+                    val dia = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
+                    drawPath(dia, Color.Black.copy(alpha = 0.45f), style = Stroke(stroke * 2.5f))
+                    drawPath(dia, glow, style = Stroke(stroke))
+                }
+                val fix = nav.directTo.legTo
+                val la = nav.lat; val lo = nav.lon
+                if (fix != null && fix.ident != "POS" && la != null && lo != null) {
+                    val brg = com.adityaapte.virtualcockpit.navmath.initialBearingDeg(la, lo, fix.lat, fix.lon) - decl
+                    val x = xFor(brg); val b = 6.dp.toPx()
+                    val bug = Path().apply { moveTo(x - b, hy - b); lineTo(x + b, hy - b); lineTo(x + b, hy); lineTo(x + b * 0.4f, hy);
+                        lineTo(x, hy + b * 0.6f); lineTo(x - b * 0.4f, hy); lineTo(x - b, hy); close() }
+                    drawPath(bug, HUD_MAGENTA)
                 }
             } else flag(this, Offset(c.x, hy + 20f), "HDG", t.alert, tm)
             // ── Ribbons ──
@@ -157,7 +190,7 @@ fun OpticalHudOverlay(
         // Readout drums with tap targets (48 dp+)
         Readout(HudFormat.spd(gs), "GS KT", Modifier.align(Alignment.CenterStart).padding(start = 8.dp), numStyle)
         // A held GPS altitude (no fix in a pressurised cabin) is amber and tagged HOLD, never shown as live.
-        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", if (held) "ALT HOLD" else "ALT · ${nav.qnhHpa.roundToInt()}",
+        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", if (held) "ALT HOLD" else "QNH ${nav.qnhHpa.roundToInt()}",
             Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onAltTap)
                 .semantics { contentDescription = "Altitude, set QNH" }, when { !altOk -> numStyle.copy(color = t.alert); held -> numStyle.copy(color = t.caution); else -> numStyle })
@@ -193,6 +226,17 @@ private fun flag(s: DrawScope, at: Offset, text: String, color: Color, tm: andro
     hudText(tm, text, Offset(at.x - r, at.y + r + 4f), GlassType.capsule.copy(color = color))
 }
 
+/** Bottom of the HDG readout box (46 dp + its height): the ladder band starts here. */
+private val HUD_HDG_BOX_BOTTOM = 112.dp
+/** Above the source line (FULL) or the command pill (DECLUTTER). */
+private val HUD_BOTTOM_CLEAR = 140.dp
+private val HUD_BOTTOM_CLEAR_DECLUTTER = 96.dp
+/** Heading tape labels this close to the centre sit under the HDG box: skip them. */
+private val HUD_HDG_LABEL_GAP = 58.dp
+private val HUD_MAGENTA = Color(0xFFFF4FE0)
+/** Half-height of a GS / ALT readout box: tape numbers inside it would peek out from under the box. */
+private val HUD_BOX_HALF = 34.dp
+
 private fun ribbon(s: DrawScope, center: Offset, height: Float, value: Double?, step: Double, ink: Color,
                    tm: androidx.compose.ui.text.TextMeasurer, style: TextStyle) = with(s) {
     val v = value ?: return@with
@@ -201,7 +245,7 @@ private fun ribbon(s: DrawScope, center: Offset, height: Float, value: Double?, 
     var m = kotlin.math.floor((v - ticks / 2 * step) / step) * step
     while (m <= v + ticks / 2 * step) {
         val y = center.y - ((m - v).toFloat() * pxPer)
-        if (kotlin.math.abs(y - center.y) > 28f) {
+        if (kotlin.math.abs(y - center.y) > HUD_BOX_HALF.toPx()) {
             drawLine(ink.copy(alpha = 0.55f), Offset(center.x - 6f, y), Offset(center.x + 6f, y), 1.dp.toPx())
             if (((m / step).roundToInt()) % 2 == 0) hudText(tm, m.roundToInt().toString(), Offset(center.x + 10f, y - 14f), style)
         }
