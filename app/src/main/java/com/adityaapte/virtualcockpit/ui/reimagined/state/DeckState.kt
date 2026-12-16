@@ -12,7 +12,11 @@ import androidx.compose.runtime.setValue
 enum class Lens(val label: String) { BRIEF("BRIEF"), FLY("FLY"), LOGBOOK("LOGBOOK") }
 
 /** What fills the world layer in FLY. */
-enum class DeckMode(val label: String) { HUD("HUD"), MAP("MAP"), SPOT("SPOT"), TAXI("TAXI") }
+enum class DeckMode(val label: String) {
+    HUD("HUD"), MAP("MAP"), SPOT("SPOT"), TAXI("TAXI"),
+    // Pane-only views for the split and quad layouts (Aditya 16 Dec: any pane can show any view).
+    PFD("PFD"), CHARTS("CHARTS"), FMS("FMS"), CONTROLS("CONTROLS"),
+}
 
 /** Tools and overlays presented as glass sheets (one at a time). */
 @Immutable
@@ -48,6 +52,9 @@ data class DeckUiState(
     val deck: DeckMode = DeckMode.HUD,
     /** Right deck in the unfolded dual deck. */
     val rightDeck: DeckMode = DeckMode.MAP,
+    /** Quad layout: bottom-left and bottom-right panes (tabletop: [pane4] is the table pane beside the controls). */
+    val pane3: DeckMode = DeckMode.CHARTS,
+    val pane4: DeckMode = DeckMode.PFD,
     val sheet: ActiveSheet = ActiveSheet.None,
     val detent: SheetDetent = SheetDetent.HALF,
     val drawerOpen: Boolean = false,
@@ -76,6 +83,17 @@ class DeckController(initial: DeckUiState = DeckUiState()) {
         if (state.locked) return
         state = if (d == state.deck && d != state.rightDeck) state.copy(lens = Lens.FLY, rightDeck = d, deck = state.rightDeck)
         else state.copy(lens = Lens.FLY, rightDeck = d)
+    }
+    /** The four panes in reading order: top-left, top-right, bottom-left, bottom-right. */
+    fun panes() = listOf(state.deck, state.rightDeck, state.pane3, state.pane4)
+    /** Puts [d] in pane [i]; if another pane shows it, the two swap (no view shown twice). */
+    fun selectPane(i: Int, d: DeckMode) {
+        if (state.locked || i !in 0..3) return
+        val p = panes().toMutableList()
+        val j = p.indexOf(d)
+        if (j >= 0 && j != i) p[j] = p[i]
+        p[i] = d
+        state = state.copy(lens = Lens.FLY, deck = p[0], rightDeck = p[1], pane3 = p[2], pane4 = p[3])
     }
     fun swapDecks() { state = state.copy(deck = state.rightDeck, rightDeck = state.deck) }
     fun open(sheet: ActiveSheet, detent: SheetDetent = sheet.defaultDetent()) {

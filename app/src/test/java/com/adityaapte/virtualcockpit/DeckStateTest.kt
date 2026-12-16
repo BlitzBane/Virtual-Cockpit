@@ -62,4 +62,14 @@ class DeckStateTest {
         c.selectRightDeck(DeckMode.TAXI)
         assertEquals(DeckMode.HUD, c.state.deck); assertEquals(DeckMode.TAXI, c.state.rightDeck)
     }
+
+    @Test fun quadPanesNeverShowAViewTwice() {
+        val c = DeckController(DeckUiState(deck = DeckMode.HUD, rightDeck = DeckMode.MAP, pane3 = DeckMode.CHARTS, pane4 = DeckMode.PFD))
+        c.selectPane(3, DeckMode.MAP) // MAP moves to bottom-right, PFD takes its old place
+        assertEquals(listOf(DeckMode.HUD, DeckMode.PFD, DeckMode.CHARTS, DeckMode.MAP), c.panes())
+        c.selectPane(2, DeckMode.FMS)
+        assertEquals(listOf(DeckMode.HUD, DeckMode.PFD, DeckMode.FMS, DeckMode.MAP), c.panes())
+        c.lock(); c.selectPane(0, DeckMode.TAXI)
+        assertEquals(DeckMode.HUD, c.state.deck)
+    }
 }

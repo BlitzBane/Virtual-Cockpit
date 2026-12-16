@@ -25,6 +25,8 @@ object TestHooks {
         // vc_hudpfd=1|0: Glass HUD deck shows the PFD instead of the HUD. vc_full=0|1|2: unfolded split, left or right full.
         p.putBoolean("hud_pfd", i.getStringExtra("vc_hudpfd") == "1")
         p.putInt("dual_full", i.getStringExtra("vc_full")?.toIntOrNull() ?: 0)
+        // vc_quad=1: unfolded quad split (4 panes), none full screen.
+        p.putBoolean("deck_quad", i.getStringExtra("vc_quad") == "1"); p.putInt("quad_full", -1)
         p.commit()
         if (shell != null) UiShell.setGlassDeck(ctx, shell == "glass")
         pane = i.getStringExtra("vc_pane")

@@ -59,6 +59,12 @@ fun CommandPill(
     /** Unfolded dual deck: the right half's pane, picked from the same ☰ menu. Null = one deck. */
     rightDeck: DeckMode? = null,
     onRightDeck: (DeckMode) -> Unit = {},
+    /** Quad and tabletop layouts: every pane by name, picked from the same menu (replaces left/right). */
+    panes: List<Pair<String, DeckMode>>? = null,
+    onPane: (Int, DeckMode) -> Unit = { _, _ -> },
+    /** Unfolded: the 2-pane / quad switch (null = not offered). */
+    quad: Boolean? = null,
+    onQuad: (Boolean) -> Unit = {},
 ) {
     val t = G.t
     var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -110,9 +116,20 @@ fun CommandPill(
         // One pane menu in every layout, like the standard shell's ☰ pill (Aditya's item 8: menu navigation,
         // no swipes). Unfolded it lists both halves.
         if (lens == Lens.FLY) Box {
-            val label = "☰ " + deck.label + (rightDeck?.let { " | " + it.label } ?: "") + " ▾"
+            val label = "☰ " + when {
+                quad == true -> "QUAD"
+                panes != null -> panes.joinToString(" | ") { it.second.label }
+                else -> deck.label + (rightDeck?.let { " | " + it.label } ?: "")
+            } + " ▾"
             Seg(label, true, Modifier.widthIn(min = 72.dp)) { touch(); deckMenu = true }
             DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false }) {
+                if (quad != null) DropdownMenuItem(text = { Text(if (quad) "◫  Two panes" else "▦  Quad split") }, onClick = { deckMenu = false; onQuad(!quad) })
+                if (panes != null) panes.forEachIndexed { i, (name, cur) ->
+                    DropdownMenuItem(text = { Text(name, style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
+                    DeckMode.entries.forEach { d ->
+                        DropdownMenuItem(text = { Text((if (d == cur) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onPane(i, d) })
+                    }
+                } else {
                 if (rightDeck != null) DropdownMenuItem(text = { Text("LEFT PANE", style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
                 DeckMode.entries.forEach { d ->
                     DropdownMenuItem(text = { Text((if (d == deck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onDeck(d) })
@@ -122,6 +139,7 @@ fun CommandPill(
                     DeckMode.entries.forEach { d ->
                         DropdownMenuItem(text = { Text((if (d == rightDeck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onRightDeck(d) })
                     }
+                }
                 }
             }
         }

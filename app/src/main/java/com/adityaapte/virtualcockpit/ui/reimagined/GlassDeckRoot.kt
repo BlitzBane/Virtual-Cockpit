@@ -9,12 +9,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +77,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val route = rememberRouteController(flight, nav)
     val navUi = route.navUi(nav)
     LaunchedEffect(Unit) { AppStartup.run(ctx, flight) }
-    val deck = remember { DeckController().also { c ->
+    val deck = remember { DeckController(run {
+        fun pane(i: Int, d: DeckMode) = prefs.getString("pane_$i", null)?.let { n -> DeckMode.entries.firstOrNull { it.name == n } } ?: d
+        DeckUiState(deck = pane(0, DeckMode.HUD), rightDeck = pane(1, DeckMode.MAP), pane3 = pane(2, DeckMode.CHARTS), pane4 = pane(3, DeckMode.PFD))
+    }).also { c ->
         com.adityaapte.virtualcockpit.TestHooks.deck?.let { n -> DeckMode.entries.firstOrNull { it.name == n } }?.let { c.selectDeck(it) }
     } }
     val s = deck.state
@@ -213,7 +219,35 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 onMapViewReady = { }
             )
             DeckMode.TAXI -> Box(m.background(canvasBrush())) { GroundPane(navUi, groundAirports, Modifier.fillMaxSize()) }
+            // Pane-only views for the split / quad layouts.
+            DeckMode.PFD -> Box(m.background(canvasBrush())) {
+                PfdCanvas(nav = navUi, modifier = Modifier.fillMaxSize(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
+                PfdControlsHandle(onClick = { pfdControls = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp))
+            }
+            DeckMode.CHARTS -> Box(m.background(canvasBrush())) { ChartsPane(chartAirports, null, navUi, Modifier.fillMaxSize()) }
+            DeckMode.FMS -> Box(m.background(canvasBrush())) { FmsPane(navUi, Modifier.fillMaxSize()) }
+            DeckMode.CONTROLS -> Box(m.padding(8.dp).glass(GlassShapes.card, GlassElevation.E2)) {
+                TabletopControls(navUi, flight, onOpenQnh = { open(ActiveSheet.Qnh) }, onLock = { deck.lock() }, modifier = Modifier.fillMaxSize())
+            }
         }
+    }
+    // One 3D (GL) view at a time: two left both halves blank on the Fold. A later 3D pane shows a 2D view instead.
+    fun is3dPane(d: DeckMode) = d == DeckMode.SPOT || (d == DeckMode.HUD && !hudPfd)
+    fun oneGl(list: List<DeckMode>): List<DeckMode> {
+        var seen = false
+        return list.map { d ->
+            if (!is3dPane(d)) d
+            else if (!seen) { seen = true; d }
+            else listOf(DeckMode.MAP, DeckMode.PFD, DeckMode.CHARTS, DeckMode.FMS).first { it !in list }
+        }
+    }
+    // Quad split on the unfolded screen (Aditya 16 Dec), remembered.
+    var quad by remember { mutableStateOf(prefs.getBoolean("deck_quad", false)) }
+    val setQuad: (Boolean) -> Unit = { quad = it; prefs.edit().putBoolean("deck_quad", it).apply() }
+    // The four panes are remembered across launches.
+    LaunchedEffect(s.deck, s.rightDeck, s.pane3, s.pane4) {
+        prefs.edit().putString("pane_0", s.deck.name).putString("pane_1", s.rightDeck.name)
+            .putString("pane_2", s.pane3.name).putString("pane_3", s.pane4.name).apply()
     }
 
     val fold = rememberFoldingFeature()
@@ -252,18 +286,28 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     com.adityaapte.virtualcockpit.ui.reimagined.lens.LogbookLens(flight = flight)
                 }
                 Lens.FLY -> when (layout) {
-                    FlyLayout.SIDE_BY_SIDE -> DualDeck(
-                        // One 3D view at a time (two GL views left both halves blank on the Fold): a second
-                        // 3D deck shows the map instead.
-                        left = { m -> world(s.deck, m) },
-                        right = { m -> world(if (s.deck.is3d() && s.rightDeck.is3d()) DeckMode.MAP else s.rightDeck, m) },
-                        hinge = fold, onSwap = { deck.swapDecks() },
-                    )
+                    FlyLayout.SIDE_BY_SIDE -> if (quad) {
+                        val p = oneGl(listOf(s.deck, s.rightDeck, s.pane3, s.pane4))
+                        QuadDeck(modes = p, content = world, onTwoPanes = { setQuad(false) })
+                    } else {
+                        val p = oneGl(listOf(s.deck, s.rightDeck))
+                        DualDeck(
+                            left = { m -> world(p[0], m) },
+                            right = { m -> world(p[1], m) },
+                            hinge = fold, onSwap = { deck.swapDecks() },
+                        )
+                    }
+                    // Tabletop (Aditya 16 Dec): the upright half is the same split as unfolded; the flat half is the
+                    // control panel beside a pane that shows any view. Each half has its own divider and full screen.
                     FlyLayout.TABLETOP -> Column(Modifier.fillMaxSize()) {
-                        world(if (s.deck == DeckMode.HUD || s.deck == DeckMode.SPOT) s.deck else DeckMode.HUD, Modifier.weight(1f).fillMaxWidth())
-                        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp).glass(GlassShapes.card, GlassElevation.E2)) {
-                            TabletopControls(navUi, flight, onOpenQnh = { open(ActiveSheet.Qnh) }, onLock = { deck.lock() },
-                                modifier = Modifier.fillMaxSize().padding(bottom = GlassTouch.pillHeight + 8.dp))
+                        val p = oneGl(listOf(s.deck, s.rightDeck, s.pane4))
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            DualDeck(left = { m -> world(p[0], m) }, right = { m -> world(p[1], m) }, hinge = null,
+                                onSwap = { deck.swapDecks() }, fullKey = "tt_top_full")
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = GlassTouch.pillHeight + 8.dp)) {
+                            DualDeck(left = { m -> world(DeckMode.CONTROLS, m) }, right = { m -> world(p[2], m) }, hinge = null,
+                                onSwap = {}, fullKey = "tt_bottom_full")
                         }
                     }
                     else -> world(s.deck, Modifier.fillMaxSize())
@@ -289,6 +333,15 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     onSettings = { open(ActiveSheet.Settings) },
                     rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE) s.rightDeck else null,
                     onRightDeck = { deck.selectRightDeck(it) },
+                    panes = when {
+                        layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf("TOP LEFT" to s.deck, "TOP RIGHT" to s.rightDeck,
+                            "BOTTOM LEFT" to s.pane3, "BOTTOM RIGHT" to s.pane4)
+                        layout == FlyLayout.TABLETOP -> listOf("TOP LEFT" to s.deck, "TOP RIGHT" to s.rightDeck, "TABLE" to s.pane4)
+                        else -> null
+                    },
+                    onPane = { i, d -> deck.selectPane(if (layout == FlyLayout.TABLETOP && i == 2) 3 else i, d) },
+                    quad = if (layout == FlyLayout.SIDE_BY_SIDE) quad else null,
+                    onQuad = setQuad,
                     modifier = if (vertical) Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
                         .onGloballyPositioned { c -> railW = with(density) { c.size.width.toDp() } }
                     else Modifier.align(Alignment.BottomCenter).padding(bottom = GlassTouch.edgeInset)
@@ -379,13 +432,14 @@ private fun DualDeck(
     right: @Composable (Modifier) -> Unit,
     hinge: androidx.window.layout.FoldingFeature?,
     onSwap: () -> Unit,
+    fullKey: String = "dual_full",
 ) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     // Full-screen pane (Aditya, 16 Dec): 0 = split, 1 = left deck full screen, 2 = right deck full screen.
     // Reached by dragging the divider to either edge or by its ◀ ▶ buttons; the edge tab brings the split back.
-    var full by remember { mutableIntStateOf(prefs.getInt("dual_full", 0)) }
-    val setFull: (Int) -> Unit = { full = it; prefs.edit().putInt("dual_full", it).apply() }
+    var full by remember(fullKey) { mutableIntStateOf(prefs.getInt(fullKey, 0)) }
+    val setFull: (Int) -> Unit = { full = it; prefs.edit().putInt(fullKey, it).apply() }
     val frac = remember { Animatable(0.5f) }
     val scope = rememberCoroutineScope()
     val spec = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
@@ -462,6 +516,79 @@ private fun DualDeck(
     }
 }
 
+/**
+ * Four panes (Aditya 16 Dec, unfolded): a vertical and a horizontal divider, each draggable (20-80 %), and a hub
+ * where they cross. Tap the hub for full screen of one pane or back to two panes; a full-screen pane gives up a
+ * gutter on its right for the restore tab, as in [DualDeck]. Dividers take only drags on themselves, so maps and
+ * 3D inside the panes keep their own gestures. The full-screen pane is remembered (pref "quad_full").
+ */
+@Composable
+private fun QuadDeck(modes: List<DeckMode>, content: @Composable (DeckMode, Modifier) -> Unit, onTwoPanes: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
+    var full by remember { mutableIntStateOf(prefs.getInt("quad_full", -1)) }
+    val setFull: (Int) -> Unit = { full = it; prefs.edit().putInt("quad_full", it).apply() }
+    var fx by remember { mutableFloatStateOf(prefs.getFloat("quad_fx", 0.5f)) }
+    var fy by remember { mutableFloatStateOf(prefs.getFloat("quad_fy", 0.5f)) }
+    var hubMenu by remember { mutableStateOf(false) }
+    val names = listOf("Top left", "Top right", "Bottom left", "Bottom right")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat(); val hPx = constraints.maxHeight.toFloat()
+        if (full in 0..3) {
+            val gutterW = 52.dp
+            content(modes[full], Modifier.fillMaxSize().padding(end = gutterW))
+            Box(Modifier.align(Alignment.CenterEnd).width(gutterW).fillMaxHeight().background(canvasBrush()))
+            Column(Modifier.align(Alignment.CenterEnd).padding(horizontal = 4.dp).width(44.dp).heightIn(min = 120.dp)
+                .clip(GlassShapes.pill).background(G.t.ink.copy(alpha = 0.92f))
+                .border(1.5.dp, Color.Black.copy(alpha = 0.35f), GlassShapes.pill)
+                .semantics(mergeDescendants = true) { contentDescription = "Back to quad split"; role = androidx.compose.ui.semantics.Role.Button }
+                .clickable { setFull(-1) }.padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("▦", color = Color.Black, style = GlassType.capsule)
+                Text("QUAD", color = Color.Black, style = GlassType.capsule.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            }
+            return@BoxWithConstraints
+        }
+        val bar = 12.dp
+        val vDrag = Modifier.pointerInput(wPx) {
+            detectHorizontalDragGestures(onDragEnd = { prefs.edit().putFloat("quad_fx", fx).apply() }) { ch, dx -> ch.consume(); fx = (fx + dx / wPx).coerceIn(0.2f, 0.8f) }
+        }
+        val hDrag = Modifier.pointerInput(hPx) {
+            detectVerticalDragGestures(onDragEnd = { prefs.edit().putFloat("quad_fy", fy).apply() }) { ch, dy -> ch.consume(); fy = (fy + dy / hPx).coerceIn(0.2f, 0.8f) }
+        }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(fy).fillMaxWidth()) {
+                content(modes[0], Modifier.weight(fx).fillMaxHeight())
+                Box(Modifier.width(bar).fillMaxHeight().then(vDrag), contentAlignment = Alignment.Center) { Box(Modifier.size(4.dp, 40.dp).background(G.t.inkFaint, GlassShapes.pill)) }
+                content(modes[1], Modifier.weight(1f - fx).fillMaxHeight())
+            }
+            Box(Modifier.height(bar).fillMaxWidth().then(hDrag), contentAlignment = Alignment.Center) { Box(Modifier.size(40.dp, 4.dp).background(G.t.inkFaint, GlassShapes.pill)) }
+            Row(Modifier.weight(1f - fy).fillMaxWidth()) {
+                content(modes[2], Modifier.weight(fx).fillMaxHeight())
+                Box(Modifier.width(bar).fillMaxHeight().then(vDrag), contentAlignment = Alignment.Center) { Box(Modifier.size(4.dp, 40.dp).background(G.t.inkFaint, GlassShapes.pill)) }
+                content(modes[3], Modifier.weight(1f - fx).fillMaxHeight())
+            }
+        }
+        // Hub where the dividers cross: tap for full screen of a pane or back to two panes.
+        val density = LocalDensity.current
+        val hub = 40.dp
+        val x = with(density) { (fx * (wPx - bar.toPx()) + bar.toPx() / 2).toDp() } - hub / 2
+        val y = with(density) { (fy * (hPx - bar.toPx()) + bar.toPx() / 2).toDp() } - hub / 2
+        Box(Modifier.offset(x, y).size(hub).clip(GlassShapes.pill).glass(GlassShapes.pill, GlassElevation.E3)
+            .clickable { hubMenu = true }.semantics { contentDescription = "Quad layout menu" }, contentAlignment = Alignment.Center) {
+            Text("▦", color = G.t.ink, style = GlassType.capsule)
+            DropdownMenu(hubMenu, onDismissRequest = { hubMenu = false }) {
+                names.forEachIndexed { i, n ->
+                    DropdownMenuItem(text = { Text("Full screen: $n (${modes[i].label})") }, onClick = { hubMenu = false; setFull(i) })
+                }
+                DropdownMenuItem(text = { Text("Centre the dividers") }, onClick = { hubMenu = false; fx = 0.5f; fy = 0.5f
+                    prefs.edit().putFloat("quad_fx", fx).putFloat("quad_fy", fy).apply() })
+                DropdownMenuItem(text = { Text("◫  Two panes") }, onClick = { hubMenu = false; onTwoPanes() })
+            }
+        }
+    }
+}
+
 enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
     FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
     TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
@@ -524,7 +651,6 @@ private fun SheetButton(label: String, onClick: () -> Unit) {
 }
 
 
-private fun DeckMode.is3d() = this == DeckMode.HUD || this == DeckMode.SPOT
 
 /** HUD ⇄ PFD switch in the HUD deck's top-right corner, plus DECLUTTER while the HUD is shown. */
 @Composable

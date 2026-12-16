@@ -43,6 +43,7 @@ size $COVER 0; launch --es vc_shell std --es vc_demo takeoff --es vc_pane GROUND
 size $COVERL 0; launch --es vc_shell glass --es vc_demo scenic;                         shot s19_demo_scenic_hud 40
 size $COVER 0; launch --es vc_shell std --es vc_demo landing --es vc_pane GROUND;       shot s20_demo_landing_start 10
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s21_glass_cover_land_rail 20
+size $OPEN 0;  launch --es vc_shell glass --es vc_demo air --es vc_quad 1;                shot s22_glass_open_quad 25; gfx quad
 # Glass Deck
 size $COVER 0; launch --es vc_shell glass --es vc_demo air --es vc_cam TOWER;          shot s07_glass_cover_port 20
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s08_glass_cover_land 20
