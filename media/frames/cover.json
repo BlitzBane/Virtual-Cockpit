@@ -1,0 +1,20 @@
+{
+  "name": "cover",
+  "image": "cover.png",
+  "outer_px": [
+    1160,
+    2632
+  ],
+  "screen_px": [
+    1080,
+    2520
+  ],
+  "screen_rect_px": {
+    "x": 40,
+    "y": 60,
+    "w": 1080,
+    "h": 2520
+  },
+  "screen_corner_radius_px": 0,
+  "note": "Generic original device frame (no brand). Place the screenshot at screen_rect_px under the frame; the screen area is fully transparent."
+}

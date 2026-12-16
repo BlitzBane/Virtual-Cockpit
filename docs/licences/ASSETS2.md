@@ -116,3 +116,18 @@ Own work, CC0 1.0: every .glb in assets/kit/landmark/, assets/kit/atlas/landmark
 |---|---|---|---|---|
 | OpenStreetMap wiki tag pages (tag names, definitions and status values only; no text copied beyond short quoted definitions), as listed in docs/research/osm-landmark-mapping.md | https://wiki.openstreetmap.org/wiki/Map_features | CC BY-SA 2.0 (wiki text); tag names are facts | OpenStreetMap wiki contributors | 2026-12-16 |
 | Blender 4.2.3 LTS (QA renders only; nothing from Blender is shipped) | https://www.blender.org | GPL-2.0-or-later (software); render output is ours | Blender Foundation | 2026-12-16 (installed copy) |
+
+## Section 7
+
+Own work, CC0 1.0: everything in media/ (icon layers, Play icon, feature graphic, device frames and JSON, video index),
+the promo videos (GitHub release assets2-data), the soundtrack (synthesised in numpy, no samples) and tools/assets2/media_*.py. Artwork is an
+original generic attitude-indicator motif; no real avionics artwork, logos or brands. The videos render only assets2
+kit content, whose own licences are listed in the sections above (NASA Black Marble for the assets/night glow, see
+Section 9).
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| Barlow Semi Condensed (Bold, Light), title and caption type rendered into the PNGs and videos | https://fonts.google.com/specimen/Barlow+Semi+Condensed | SIL Open Font License 1.1 | Jeremy Tribby | 2026-12-16 (installed copy) |
+| Inter (variable), tagline type | https://fonts.google.com/specimen/Inter | SIL Open Font License 1.1 | Rasmus Andersson | 2026-12-16 (installed copy) |
+| Blender 4.2.3 LTS (renders the promo frames; nothing from Blender is shipped) | https://www.blender.org | GPL-2.0-or-later (software); render output is ours | Blender Foundation | 2026-12-16 (installed copy) |
+| FFmpeg with libx264 (encoding only) | https://ffmpeg.org | LGPL/GPL (software); output is ours | FFmpeg developers, x264 project | 2026-12-16 (installed copy) |

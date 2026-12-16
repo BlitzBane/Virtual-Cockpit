@@ -1,6 +1,5 @@
       assets2 validator - repo /workspace/vc-assets2-kit
       Python 3.13.5, Pillow 13.0.0
-      media/ absent (skipped)
       assets/kit/atlas/airport.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
       assets/kit/atlas/airside.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
       assets/kit/atlas/city.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
@@ -59,11 +58,11 @@ WARN  tug: grok/assets item kept under the old 1500-tri rule (LOD0 304 tris); an
         section 4 sky                            16 files     4.74 MB (cap 12 MB) ok
         section 5 terrain                        23 files    19.77 MB (cap 20 MB) ok
         section 3 landmark                       44 files     3.38 MB (cap 12 MB) ok
-        section 7 media                        absent
+        section 7 media                          11 files     0.34 MB (cap 12 MB) ok
         section 9 night lights                  495 files    13.58 MB (cap 40 MB) ok
         grok/assets base kit (pre-assets2)       83 files     6.28 MB (cap  8 MB) ok
-        assets/ + media/ total                    50.96 MB (cap 60 MB)
+        assets/ + media/ total                    51.30 MB (cap 60 MB)
         data/ total                               11.05 MB
-      File counts by extension: (none)=1, csv=4, glb=152, json=26, png=547
+      File counts by extension: (none)=1, csv=4, glb=152, json=30, png=554
       
-RESULT: PASS - 5270 checks, 0 failed, 4 warnings, 730 files scanned
+RESULT: PASS - 5334 checks, 0 failed, 4 warnings, 741 files scanned

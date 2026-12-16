@@ -1,0 +1,20 @@
+{
+  "name": "phone",
+  "image": "phone.png",
+  "outer_px": [
+    1164,
+    2508
+  ],
+  "screen_px": [
+    1080,
+    2400
+  ],
+  "screen_rect_px": {
+    "x": 42,
+    "y": 54,
+    "w": 1080,
+    "h": 2400
+  },
+  "screen_corner_radius_px": 0,
+  "note": "Generic original device frame (no brand). Place the screenshot at screen_rect_px under the frame; the screen area is fully transparent."
+}

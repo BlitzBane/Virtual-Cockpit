@@ -98,3 +98,22 @@ python3 tools/assets2/validate.py --report
 build_landmark.py replaces only category "landmark" entries; update_manifest.py (section 6) keeps them and owns the
 shared assets2_schema text (the tileable / rotation / osm_mapping keys are documented there). Tileable assets carry
 tileable_axis + segment_length_m and must have identical end-plane vertex profiles (asserted here, checked by validate.py).
+
+## Section 7 (store and brand media) rebuild order
+
+```
+python3 tools/assets2/media_images.py            # media/icon/*, media/feature_graphic.png, media/frames/*.png+json, mask/frame previews
+# promo video: square 1600 px Eevee frames per shot, then crop/cross-fade/overlay/encode
+for s in s1_airport s2_taxi s3_takeoff s4_clouds s5_city; do
+  blender -b --factory-startup --python tools/assets2/media_promo.py -- $s FRAMES_DIR 1600 1 9999 12
+done
+python3 tools/assets2/media_music.py MUSIC.wav    # original numpy-synth soundtrack, 30 s
+python3 tools/assets2/media_encode.py FRAMES_DIR MUSIC.wav OUT_DIR   # vc_promo_1920x1080.mp4, vc_promo_1080x1920.mp4
+python3 tools/assets2/validate.py --report
+```
+
+media_promo.py uses only kit assets (assets/kit, assets/sky, assets/terrain, assets/night) plus flat scene geometry
+(runway/taxiway paint, ground planes, street-light strips). The kit has no aircraft model, so the flying shots are
+cockpit-eye POV cameras. Frames take about 12-15 s each at 1600 px / 12 samples on the 8-CPU box (about 2.5 h for 768).
+Eevee Next 4.2 returned inf pixels when mip-mapped atlas lookups hit zero-area swatch UVs; media_promo.py sets every
+image node to Cubic filtering to avoid it.

@@ -290,3 +290,49 @@ Unverified / deviations:
 - **Our own rules, not OSM data.** All size thresholds, default heights and asset-choice rules in the mapping doc are marked "(VC rule)". These are our design choices.
 - **Dimensions.** Dimensions are plausible generic values, not taken from any specific structure or standard: stadium sizes, the 120 m / 60 m spans, the 45 m dam, the 205 m tower, the 90 m cooling tower, the 120 m rotor, and so on.
 <!-- END section 3 -->
+
+<!-- BEGIN section 7 -->
+## Section 7: store and brand media
+
+Status: done (pushed to grok/assets2). Original CC0 work; fonts and inputs in docs/licences/ASSETS2.md.
+
+| Item | Location | Count |
+|---|---|---|
+| Adaptive icon layers, 432x432: opaque dark background (gradient, faint cyan grid, magenta glow); RGBA foreground (generic attitude motif: cyan bank ring, sky/ground ball, magenta command chevron, white own-ship) inside the central 264 px | media/icon/ic_launcher_background.png, ic_launcher_foreground.png | 2 |
+| Play icon, 512x512, full-bleed (Play applies its own mask) | media/icon/play_icon_512.png | 1 |
+| Play feature graphic, 1024x500 ("VIRTUAL COCKPIT", "Glass-cockpit flight display") | media/feature_graphic.png | 1 |
+| Generic device frames, RGBA with a fully transparent screen, plus JSON (outer_px, screen_px, screen_rect_px) | media/frames/{phone (screen 1080x2400), foldable_inner (2256x2504), cover (1080x2520)}.png/.json | 3 + 3 |
+| Promo video 1920x1080, H.264 High + AAC 160k, 24 fps, 30.00 s | release assets2-data: https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/vc_promo_1920x1080.mp4 (11391704 bytes, sha256 c961c370fa8449248d097a7ab91533c2ace421c1e1dd02d1e4977cd2b34ddeae) | 1 |
+| Promo video 1080x1920, H.264 High + AAC 160k, 24 fps, 30.00 s | release assets2-data: https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/vc_promo_1080x1920.mp4 (8909354 bytes, sha256 495a017a3f1167ccd02837d4305c86d996219023bf4669449b4d76f7dc4957fc) | 1 |
+| Video index | media/promo/promo_videos.json | 1 |
+
+- Section 7 size in git: 0.34 MB in 11 files (cap 12 MB). assets/ + media/ total: 51.30 MB (cap 60 MB).
+- The two promo MP4s (20.30 MB together) do not fit in git under the 60 MB assets/+media/ cap, so they are uploaded to the existing GitHub release assets2-data (approved by Aditya); media/promo/promo_videos.json indexes them (name, url, bytes, sha256). Verified with gh release view assets2-data: both present with matching sizes.
+- Promo: 30 s, five shots cross-faded 0.5 s: sunset airport (dolly along the terminal and stands), taxi onto the
+  runway, take-off roll and rotation, climb through cumulus, cruise over a lit city at night. Rendered in Blender
+  4.2.3 Eevee from kit assets only (terminal, jet bridges, airside lights, PAPI, ILS array, vehicles, trees, hangars,
+  tower, sky clouds/sun/moon/stars, terrain class 30/40 textures, city facade sets, landmarks, assets/night glow) plus
+  flat scene geometry (runway/taxiway paint, ground, river, street-light strips). Square 1600 px frames are centre-cropped
+  per orientation and scaled to 1920x1080 / 1080x1920. Title, scene captions and end card are drawn with Pillow.
+- Music: original, synthesised in numpy by tools/assets2/media_music.py (detuned-saw pad, sine sub-bass, plucked
+  arpeggio, filtered-noise swells, synthetic reverb). No samples, no voice-over.
+- Scripts: tools/assets2/media_images.py, media_promo.py, media_music.py, media_encode.py (rebuild order in README.md).
+  validate.py now checks media/: icon safe zone and transparent corners, opaque background, frame JSON vs PNG size,
+  screen rect inside the image, screen fully transparent and frame opaque around it, all three spec screens present,
+  video index fields.
+- QA (studio box, not in the repo): /workspace/vc-studio/previews/assets2/media_icon_masks.png (circle, squircle,
+  rounded square, safe zone), media_frames.png, promo_sheet_1920x1080.jpg, promo_sheet_1080x1920.jpg (1 frame/s).
+  Videos also kept at /workspace/vc-studio/assets2-media/.
+
+Unverified / deviations:
+
+- The kit has no aircraft model, so taxi, take-off, climb and cruise are cockpit-eye POV shots; no aircraft is seen.
+- The sunset sky gradient is art-directed (sky.json has no sunset haze preset). The render's mist pass also tinted the
+  sky flat; media_encode.py lays a dusk graduated filter over the four sunset shots instead of re-rendering.
+- Airport shots show a lot of empty apron and the terminal facades read pale at this distance; the night city is a
+  regular grid of facade-set boxes. Acceptable for a promo draft, not hero quality.
+- Device frames are generic and square-cornered at the screen (screen_corner_radius_px 0); not checked against a real
+  device's corner radius or cut-outs. Icon not yet seen on a real launcher; masks were only previewed.
+- Eevee Next 4.2 gave inf pixels for mip-mapped atlas lookups on zero-area swatch UVs; all image nodes use Cubic
+  filtering in media_promo.py.
+<!-- END section 7 -->

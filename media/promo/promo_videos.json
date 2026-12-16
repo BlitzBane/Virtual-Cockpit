@@ -1,0 +1,30 @@
+{
+  "note": "Section 7 promo videos. Too large for git under the 60 MB assets/+media/ cap, so they are assets of the GitHub release assets2-data. CC0 1.0, original work (see docs/licences/ASSETS2.md, Section 7).",
+  "release": "https://github.com/BlitzBane/Virtual-Cockpit/releases/tag/assets2-data",
+  "videos": [
+    {
+      "name": "vc_promo_1920x1080.mp4",
+      "url": "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/vc_promo_1920x1080.mp4",
+      "bytes": 11391704,
+      "sha256": "c961c370fa8449248d097a7ab91533c2ace421c1e1dd02d1e4977cd2b34ddeae",
+      "width": 1920,
+      "height": 1080,
+      "duration_s": 30,
+      "fps": 24,
+      "video": "H.264 High, yuv420p",
+      "audio": "AAC-LC 160 kbps stereo 48 kHz"
+    },
+    {
+      "name": "vc_promo_1080x1920.mp4",
+      "url": "https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/vc_promo_1080x1920.mp4",
+      "bytes": 8909354,
+      "sha256": "495a017a3f1167ccd02837d4305c86d996219023bf4669449b4d76f7dc4957fc",
+      "width": 1080,
+      "height": 1920,
+      "duration_s": 30,
+      "fps": 24,
+      "video": "H.264 High, yuv420p",
+      "audio": "AAC-LC 160 kbps stereo 48 kHz"
+    }
+  ]
+}

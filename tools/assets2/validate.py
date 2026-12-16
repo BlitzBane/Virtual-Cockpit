@@ -24,6 +24,12 @@ Checks
     PUM V2.0 Table 3 names, valid tints, tile sizes and existing texture files.
   * assets/kit/manifest.json: version 2; required fields per asset; tris/bytes match the files; referenced files
     exist; no orphan .glb; parts reference existing ids; ids/file names lowercase a-z0-9_.
+  * media/ (section 7): icon foreground RGBA with every non-transparent pixel inside the central 264 px circle and
+    transparent corners; icon background fully opaque; each media/frames/*.png has a sibling .json whose outer_px
+    equals the PNG size, screen_rect_px lies inside the image and matches screen_px, the screen area is fully
+    transparent (alpha 0) and the 2 px ring just outside it is opaque; the three spec screens (1080x2400,
+    2256x2504, 1080x2520) are all present; media/promo/*.json video index entries have name, url, bytes and a
+    64-hex sha256.
   * size caps per section, assets/+media/ <= 60 MB, no file > 50 MB, no Git LFS.
 Robust to directories that do not exist yet (they are reported as 'absent', not failed).
 
@@ -77,7 +83,7 @@ PNG_RULES = [
     (r"^media/icon/.*(foreground|background).*\.png$", [(432, 432)], ("RGB", "RGBA")),
     (r"^media/icon/.*play.*\.png$", [(512, 512)], ("RGB", "RGBA")),
     (r"^media/.*feature.*\.png$", [(1024, 500)], ("RGB", "RGBA")),
-    (r"^media/frames/.*\.png$", [(1080, 2400), (2256, 2504), (1080, 2520)], ("RGBA",)),
+    (r"^media/frames/.*\.png$", "any", ("RGBA",)),  # frame may exceed the screen; screen checked via its JSON
     (r"^media/.*\.png$", "any", ("RGB", "RGBA", "L")),
     (r"^assets/.*\.png$", None, ("RGB", "RGBA", "L")),
 ]
@@ -519,6 +525,78 @@ def _premul_ok(rep, r, a):
     rep.check(viol == 0, "%s: premultiplied alpha (rgb <= a) - %d violating px" % (r, viol))
 
 
+FRAME_SCREENS = [(1080, 2400), (2256, 2504), (1080, 2520)]
+
+
+def check_media(rep):
+    """Section 7 store and brand media."""
+    from PIL import Image
+    import numpy as np
+    md = os.path.join(ROOT, "media")
+    if not os.path.isdir(md):
+        return
+    fg = os.path.join(md, "icon", "ic_launcher_foreground.png")
+    bg = os.path.join(md, "icon", "ic_launcher_background.png")
+    if os.path.isfile(fg):
+        im = Image.open(fg)
+        if rep.check(im.mode == "RGBA", "%s: RGBA (transparent foreground layer)" % rel(fg)):
+            a = np.asarray(im.getchannel("A")).astype(np.int32)
+            h, w = a.shape
+            yy, xx = np.mgrid[0:h, 0:w]
+            rr = np.hypot(xx + 0.5 - w / 2, yy + 0.5 - h / 2)
+            out = int((a[rr > 132 * w / 432.0] > 8).sum())
+            rep.check(out == 0, "%s: key content inside the central 264 px safe zone (%d px outside)" % (rel(fg), out))
+            rep.check(int(a[:8, :8].max()) == 0 and int(a[-8:, -8:].max()) == 0, "%s: transparent corners" % rel(fg))
+    if os.path.isfile(bg):
+        im = Image.open(bg)
+        opaque = im.mode == "RGB" or int(np.asarray(im.convert("RGBA").getchannel("A")).min()) == 255
+        rep.check(opaque, "%s: fully opaque background layer" % rel(bg))
+    fdir = os.path.join(md, "frames")
+    screens = []
+    if os.path.isdir(fdir):
+        for fn in sorted(os.listdir(fdir)):
+            if not fn.endswith(".png"):
+                continue
+            pp = os.path.join(fdir, fn)
+            jp = pp[:-4] + ".json"
+            if not rep.check(os.path.isfile(jp), "%s: has %s" % (rel(pp), os.path.basename(jp))):
+                continue
+            try:
+                meta = json.load(open(jp, encoding="utf-8"))
+                im = Image.open(pp)
+                W, H = im.size
+                rep.check(list(meta["outer_px"]) == [W, H], "%s: outer_px %s equals the PNG size %dx%d" % (rel(jp), meta["outer_px"], W, H))
+                r = meta["screen_rect_px"]
+                x, y, w, h = int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"])
+                rep.check(x >= 0 and y >= 0 and x + w <= W and y + h <= H, "%s: screen rect inside the image" % rel(jp))
+                rep.check([w, h] == list(meta["screen_px"]), "%s: screen rect size equals screen_px" % rel(jp))
+                rep.check((w, h) in FRAME_SCREENS, "%s: screen %dx%d is a spec screen" % (rel(jp), w, h))
+                screens.append((w, h))
+                a = np.asarray(im.convert("RGBA").getchannel("A"))
+                inside = a[y:y + h, x:x + w]
+                rep.check(inside.size == w * h and int(inside.max()) == 0, "%s: screen area fully transparent" % rel(pp))
+                if x >= 2 and y >= 2 and x + w + 2 <= W and y + h + 2 <= H:
+                    ring = np.concatenate([a[y - 2:y, x:x + w].ravel(), a[y + h:y + h + 2, x:x + w].ravel(),
+                                           a[y:y + h, x - 2:x].ravel(), a[y:y + h, x + w:x + w + 2].ravel()])
+                    rep.check(int(ring.min()) == 255, "%s: frame opaque right around the screen" % rel(pp))
+            except Exception as e:
+                rep.bad("%s: %s: %s" % (rel(jp), type(e).__name__, e))
+        for sc in FRAME_SCREENS:
+            rep.check(sc in screens, "media/frames: a frame for the %dx%d screen" % sc)
+    pdir = os.path.join(md, "promo")
+    if os.path.isdir(pdir):
+        for fn in sorted(os.listdir(pdir)):
+            if fn.endswith(".json"):
+                pj = os.path.join(pdir, fn)
+                try:
+                    d = json.load(open(pj, encoding="utf-8"))
+                    for v in d.get("videos", []):
+                        okv = all(k in v for k in ("name", "url", "bytes", "sha256")) and re.match(r"^[0-9a-f]{64}$", v["sha256"]) is not None
+                        rep.check(okv, "%s: video entry %s has name/url/bytes/sha256" % (rel(pj), v.get("name")))
+                except Exception as e:
+                    rep.bad("%s: %s: %s" % (rel(pj), type(e).__name__, e))
+
+
 def check_sky(rep):
     import numpy as np
     sky = os.path.join(ROOT, "assets", "sky")
@@ -932,6 +1010,7 @@ def main():
             rep.bad("%s: %s: %s" % (r, type(e).__name__, e))
     check_sky(rep)
     check_terrain(rep)
+    check_media(rep)
     referenced = check_manifest(rep, glb_cache)
     for g in glb_cache:
         if g.startswith(os.path.normpath(KIT) + os.sep):
