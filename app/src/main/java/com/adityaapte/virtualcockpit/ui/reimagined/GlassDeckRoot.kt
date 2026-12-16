@@ -195,8 +195,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     onAltTap = { open(ActiveSheet.Qnh) },
                     onHeadingTap = { open(ActiveSheet.Fms) },
                     onSourceTap = { setHudPfd(true) })
+                // Cover landscape: the right edge holds the vertical pill, whose phase/DEMO readout covered the
+                // DECLUTTER chip (Fold test build 264). The top-left corner is free on the HUD.
                 HudPfdToggle(pfd = false, onPfd = setHudPfd, declutter = s.hudDeclutter, onDeclutter = { deck.toggleDeclutter() },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(GlassTouch.edgeInset))
+                    modifier = Modifier.align(if (compactLand) Alignment.TopStart else Alignment.TopEnd).padding(GlassTouch.edgeInset))
             }
             DeckMode.SPOT -> Box(m) {
                 SpotPane(navUi, Modifier.fillMaxSize(), camOverride = spotCam, showChrome = false)
@@ -386,10 +388,11 @@ private fun DualDeck(
         if (full != 0) {
             val leftFull = full == 1
             if (leftFull) left(Modifier.fillMaxSize()) else right(Modifier.fillMaxSize())
-            // Upper edge, under the HUD/PFD switch: mid-edge sat on the HUD altitude readout (smoke 260).
+            // Upper edge, under the HUD/PFD switch and its DECLUTTER chip (84 dp overlapped the chip, build 264);
+            // mid-edge sat on the HUD altitude readout (smoke 260).
             // Solid, high-contrast tab (the glass one was nearly invisible on the map and in landscape, build 261).
             Column(Modifier.align(if (leftFull) Alignment.TopEnd else Alignment.TopStart)
-                .padding(start = 6.dp, end = 6.dp, top = 84.dp).width(44.dp).heightIn(min = 88.dp)
+                .padding(start = 6.dp, end = 6.dp, top = 124.dp).width(44.dp).heightIn(min = 88.dp)
                 .clip(GlassShapes.pill).background(G.t.ink.copy(alpha = 0.92f))
                 .border(1.5.dp, Color.Black.copy(alpha = 0.35f), GlassShapes.pill)
                 .semantics(mergeDescendants = true) { contentDescription = "Back to split screen"; role = androidx.compose.ui.semantics.Role.Button }

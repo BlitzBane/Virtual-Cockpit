@@ -79,15 +79,24 @@ fun OpticalHudOverlay(
             if (attOk) {
                 val pxPerDeg = 0.018f * h
                 val pitch = nav.pitchDeg!!.toFloat(); val roll = nav.rollDeg!!.toFloat()
-                rotate(-roll, c) {
+                val horizonRot = com.adityaapte.virtualcockpit.navmath.PfdGeometry.horizonRotationDeg(roll.toDouble()).toFloat()
+                rotate(horizonRot, c) {
                     translate(0f, pitch * pxPerDeg) {
-                        drawLine(ink.copy(alpha = 0.85f), Offset(c.x - w * 0.32f, c.y), Offset(c.x - w * 0.06f, c.y), stroke)
-                        drawLine(ink.copy(alpha = 0.85f), Offset(c.x + w * 0.06f, c.y), Offset(c.x + w * 0.32f, c.y), stroke)
+                        // Horizon line across the whole view (as on a real HUD), gap for the flight path marker,
+                        // with a dark under-stroke so it reads over bright haze (short ends vanished on the
+                        // narrow cover screen in DECLUTTER, build 264).
+                        val reach = maxOf(w, h)
+                        for ((x0, x1) in listOf(c.x - reach to c.x - w * 0.06f, c.x + w * 0.06f to c.x + reach)) {
+                            drawLine(Color.Black.copy(alpha = 0.45f), Offset(x0, c.y), Offset(x1, c.y), stroke * 3f)
+                            drawLine(ink.copy(alpha = 0.95f), Offset(x0, c.y), Offset(x1, c.y), stroke * 1.2f)
+                        }
                         if (!declutter) for (deg in listOf(-20, -10, -5, 5, 10, 20)) {
                             val y = c.y - deg * pxPerDeg
                             val half = if (deg % 10 == 0) w * 0.08f else w * 0.04f
-                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x - half, y), Offset(c.x - half * 0.35f, y), stroke * 0.8f)
-                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x + half * 0.35f, y), Offset(c.x + half, y), stroke * 0.8f)
+                            // Negative (nose-down) rungs dashed, as on Boeing and Airbus HUDs.
+                            val fx = if (deg < 0) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) else null
+                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x - half, y), Offset(c.x - half * 0.35f, y), stroke * 0.8f, pathEffect = fx)
+                            drawLine(ink.copy(alpha = 0.6f), Offset(c.x + half * 0.35f, y), Offset(c.x + half, y), stroke * 0.8f, pathEffect = fx)
                             if (deg % 10 == 0) hudText(tm, "${kotlin.math.abs(deg)}", Offset(c.x + half + 6f, y - 14f), microStyle)
                         }
                     }
@@ -97,14 +106,22 @@ fun OpticalHudOverlay(
                 if (!declutter) for (a in listOf(-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60)) rotate(a.toFloat(), c) {
                     drawLine(ink.copy(alpha = 0.6f), Offset(c.x, c.y - r), Offset(c.x, c.y - r - if (a % 30 == 0) 14f else 8f), stroke)
                 }
-                if (!declutter) rotate(-roll, c) {
+                // Sky pointer, same convention as the PFD (737 / A320).
+                if (!declutter) rotate(com.adityaapte.virtualcockpit.navmath.PfdGeometry.bankPointerRotationDeg(roll.toDouble()).toFloat(), c) {
                     val p = Path().apply { moveTo(c.x, c.y - r + 2f); lineTo(c.x - 9f, c.y - r + 16f); lineTo(c.x + 9f, c.y - r + 16f); close() }
                     drawPath(p, glow)
                 }
-                // Flight-path marker (wings + circle), offset by pitch from the boresight
-                drawCircle(glow, 9.dp.toPx() / 2, c, style = Stroke(stroke))
-                drawLine(glow, Offset(c.x - 22f, c.y), Offset(c.x - 6f, c.y), stroke)
-                drawLine(glow, Offset(c.x + 6f, c.y), Offset(c.x + 22f, c.y), stroke)
+                // Flight-path marker: where the aircraft is going. Below the nose by (pitch - flight path
+                // angle), right of it by the drift; on the boresight when pitch is GPS-derived.
+                val trueHdg = nav.magHeadingDeg?.let { it + (nav.declinationDeg ?: 0.0) }
+                val drift = if (nav.headingSource == HeadingSource.TRACK) null else com.adityaapte.virtualcockpit.navmath.PfdGeometry.driftDeg(nav.trackDeg, trueHdg)
+                val (fdx, fdy) = com.adityaapte.virtualcockpit.navmath.PfdGeometry.fpmOffsetDeg(pitch.toDouble(), nav.vsiFpm, gs, drift)
+                val fp = Offset(c.x + fdx.toFloat() * pxPerDeg, c.y + fdy.toFloat() * pxPerDeg)
+                drawCircle(Color.Black.copy(alpha = 0.4f), 9.dp.toPx() / 2, fp, style = Stroke(stroke * 2.5f))
+                drawCircle(glow, 9.dp.toPx() / 2, fp, style = Stroke(stroke))
+                drawLine(glow, Offset(fp.x - 22f, fp.y), Offset(fp.x - 6f, fp.y), stroke)
+                drawLine(glow, Offset(fp.x + 6f, fp.y), Offset(fp.x + 22f, fp.y), stroke)
+                drawLine(glow, Offset(fp.x, fp.y - 6f), Offset(fp.x, fp.y - 14f), stroke)
             } else flag(this, c, "ATT", t.alert, tm)
             // ── Heading arc (top) ──
             val hy = h * 0.07f
