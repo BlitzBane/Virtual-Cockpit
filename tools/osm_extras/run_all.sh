@@ -26,6 +26,7 @@ log "merge"; osmium merge extrasA.pbf woodsA.pbf B.pbf C.pbf -O -o all.pbf
 osmium fileinfo -e all.pbf | grep -E 'Number of (nodes|ways|relations)'
 bash "$HERE/s3_ids.sh" idsD.txt all.pbf || true
 log "build"; rm -rf "$W/out" && mkdir -p "$W/out"; "$PY" "$HERE/s5_build.py" all.pbf "$GIDX" "$W/out" "$W/osm/nodes.idx"
+"$PY" "$HERE/s5b_fix_tiles.py" "$W/out"
 log "package"; rm -rf "$W/release" && mkdir -p "$W/release"; "$PY" "$HERE/s6_package.py" "$W/out" "$GIDX" "$W/release"
 log "validate"; "$PY" "$HERE/validate.py" "$W/out" --release "$W/release" --ground "$GIDX" --report "$W/validate-report.txt"
 log "ALL_DONE"

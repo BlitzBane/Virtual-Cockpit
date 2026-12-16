@@ -22,7 +22,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import EXTRAS_KINDS, LINEAR_KINDS, WOODS_KINDS  # noqa: E402
+from common import EXTRAS_KINDS, LINEAR_KINDS, WOODS_KINDS, m_per_deg  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
@@ -101,6 +101,12 @@ def hav(lat1, lon1, lat2, lon2):
 def load(path):
     raw = open(path, "rb").read()
     return raw, json.loads(gzip.decompress(raw).decode("utf-8"))
+
+
+def ell_dist(lat0, lon0, lat, lon):
+    """Distance in metres on the WGS84 ellipsoid via local metres-per-degree (exact to ~0.01 % within 10 km)."""
+    kx, ky = m_per_deg((lat0 + lat) / 2)
+    return math.hypot((lon - lon0) * kx, (lat - lat0) * ky)
 
 
 def floor_key(lat, lon):
@@ -242,8 +248,8 @@ for a in wdi["airports"]:
             fail(f"{key} bad woods coordinates {pr['osm_id']}")
             continue
         for q in pts:
-            worst = max(worst, hav(lat0, lon0, q[1], q[0]))
-    ok("woods_within_10km", worst <= 10000 * 1.005 + 5, f"{key} feature {worst:.0f} m from the airport (> 10 km + 0.5 % ellipsoid/sphere tolerance)")
+            worst = max(worst, ell_dist(lat0, lon0, q[1], q[0]))
+    ok("woods_within_10km", worst <= 10000 + 10, f"{key} feature {worst:.1f} m from the airport (> 10 km + 10 m)")
     ok("woods_counts", dict(c) == a["counts"], f"{key} counts per kind")
     wkind.update(c)
 extra_w = set(f for f in os.listdir(wd_dir) if f.endswith(".json.gz")) - wlisted

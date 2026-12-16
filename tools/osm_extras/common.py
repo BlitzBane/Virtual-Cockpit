@@ -55,7 +55,7 @@ def parse_height(v):
                 h = float(m.group(1)) * 0.3048 + float(m.group(2)) * 0.0254
             else:
                 return None
-    if h is None or not (0 < h < 1000):
+    if h is None or not (0.05 <= h < 1000):
         return None
     return round(h, 1)
 
@@ -151,6 +151,7 @@ def woods_kind(tags):
 
 
 def tile_key(lat, lon):
+    lat, lon = round(lat, 6), round(lon, 6)  # tile from the coordinates as written (6 decimals)
     la = min(89, max(-90, math.floor(lat)))
     lo = min(179, max(-180, math.floor(lon)))
     return f"{la}_{lo}"
