@@ -338,6 +338,8 @@ private fun poseOf(n: NavData, typeCode: String?): SpotView.Pose? {
         pitchDeg = n.pitchDeg ?: 0.0, rollDeg = n.rollDeg ?: 0.0,
         onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(typeCode),
         sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
+        vsFpm = n.vsiFpm ?: 0.0, gsKt = n.groundSpeedKt ?: 0.0,
+        approach = n.phase == com.adityaapte.virtualcockpit.navmath.Phase.APPROACH,
     )
 }
 

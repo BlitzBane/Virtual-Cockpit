@@ -82,6 +82,8 @@ object SpotView {
     data class Pose(
         val lat: Double, val lon: Double, val altM: Double, val headingDeg: Double, val pitchDeg: Double, val rollDeg: Double,
         val onGround: Boolean, val shape: Shape, val sunAzDeg: Double, val sunElDeg: Double,
+        /** For the landing gear (navmath GearLogic). */
+        val vsFpm: Double = 0.0, val gsKt: Double = 0.0, val approach: Boolean = false,
     )
 }
 
@@ -323,6 +325,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     // ---------- aircraft (procedural) ----------
     private var aVbo = 0; private var aCount = 0; private var aShape: SpotView.Shape? = null
     private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
+    // Gear alone (the gear-down mesh minus the gear-up one, when it starts with it): animated, not swapped.
+    private var gearOnlyVbo = 0; private var gearOnlyCount = 0; private var gearTopY = 0f
+    private val gearLogic = com.adityaapte.virtualcockpit.navmath.GearLogic()
     private var lightsAt: PlaneMesh.Lights? = null
     @Volatile private var studioGearM: Double? = null
     /** Where the drawn model came from ("procedural" or "asset:models/<class>.obj"), for DIAG. */
@@ -626,14 +631,35 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSky"), sky[0], sky[1], sky[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uHor"), horizon[0], horizon[1], horizon[2])
-        // Gear down below 600 m above the ground (approach / on the runway), up in the climb and cruise.
-        val gearDown = (p.onGround || agl < 600.0) && gVbo != 0
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, if (gearDown) gVbo else aVbo)
-        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
-        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
-        GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
+        // Landing gear by flight state (GearLogic): down on the ground, up ~3 s after lift-off once climbing past
+        // 50 ft, down below 2,000 ft on the approach or slow and descending; 8 s travel. Wheels on the ground =
+        // within 2 m of the drawn ground.
+        val gearPos = gearLogic.update(tS, agl < 2.0, agl * 3.28084, p.vsFpm, p.gsKt, p.approach)
+        val animated = gearOnlyVbo != 0
+        val gearDown = !animated && gearPos > 0.5 && gVbo != 0
         GLES30.glEnable(GLES30.GL_CULL_FACE); GLES30.glCullFace(GLES30.GL_BACK); GLES30.glFrontFace(GLES30.GL_CCW)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, if (gearDown) gCount else aCount)
+        fun drawMesh(vbo: Int, count: Int) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
+            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
+            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
+        }
+        drawMesh(if (gearDown) gVbo else aVbo, if (gearDown) gCount else aCount)
+        if (animated && gearPos > 0.02) {
+            // Retraction: the legs fold up into the wells (scaled towards the top of the gear about its attach height).
+            val gm = FloatArray(16); val gmvp = FloatArray(16)
+            System.arraycopy(model, 0, gm, 0, 16)
+            Matrix.translateM(gm, 0, 0f, gearTopY, 0f)
+            Matrix.scaleM(gm, 0, 1f, gearPos.toFloat().coerceAtLeast(0.05f), 1f)
+            Matrix.translateM(gm, 0, 0f, -gearTopY, 0f)
+            Matrix.multiplyMM(gmvp, 0, vp, 0, gm, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, gmvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, gm, 0)
+            drawMesh(gearOnlyVbo, gearOnlyCount)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
+        }
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisableVertexAttribArray(2)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
@@ -813,6 +839,21 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, up.size * 4, fb(up), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gVbo)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, down.size * 4, fb(down), GLES30.GL_STATIC_DRAW)
+        // Gear-only mesh: when the gear-down mesh is the gear-up one plus extra triangles (bundled *_gear.obj adds
+        // "landing_gear" groups after the airframe; the procedural mesh appends its gear), the extra part animates.
+        val prefix = down.size > up.size && (0 until up.size).all { down[it] == up[it] }
+        gearOnlyCount = 0
+        if (prefix) {
+            val gearOnly = down.copyOfRange(up.size, down.size)
+            if (gearOnlyVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); gearOnlyVbo = x[0] }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gearOnlyVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, gearOnly.size * 4, fb(gearOnly), GLES30.GL_STATIC_DRAW)
+            gearOnlyCount = gearOnly.size / 9
+            var top = -Float.MAX_VALUE; var i = 1
+            while (i < gearOnly.size) { top = maxOf(top, gearOnly[i]); i += 9 }
+            gearTopY = top
+        } else if (gearOnlyVbo != 0) { val x = intArrayOf(gearOnlyVbo); GLES30.glDeleteBuffers(1, x, 0); gearOnlyVbo = 0 }
+        if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "gear mesh ${s}: up=${up.size / 9} down=${down.size / 9} animated=$prefix top=$gearTopY")
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         aCount = up.size / 9; gCount = down.size / 9
         aShape = s

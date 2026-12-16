@@ -307,7 +307,11 @@ object DemoFlights {
         /** Off-runway route from [from] to the gate whose route is closest to [wantM] long (1 km+ preferred). */
         fun routeToGate(from: Int, wantM: Double, runwayA: V, runwayB: V): List<V>? {
             if (gates.isEmpty()) return null
-            val blocked = junctions(runwayA, runwayB).map { it.first }.toSet() - from
+            // Stay off the runway: block its other junctions, but not the ones beside [from] (an exit often has two
+            // nodes within 25 m of the centreline; blocking them cut the route off, smoke 270 at VOMM).
+            val js = junctions(runwayA, runwayB)
+            val alongFrom = js.firstOrNull { it.first == from }?.second
+            val blocked = js.filter { alongFrom == null || abs(it.second - alongFrom) > 150 }.map { it.first }.toSet() - from
             val (dist, prev) = dijkstraAvoiding(from, blocked)
             val best = gates.mapNotNull { g -> val n = graph.nearest(g); if (n < 0 || dist[n] == Double.MAX_VALUE) null else Triple(g, n, dist[n] + (g - graph.nodes[n]).len()) }
                 .filter { (g, n, _) -> (g - graph.nodes[n]).len() < 120 }
@@ -411,9 +415,12 @@ object DemoFlights {
         val decel = 1.8
         val rollM = (v * v - (30 * KT) * (30 * KT)) / (2 * decel)
         val exits = ap.junctions(a, b).filter { it.second > aimM + rollM && it.second < len - 30 }.sortedBy { it.second }
-        val exitNode = exits.firstOrNull() ?: ap.junctions(a, b).maxByOrNull { it.second } ?: return null
+        // The first exit with a route to a gate (some junctions only lead to a hold or another runway).
+        val candidates = exits + ap.junctions(a, b).filter { it.second > aimM + 600 }.sortedByDescending { it.second }
+        var exitNode: Pair<Int, Double>? = null; var toGate: List<V>? = null
+        for (c in candidates) { val r = ap.routeToGate(c.first, 1400.0, a, b); if (r != null) { exitNode = c; toGate = r; break } }
+        if (exitNode == null || toGate == null) return null
         val onRwy = a + unit(hdg) * (exitNode.second - 80)
-        val toGate = ap.routeToGate(exitNode.first, 1400.0, a, b) ?: return null
         val taxiIn = smooth(listOf(onRwy) + toGate)
         val legs = listOf(
             Leg(listOf(start, touch), v, fieldM + (6 * 1852.0 + aimM) * tan3 - eyeM, fieldM, 1.0, 1.0, glide = true, pitchDeg = 2.5),
