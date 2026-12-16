@@ -52,8 +52,8 @@ fun TabletopControls(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Readouts
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Readouts (a little taller than the key rows: three lines of text)
+        Row(Modifier.fillMaxWidth().weight(1.25f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Readout("GS", nav.groundSpeedKt?.let { "${it.roundToInt()}" }, "KT", Modifier.weight(1f))
             val altUnit = when (nav.altitudeSource) {
                 AltitudeSource.BARO -> "FT BARO"
@@ -127,16 +127,19 @@ private fun Readout(title: String, value: String?, unit: String, modifier: Modif
         contentAlignment = Alignment.Center
     ) {
         val v = value ?: "---"
-        val byWidth = (maxWidth.value / (v.length.coerceAtLeast(2) * 0.62f))
-        val byHeight = maxHeight.value * 0.42f
-        val big = minOf(AvType.displayS.value, byWidth, byHeight).coerceAtLeast(10f)
-        val small = minOf(AvType.base.value, maxHeight.value * 0.2f).coerceAtLeast(8f)
+        // Sizes in sp grow with the system font scale: divide it out so three lines always fit the tile height
+        // (the unit line was still cut in the shorter tabletop tiles, Fold test build 275).
+        val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val byWidth = maxWidth.value / (v.length.coerceAtLeast(2) * 0.62f) / fs
+        val byHeight = maxHeight.value * 0.34f / fs
+        val big = minOf(AvType.displayS.value, byWidth, byHeight).coerceAtLeast(9f)
+        val small = minOf(AvType.base.value, maxHeight.value * 0.16f / fs).coerceAtLeast(7f)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(title, color = Av.dim, fontSize = small.sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+            Text(title, color = Av.dim, fontSize = small.sp, lineHeight = (small * 1.15f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(v, color = if (value == null) Av.red else color,
                 fontSize = big.sp, lineHeight = (big * 1.1f).sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            Text(unit, color = Av.dim, fontSize = (small * 0.9f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+            Text(unit, color = Av.dim, fontSize = (small * 0.9f).sp, lineHeight = (small * 1.05f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
