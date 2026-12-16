@@ -285,6 +285,14 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 else -> listOf(0)
             }
         }
+        // A layout change (unfold, tabletop) can bring two 3D views on screen at once: keep the first, as drawn, and
+        // give the other a 2D view in the state too, so the pill names what is shown (tabletop read "HUD | SPOT | MAP"
+        // over a PFD, Fold test build 276).
+        LaunchedEffect(visiblePanes, s.deck, s.rightDeck, s.pane3, s.pane4, hudPfd) {
+            val p = deck.panes()
+            val first = visiblePanes.firstOrNull { it in p.indices && is3dPane(p[it]) } ?: return@LaunchedEffect
+            deck.keepOneGl(first, visiblePanes, ::is3dPane)
+        }
         // A pick from the pill: the newest 3D view wins and the other 3D pane falls back to a 2D view.
         fun pick(i: Int, d: DeckMode) {
             val prev = deck.panes().getOrNull(i)
