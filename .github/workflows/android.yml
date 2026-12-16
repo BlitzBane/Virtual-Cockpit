@@ -88,40 +88,57 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # Publish the debug APK as a pre-release (one per build) so it can be
-      # downloaded without a GitHub sign-in. Skipped for pull_request events.
-      - name: Publish debug pre-release
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk virtual-cockpit-debug.apk
-          gh release create "debug-build-${{ github.run_number }}" virtual-cockpit-debug.apk \
-            --prerelease \
-            --target "${{ github.sha }}" \
-            --title "Debug build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
-            --notes "Debug APK built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Installs as a separate app (package suffix .debug) next to the Play version. Not for Play upload."
-
       # Unsigned release bundle for Play. It is signed on Aditya's PC with the upload key
-      # (jarsigner), so the key never touches CI. Runs after the debug publish so a release
-      # build problem never blocks the debug APK.
+      # (jarsigner), so the key never touches CI.
       - name: Build unsigned release bundle
         run: ./gradlew --no-daemon --stacktrace bundleRelease
 
-      - name: Attach release bundle
-        if: github.event_name != 'pull_request'
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-cockpit-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  # Publishing is its own job so a GitHub API hiccup (403 rate limit) can be retried with
+  # "re-run failed jobs" without rebuilding: it only downloads the artifacts and creates the
+  # pre-release debug-build-N (downloadable without a GitHub sign-in).
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: virtual-cockpit-debug-apk
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: virtual-cockpit-release-aab
+          path: aab
+      - name: Publish debug pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: debug-build-${{ github.run_number }}
+          REPO: ${{ github.repository }}
         run: |
-          cp app/build/outputs/bundle/release/app-release.aab virtual-cockpit-release-unsigned.aab
-          ls -la virtual-cockpit-release-unsigned.aab
-          gh release upload "debug-build-${{ github.run_number }}" virtual-cockpit-release-unsigned.aab
+          cp apk/app-debug.apk virtual-cockpit-debug.apk
+          cp aab/app-release.aab virtual-cockpit-release-unsigned.aab
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --prerelease --target "${{ github.sha }}" \
+              --title "Debug build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
+              --notes "Debug APK built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Installs as a separate test app next to the Play version. Not for Play upload. The .aab is the unsigned release bundle for Play (sign on the PC)."
+          fi
+          gh release upload "$TAG" virtual-cockpit-debug.apk virtual-cockpit-release-unsigned.aab --clobber --repo "$REPO"
 
   # Emulator smoke test of the debug APK just published: screenshots of the screens under test in
   # cover-like and unfolded-like sizes, both shells, attached to a pre-release smoke-<run>
   # (tools/smoke/run.sh). Never blocks the build: the APK is already published.
   smoke:
-    needs: build
+    needs: publish
     if: github.event_name == 'push' && startsWith(github.ref_name, 'claude/')
     runs-on: ubuntu-latest
     permissions:
