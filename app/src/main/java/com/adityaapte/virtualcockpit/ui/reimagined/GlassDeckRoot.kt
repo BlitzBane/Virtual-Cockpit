@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -81,6 +82,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         mutableStateOf(runCatching { SpotView.Cam.valueOf(prefs.getString("spot_cam", "CHASE")!!) }.getOrDefault(SpotView.Cam.CHASE))
     }
     var pfdControls by remember { mutableStateOf(false) }
+    val demoScope = rememberCoroutineScope()
     // HUD deck shows either the optical HUD or the instruments (PFD), switched in place (Aditya, 16 Dec: a
     // toggle instead of a separate Instruments tab). Kept across launches.
     var hudPfd by remember { mutableStateOf(prefs.getBoolean("hud_pfd", false)) }
@@ -284,6 +286,16 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 onPick = { tile ->
                     when (tile) {
                         DrawerTile.DEMO -> { deck.closeDrawer(); if (navUi.isDemo) flight.stopDemo() else flight.startDemo() }
+                        // Ground and approach demos at the plan's airport (3D, PAPI, taxi checks), as in the PFD controls.
+                        DrawerTile.GROUND_DEMO, DrawerTile.APPROACH_DEMO -> {
+                            deck.closeDrawer()
+                            if (navUi.isDemo) flight.stopDemo()
+                            demoScope.launch {
+                                val msg = GroundDemo.start(ctx, flight, navUi, approach = tile == DrawerTile.APPROACH_DEMO)
+                                    ?: "No airport found: pick a flight on PLAN"
+                                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         DrawerTile.LOCK -> deck.lock()
                         else -> tile.sheet?.let(open)
                     }
@@ -374,11 +386,19 @@ private fun DualDeck(
             val leftFull = full == 1
             if (leftFull) left(Modifier.fillMaxSize()) else right(Modifier.fillMaxSize())
             // Upper edge, under the HUD/PFD switch: mid-edge sat on the HUD altitude readout (smoke 260).
-            Box(Modifier.align(if (leftFull) Alignment.TopEnd else Alignment.TopStart)
-                .padding(start = 6.dp, end = 6.dp, top = 84.dp).size(32.dp, 72.dp).glass(GlassShapes.pill, GlassElevation.E2)
+            // Solid, high-contrast tab (the glass one was nearly invisible on the map and in landscape, build 261).
+            Column(Modifier.align(if (leftFull) Alignment.TopEnd else Alignment.TopStart)
+                .padding(start = 6.dp, end = 6.dp, top = 84.dp).width(44.dp).heightIn(min = 88.dp)
+                .clip(GlassShapes.pill).background(G.t.ink.copy(alpha = 0.92f))
+                .border(1.5.dp, Color.Black.copy(alpha = 0.35f), GlassShapes.pill)
+                .semantics(mergeDescendants = true) { contentDescription = "Back to split screen"; role = androidx.compose.ui.semantics.Role.Button }
                 .clickable { setFull(0); scope.launch { frac.snapTo(if (leftFull) 0.67f else 0.33f); frac.animateTo(0.5f, spec) } }
-                .semantics { contentDescription = "Back to split screen" }, contentAlignment = Alignment.Center
-            ) { Text(if (leftFull) "‹" else "›", color = G.t.ink, style = GlassType.capsule) }
+                .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(if (leftFull) "◀" else "▶", color = Color.Black, style = GlassType.capsule)
+                Text("SPLIT", color = Color.Black, style = GlassType.capsule.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            }
             return@BoxWithConstraints
         }
         Row(Modifier.fillMaxSize()) {
@@ -423,7 +443,7 @@ enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
     FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
     TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
     RECORDER("Recorder", ActiveSheet.Recorder), SCENERY("Scenery", ActiveSheet.Satellite),
-    QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), LOCK("Lock", null),
+    QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), GROUND_DEMO("Ground demo", null), APPROACH_DEMO("Approach demo", null), LOCK("Lock", null),
     OFFLINE("Offline maps", ActiveSheet.OfflineMaps), SETTINGS("Settings", ActiveSheet.Settings),
 }
 
@@ -442,7 +462,7 @@ private fun DeckDrawer(isDemo: Boolean, onPick: (DrawerTile) -> Unit, onDismiss:
             LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 340.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(DrawerTile.entries) { tile ->
-                    val label = if (tile == DrawerTile.DEMO && isDemo) "Stop demo" else tile.label
+                    val label = if (tile == DrawerTile.DEMO && isDemo) "Stop demo" else if (tile == DrawerTile.DEMO) "Cruise demo" else tile.label
                     Box(Modifier.heightIn(min = 56.dp).glass(GlassShapes.chip, GlassElevation.E1).clickable { onPick(tile) }
                         .semantics { contentDescription = label }.padding(8.dp), contentAlignment = Alignment.Center) {
                         Text(label, style = GlassType.capsule, color = t.ink)
@@ -485,13 +505,8 @@ private fun DeckMode.is3d() = this == DeckMode.HUD || this == DeckMode.SPOT
 @Composable
 private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Boolean?, onDeclutter: () -> Unit, modifier: Modifier = Modifier) {
     val t = G.t
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (declutter != null) Box(
-            Modifier.heightIn(min = 40.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { onDeclutter() }
-                .semantics { contentDescription = if (declutter) "Show full HUD" else "Declutter HUD" }
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(if (declutter) "FULL" else "DECLUTTER", style = GlassType.capsule, color = t.inkDim) }
+    // A column, not a row: side by side it reached the heading box on the cover and in the split (build 261).
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         Row(Modifier.glass(GlassShapes.pill, GlassElevation.E2).padding(3.dp)) {
             listOf(false to "HUD", true to "PFD").forEach { (v, label) ->
                 val on = v == pfd
@@ -504,5 +519,11 @@ private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Bool
                 ) { Text(label, style = GlassType.capsule, color = if (on) t.ink else t.inkDim) }
             }
         }
+        if (declutter != null) Box(
+            Modifier.heightIn(min = 40.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { onDeclutter() }
+                .semantics { contentDescription = if (declutter) "Show full HUD" else "Declutter HUD" }
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) { Text(if (declutter) "FULL" else "DECLUTTER", style = GlassType.capsule, color = t.inkDim) }
     }
 }
