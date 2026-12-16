@@ -103,7 +103,7 @@ class DemoFlightsTest {
         assertEquals(0.0, last.gsMps, 1e-9)
         assertTrue("parked at a gate", last.lat > ll(0.0, 440.0).first)
         val ph = phases(tr)
-        assertEquals(Phase.LANDED, ph[ph.indexOf(Phase.LANDED)])
+        assertTrue("landed then parked: $ph", ph.takeLast(3) == listOf(Phase.LANDED, Phase.TAXI, Phase.PARKED))
         assertTrue(ph.first() == Phase.APPROACH || ph.first() == Phase.DESCENT)
     }
 }

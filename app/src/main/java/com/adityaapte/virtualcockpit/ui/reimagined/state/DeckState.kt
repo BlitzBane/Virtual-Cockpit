@@ -95,6 +95,25 @@ class DeckController(initial: DeckUiState = DeckUiState()) {
         p[i] = d
         state = state.copy(lens = Lens.FLY, deck = p[0], rightDeck = p[1], pane3 = p[2], pane4 = p[3])
     }
+    /**
+     * One GL (3D) view on screen at a time. Keeps pane [keep], the user's newest pick, and turns every other 3D pane
+     * among [visible] into a 2D view: the view [keep] showed before ([prev]) if that is free and 2D, else the first
+     * free one. The renderer used to blank the newer pane silently, so the pill read "SPOT | HUD" over a MAP
+     * (Fold test build 271).
+     */
+    fun keepOneGl(keep: Int, visible: List<Int>, is3d: (DeckMode) -> Boolean, prev: DeckMode? = null) {
+        val p = panes().toMutableList()
+        if (keep !in p.indices || !is3d(p[keep])) return
+        var changed = false
+        for (k in visible) if (k != keep && k in p.indices && is3d(p[k])) {
+            p[k] = prev?.takeIf { !is3d(it) && it !in p } ?: FREE_2D.firstOrNull { it !in p } ?: DeckMode.MAP
+            changed = true
+        }
+        if (changed) state = state.copy(deck = p[0], rightDeck = p[1], pane3 = p[2], pane4 = p[3])
+    }
+    private companion object {
+        val FREE_2D = listOf(DeckMode.MAP, DeckMode.PFD, DeckMode.CHARTS, DeckMode.FMS, DeckMode.TAXI)
+    }
     fun swapDecks() { state = state.copy(deck = state.rightDeck, rightDeck = state.deck) }
     fun open(sheet: ActiveSheet, detent: SheetDetent = sheet.defaultDetent()) {
         if (state.locked) return
@@ -146,6 +165,7 @@ class DeckController(initial: DeckUiState = DeckUiState()) {
 enum class FlightPhase(val label: String, val airborne: Boolean) {
     PREFLIGHT("PREFLIGHT", false), TAXI("TAXI", false), TAKEOFF("TAKEOFF", true), CLIMB("CLIMB", true),
     CRUISE("CRUISE", true), DESCENT("DESCENT", true), APPROACH("APPROACH", true), LANDED("LANDED", false),
+    PARKED("PARKED", false),
     REPLAY("REPLAY", false),
 }
 

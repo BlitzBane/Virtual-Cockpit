@@ -425,7 +425,7 @@ object DemoFlights {
         val legs = listOf(
             Leg(listOf(start, touch), v, fieldM + (6 * 1852.0 + aimM) * tan3 - eyeM, fieldM, 1.0, 1.0, glide = true, pitchDeg = 2.5),
             Leg(listOf(touch, onRwy), v, null, null, accel = 0.0, decel = decel, curveLimit = false),
-            Leg(taxiIn, TAXI_KT * KT, null, null, accel = 0.6, decel = 0.9, stopAtEndS = 15.0),
+            Leg(taxiIn, TAXI_KT * KT, null, null, accel = 0.6, decel = 0.9, stopAtEndS = 75.0),
         )
         return build("Landing and taxi in", ap.frame, fieldM, legs, v, 0.0, wind,
             "3 deg approach, roll-out, exit at %.0f m, taxi to gate".format(exitNode.second))

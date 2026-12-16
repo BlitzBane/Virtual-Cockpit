@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -136,7 +137,9 @@ fun SpotPane(
         }
     }
 
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
+        // A quad or tabletop pane: 132 dp up put the credit over the HUD speed box (Fold test build 271).
+        val smallPane = !showChrome && maxHeight < 480.dp
         AndroidView(
             factory = { c ->
                 GLSurfaceView(c).apply {
@@ -303,9 +306,9 @@ fun SpotPane(
             maxLines = 2,
             // Bottom left, clear of the ☰ pane pill (standard) or above the command pill (Glass Deck). Top right
             // covered the HUD heading tape in Glass Deck (Fold test, build 225); above the HUD source strip (96 dp, build 237).
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 132.dp)
-                .widthIn(max = if (showChrome) 520.dp else 280.dp).clip(RoundedCornerShape(AvRadius.xs))
+            modifier = Modifier.align(if (smallPane) Alignment.BottomCenter else Alignment.BottomStart)
+                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = when { showChrome -> 36.dp; smallPane -> 4.dp; else -> 132.dp })
+                .widthIn(max = when { showChrome -> 520.dp; smallPane -> maxOf(200.dp, maxWidth * 0.5f); else -> 280.dp }).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }

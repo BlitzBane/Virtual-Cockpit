@@ -26,7 +26,9 @@ class PhaseMachineTest {
     @Test fun wholeFlightGoesThroughEveryPhaseOnce() {
         val s = Sim()
         s.runConst(30, 0.0, 0.0, 50.0)                              // parked
-        s.runConst(120, 15.0, 0.0, 50.0)                            // taxi out
+        s.runConst(60, 15.0, 0.0, 50.0)                             // taxi out
+        s.runConst(40, 0.0, 0.0, 50.0)                              // hold short: still TAXI
+        s.runConst(20, 15.0, 0.0, 50.0)                             // line up
         s.run(30, { 20.0 + it * 5.0 }, { 0.0 }, { 50.0 })           // roll to 165 kt
         s.run(600, { 250.0 }, { 2000.0 }, { 50.0 + it * 33.0 })     // climb
         s.runConst(1200, 450.0, 0.0, 35000.0)                       // cruise
@@ -34,10 +36,10 @@ class PhaseMachineTest {
         s.run(300, { 180.0 }, { -800.0 }, { 3900.0 - it * 12.0 })   // approach
         s.run(20, { 135.0 - it * 5.0 }, { 0.0 }, { 50.0 })          // rollout
         s.runConst(120, 15.0, 0.0, 50.0)                            // taxi in
-        s.runConst(30, 0.0, 0.0, 50.0)                              // parked
+        s.runConst(70, 0.0, 0.0, 50.0)                              // parked at the stand
         assertEquals(
             listOf(Phase.PREFLIGHT, Phase.TAXI, Phase.TAKEOFF, Phase.CLIMB, Phase.CRUISE, Phase.DESCENT,
-                Phase.APPROACH, Phase.LANDED, Phase.TAXI, Phase.PREFLIGHT),
+                Phase.APPROACH, Phase.LANDED, Phase.TAXI, Phase.PARKED),
             s.seen
         )
     }
@@ -58,12 +60,12 @@ class PhaseMachineTest {
             s.run(60, { 150.0 }, { 2000.0 }, { 50.0 + it * 33.0 })  // climb 60 s
             // teleport back to the runway start, parked
         }
-        s.runConst(30, 0.0, 0.0, 50.0)
-        // Climb -> stopped at once: LANDED, then PREFLIGHT after 15 s slow, then TAKEOFF again.
+        s.runConst(90, 0.0, 0.0, 50.0)
+        // Climb -> stopped at once: LANDED, TAXI after 15 s slow, PARKED after 60 s more.
         // 10 s parked is shorter than the 15 s LANDED hold, so the second roll starts from LANDED.
         assertEquals(listOf(Phase.PREFLIGHT, Phase.TAXI, Phase.TAKEOFF, Phase.CLIMB, Phase.LANDED,
-            Phase.TAKEOFF, Phase.CLIMB, Phase.LANDED, Phase.PREFLIGHT), s.seen)
-        assertEquals(Phase.PREFLIGHT, s.m.phase)
+            Phase.TAKEOFF, Phase.CLIMB, Phase.LANDED, Phase.TAXI, Phase.PARKED), s.seen)
+        assertEquals(Phase.PARKED, s.m.phase)
         assertTrue(s.seen.count { it == Phase.TAKEOFF } == 2)
     }
 

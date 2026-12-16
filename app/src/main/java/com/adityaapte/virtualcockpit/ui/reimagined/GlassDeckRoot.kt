@@ -25,6 +25,7 @@ import com.adityaapte.virtualcockpit.navForUi
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -93,7 +94,15 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     // HUD deck shows either the optical HUD or the instruments (PFD), switched in place (Aditya, 16 Dec: a
     // toggle instead of a separate Instruments tab). Kept across launches.
     var hudPfd by remember { mutableStateOf(prefs.getBoolean("hud_pfd", false)) }
-    val setHudPfd: (Boolean) -> Unit = { hudPfd = it; prefs.edit().putBoolean("hud_pfd", it).apply() }
+    // Pane indices on screen now (set by the layout below): the one-3D-view rule only looks at these.
+    var visiblePanes by remember { mutableStateOf(listOf(0)) }
+    val setHudPfd: (Boolean) -> Unit = {
+        hudPfd = it; prefs.edit().putBoolean("hud_pfd", it).apply()
+        // HUD back to the 3D view while SPOT shows in another pane: the HUD wins, as for a fresh pick.
+        if (!it) deck.panes().indexOf(DeckMode.HUD).takeIf { i -> i >= 0 }?.let { i ->
+            deck.keepOneGl(i, visiblePanes, { d -> d == DeckMode.SPOT || d == DeckMode.HUD }, DeckMode.MAP)
+        }
+    }
 
     // Back: sheet -> drawer -> lens -> legacy double-back exit (copy verbatim).
     var lastBackMs by remember { mutableLongStateOf(0L) }
@@ -183,7 +192,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     }
 
     val open: (ActiveSheet) -> Unit = { deck.open(it) }
-    val world: @Composable (DeckMode, Modifier) -> Unit = { mode, m ->
+    val world: @Composable (DeckMode, Modifier) -> Unit = { mode, m0 ->
+        // Every pane clips its drawing: the HUD horizon (drawn across max(w, h)) ran into the neighbouring
+        // tabletop pane (Fold test build 271).
+        val m = m0.clipToBounds()
         when (mode) {
             DeckMode.HUD -> if (hudPfd) Box(m.background(canvasBrush())) {
                 PfdCanvas(nav = navUi, modifier = Modifier.fillMaxSize(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
@@ -255,7 +267,22 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
         val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
-        SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
+        SideEffect {
+            dual = layout == FlyLayout.SIDE_BY_SIDE
+            visiblePanes = when {
+                s.lens != Lens.FLY -> listOf(0)
+                layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf(0, 1, 2, 3)
+                layout == FlyLayout.SIDE_BY_SIDE -> listOf(0, 1)
+                layout == FlyLayout.TABLETOP -> listOf(0, 1, 3)
+                else -> listOf(0)
+            }
+        }
+        // A pick from the pill: the newest 3D view wins and the other 3D pane falls back to a 2D view.
+        fun pick(i: Int, d: DeckMode) {
+            val prev = deck.panes().getOrNull(i)
+            when (i) { 0 -> deck.selectDeck(d); 1 -> deck.selectRightDeck(d); else -> deck.selectPane(i, d) }
+            deck.keepOneGl(i, visiblePanes, ::is3dPane, prev)
+        }
         if (com.adityaapte.virtualcockpit.BuildConfig.DEBUG) LaunchedEffect(layout, maxWidth, maxHeight) {
             android.util.Log.i("VCSmoke", "glass layout=$layout w=$maxWidth h=$maxHeight compactLand=$compactLand lens=${s.lens} deck=${s.deck}/${s.rightDeck}")
         }
@@ -320,7 +347,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 val vertical = compactLand
                 CommandPill(
                     nav = navUi, phase = phase, lens = s.lens, deck = s.deck, recording = navUi.recording, vertical = vertical,
-                    onLens = { deck.selectLens(it) }, onDeck = { deck.selectDeck(it) },
+                    onLens = { deck.selectLens(it) }, onDeck = { pick(0, it) },
                     onRec = { open(ActiveSheet.Recorder) }, onDrawer = { deck.toggleDrawer() },
                     onLock = { deck.lock() }, onDemo = {
                         if (navUi.isDemo) flight.stopDemo()
@@ -332,14 +359,14 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     },
                     onSettings = { open(ActiveSheet.Settings) },
                     rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE) s.rightDeck else null,
-                    onRightDeck = { deck.selectRightDeck(it) },
+                    onRightDeck = { pick(1, it) },
                     panes = when {
                         layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf("TOP LEFT" to s.deck, "TOP RIGHT" to s.rightDeck,
                             "BOTTOM LEFT" to s.pane3, "BOTTOM RIGHT" to s.pane4)
                         layout == FlyLayout.TABLETOP -> listOf("TOP LEFT" to s.deck, "TOP RIGHT" to s.rightDeck, "TABLE" to s.pane4)
                         else -> null
                     },
-                    onPane = { i, d -> deck.selectPane(if (layout == FlyLayout.TABLETOP && i == 2) 3 else i, d) },
+                    onPane = { i, d -> pick(if (layout == FlyLayout.TABLETOP && i == 2) 3 else i, d) },
                     quad = if (layout == FlyLayout.SIDE_BY_SIDE) quad else null,
                     onQuad = setQuad,
                     modifier = if (vertical) Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)

@@ -204,8 +204,9 @@ private fun three(d: Double): String = (((d.roundToInt() % 360) + 360) % 360).le
 private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, inset: HsiInset?) {
     drawRect(Dark, Offset.Zero, size)
     // Keep the instrument's proportions: a wide tabletop pane gets a centred PFD instead of a
-    // stretched one, and a very tall pane does not spread the tapes and arc apart.
-    val W = min(size.width, size.height * 1.3f)
+    // stretched one, and a very tall pane does not spread the tapes and arc apart. Up to 1.6:1 fills the pane
+    // (1.3 letterboxed a quad pane on the unfolded Fold, build 271); the sizes follow the height (u) anyway.
+    val W = min(size.width, size.height * 1.6f)
     val H = min(size.height, W * 1.8f)
     val ox = (size.width - W) / 2f
     val oy = 0f // top-aligned: the top strip sits right under the annunciators
@@ -346,7 +347,7 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         gs == null -> "NO FIX"
         machine != null -> when (machine) {
             com.adityaapte.virtualcockpit.navmath.Phase.PREFLIGHT, com.adityaapte.virtualcockpit.navmath.Phase.TAXI,
-            com.adityaapte.virtualcockpit.navmath.Phase.LANDED -> if (nav.landingRoll) "LANDING" else "GROUND"
+            com.adityaapte.virtualcockpit.navmath.Phase.LANDED, com.adityaapte.virtualcockpit.navmath.Phase.PARKED -> if (nav.landingRoll) "LANDING" else "GROUND"
             else -> machine.name
         }
         gs < 40.0 -> "GROUND"

@@ -2,7 +2,9 @@ package com.adityaapte.virtualcockpit.navmath
 
 /** Flight phase shown on the Glass Deck pill and used for automatic pane switching. */
 enum class Phase(val airborne: Boolean) {
-    PREFLIGHT(false), TAXI(false), TAKEOFF(true), CLIMB(true), CRUISE(true), DESCENT(true), APPROACH(true), LANDED(false)
+    PREFLIGHT(false), TAXI(false), TAKEOFF(true), CLIMB(true), CRUISE(true), DESCENT(true), APPROACH(true), LANDED(false),
+    /** Stopped at the stand after a landing in this session. */
+    PARKED(false)
 }
 
 /**
@@ -29,8 +31,10 @@ class PhaseMachine(
     private var refAltFt: Double? = null
     /** LANDED and already slowed below [slowKt]: a new roll above [rollKt] is a take-off, not the rollout. */
     private var slowedSinceLanding = false
+    /** A landing happened since the last take-off or reset: a long stop after it is PARKED, not PREFLIGHT. */
+    private var landedThisFlight = false
 
-    fun reset() { phase = null; since.clear(); refAltFt = null; slowedSinceLanding = false }
+    fun reset() { phase = null; since.clear(); refAltFt = null; slowedSinceLanding = false; landedThisFlight = false }
 
     private fun held(key: String, cond: Boolean, t: Double, s: Double): Boolean {
         if (!cond) { since.remove(key); return false }
@@ -58,14 +62,16 @@ class PhaseMachine(
 
         // Evaluate every timer of the current state each sample, so none keeps a stale start time.
         val next: Phase? = when (cur) {
-            Phase.PREFLIGHT, Phase.TAXI -> {
+            Phase.PREFLIGHT, Phase.TAXI, Phase.PARKED -> {
                 val roll = held("roll", gsKt >= rollKt, t, 3.0)
                 val move = held("move", gsKt >= 3.0, t, 5.0)
-                val park = held("park", gsKt < 3.0, t, 15.0)
+                // A hold-short or runway-crossing stop is TAXI; only a long stop is parked (was 15 s,
+                // which turned a hold-short into PREFLIGHT on the Fold).
+                val park = held("park", gsKt < 3.0, t, PARK_HOLD_S)
                 when {
                     roll -> Phase.TAKEOFF
-                    cur == Phase.PREFLIGHT && move -> Phase.TAXI
-                    cur == Phase.TAXI && park -> Phase.PREFLIGHT
+                    cur != Phase.TAXI && move -> Phase.TAXI
+                    cur == Phase.TAXI && park -> if (landedThisFlight) Phase.PARKED else Phase.PREFLIGHT
                     else -> null
                 }
             }
@@ -81,7 +87,7 @@ class PhaseMachine(
                     up -> classify(gsKt, vs, altFt, approaching).takeIf { it.airborne } ?: Phase.CRUISE
                     roll -> Phase.TAKEOFF
                     climb -> Phase.CLIMB
-                    slow -> if (gsKt < 3.0) Phase.PREFLIGHT else Phase.TAXI
+                    slow -> Phase.TAXI
                     else -> null
                 }
             }
@@ -119,8 +125,15 @@ class PhaseMachine(
         phase = next
         since.clear()
         if (next == Phase.TAKEOFF || next == Phase.LANDED) refAltFt = altFt
+        if (next == Phase.LANDED) landedThisFlight = true
+        if (next == Phase.TAKEOFF) landedThisFlight = false
         slowedSinceLanding = false
         return prev to next
+    }
+
+    companion object {
+        /** Seconds stopped before TAXI becomes PREFLIGHT/PARKED. */
+        const val PARK_HOLD_S = 60.0
     }
 
     /** Best guess with no history (start-up, after a reset). */
