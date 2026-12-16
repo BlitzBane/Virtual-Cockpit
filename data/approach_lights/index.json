@@ -1,0 +1,112 @@
+{
+ "schema": "vc.approach_lights.index.v1",
+ "coordinate_frame": {
+  "x_m": "along the extended runway centre line, measured from the landing threshold; negative = before the threshold (in the approach), positive = on the runway",
+  "y_m": "lateral offset from the extended centre line; positive = to the RIGHT of an aircraft on final approach",
+  "z_m": "height above the horizontal plane through the threshold. 0 = the ideal horizontal light plane (Order 6850.2C ch.2, Annex 14 5.3.4.6/5.3.4.13/5.3.4.29); real station heights are site-specific and not modelled",
+  "units": "metres; FAA/UFC feet and inches converted with 1 ft = 0.3048 m, 1 in = 0.0254 m, rounded to 3 decimals",
+  "sequence_index": "for sequenced flashers: 0 = first to flash (the outermost light), increasing toward the threshold; null for steady lights and for flashing lights outside the sequence"
+ },
+ "systems": [
+  {
+   "id": "alsf_2",
+   "file": "alsf_2.json",
+   "system": "ALSF-2",
+   "authority": "FAA",
+   "lights": 262,
+   "length_m": 731.52,
+   "fully_verified": false,
+   "unverified_items": 3
+  },
+  {
+   "id": "ssalr",
+   "file": "ssalr.json",
+   "system": "SSALR",
+   "authority": "FAA",
+   "lights": 68,
+   "length_m": 731.52,
+   "fully_verified": false,
+   "unverified_items": 1
+  },
+  {
+   "id": "malsr",
+   "file": "malsr.json",
+   "system": "MALSR",
+   "authority": "FAA",
+   "lights": 68,
+   "length_m": 731.52,
+   "fully_verified": false,
+   "unverified_items": 1
+  },
+  {
+   "id": "malsf",
+   "file": "malsf.json",
+   "system": "MALSF",
+   "authority": "FAA",
+   "lights": 66,
+   "length_m": 426.72,
+   "fully_verified": false,
+   "unverified_items": 1
+  },
+  {
+   "id": "odals",
+   "file": "odals.json",
+   "system": "ODALS",
+   "authority": "FAA",
+   "lights": 7,
+   "length_m": 457.2,
+   "fully_verified": false,
+   "unverified_items": 2
+  },
+  {
+   "id": "alsf_1",
+   "file": "alsf_1.json",
+   "system": "ALSF-1",
+   "authority": "US DoD (UFC)",
+   "lights": 203,
+   "length_m": 914.4,
+   "fully_verified": false,
+   "unverified_items": 2
+  },
+  {
+   "id": "icao_simple",
+   "file": "icao_simple.json",
+   "system": "ICAO simple approach lighting system",
+   "authority": "ICAO",
+   "lights": 19,
+   "length_m": 420.0,
+   "fully_verified": false,
+   "unverified_items": 3
+  },
+  {
+   "id": "icao_cat_1",
+   "file": "icao_cat_1.json",
+   "system": "ICAO precision approach category I lighting system",
+   "authority": "ICAO",
+   "lights": 190,
+   "length_m": 900.0,
+   "fully_verified": false,
+   "unverified_items": 3
+  },
+  {
+   "id": "icao_cat_1_distance_coded",
+   "file": "icao_cat_1_distance_coded.json",
+   "system": "ICAO precision approach category I lighting system (distance-coded single sources)",
+   "authority": "ICAO",
+   "lights": 134,
+   "length_m": 900.0,
+   "fully_verified": false,
+   "unverified_items": 2
+  },
+  {
+   "id": "icao_cat_2_3",
+   "file": "icao_cat_2_3.json",
+   "system": "ICAO precision approach category II and III lighting system",
+   "authority": "ICAO",
+   "lights": 238,
+   "length_m": 900.0,
+   "fully_verified": false,
+   "unverified_items": 5
+  }
+ ]
+}

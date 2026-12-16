@@ -19,6 +19,7 @@
  },
  "lod_rules": {
   "lod0_max_tris": 1500,
+  "prop_lod0_max_tris": 300,
   "tree_lod0_max_tris": 300,
   "lod1_max_fraction_of_lod0": 0.25
  },
@@ -31,9 +32,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "radar",
-    "radome",
-    "atc"
+    "man_made=tower",
+    "tower:type=radar"
    ],
    "lod0": {
     "path": "airport/atc_radar_dome_lod0.glb",
@@ -57,7 +57,18 @@
    "emissive_regions": [
     "lamp_red"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "radar",
+    "radome",
+    "atc"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 750,
+   "tris_lod1": 84,
+   "bytes": 51144
   },
   {
    "id": "cargo_shed",
@@ -67,8 +78,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "cargo",
-    "warehouse"
+    "building=warehouse"
    ],
    "lod0": {
     "path": "airport/cargo_shed_lod0.glb",
@@ -95,7 +105,17 @@
    "height_m": 11.575,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "cargo",
+    "warehouse"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 276,
+   "tris_lod1": 32,
+   "bytes": 23732
   },
   {
    "id": "control_tower_a",
@@ -105,9 +125,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "tower",
-    "atc",
-    "obstruction_light"
+    "aeroway=tower"
    ],
    "lod0": {
     "path": "airport/control_tower_a_lod0.glb",
@@ -131,7 +149,18 @@
    "emissive_regions": [
     "lamp_red"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "tower",
+    "atc",
+    "obstruction_light"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 492,
+   "tris_lod1": 68,
+   "bytes": 31120
   },
   {
    "id": "control_tower_b",
@@ -141,9 +170,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "tower",
-    "atc",
-    "obstruction_light"
+    "aeroway=tower"
    ],
    "lod0": {
     "path": "airport/control_tower_b_lod0.glb",
@@ -167,7 +194,18 @@
    "emissive_regions": [
     "lamp_red"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "tower",
+    "atc",
+    "obstruction_light"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 518,
+   "tris_lod1": 88,
+   "bytes": 32008
   },
   {
    "id": "fuel_farm_tank",
@@ -177,9 +215,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "fuel",
-    "tank",
-    "industrial"
+    "man_made=storage_tank"
    ],
    "lod0": {
     "path": "airport/fuel_farm_tank_lod0.glb",
@@ -206,7 +242,18 @@
    "height_m": 13.6,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "fuel",
+    "tank",
+    "industrial"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 695,
+   "tris_lod1": 70,
+   "bytes": 49328
   },
   {
    "id": "hangar_large",
@@ -216,9 +263,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "hangar",
-    "widebody",
-    "mro"
+    "aeroway=hangar",
+    "building=hangar"
    ],
    "lod0": {
     "path": "airport/hangar_large_lod0.glb",
@@ -245,7 +291,18 @@
    "height_m": 28.0,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "hangar",
+    "widebody",
+    "mro"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 578,
+   "tris_lod1": 32,
+   "bytes": 44076
   },
   {
    "id": "hangar_small",
@@ -255,8 +312,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "hangar",
-    "ga"
+    "aeroway=hangar",
+    "building=hangar"
    ],
    "lod0": {
     "path": "airport/hangar_small_lod0.glb",
@@ -283,7 +340,17 @@
    "height_m": 10.116,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "hangar",
+    "ga"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 202,
+   "tris_lod1": 16,
+   "bytes": 17744
   },
   {
    "id": "jetbridge_cab",
@@ -292,11 +359,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "jetbridge",
-    "cab",
-    "drive_unit"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airport/jetbridge_cab_lod0.glb",
     "tris": 176,
@@ -324,7 +387,19 @@
    "height_m": 7.7,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "jetbridge",
+    "cab",
+    "drive_unit"
+   ],
+   "budget_class": "structure",
+   "parts": [],
+   "is_part": true,
+   "parent": "jetbridge_rotunda",
+   "tris_lod0": 176,
+   "tris_lod1": 32,
+   "bytes": 13856
   },
   {
    "id": "jetbridge_rotunda",
@@ -334,8 +409,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "jetbridge",
-    "gate"
+    "aeroway=jet_bridge"
    ],
    "lod0": {
     "path": "airport/jetbridge_rotunda_lod0.glb",
@@ -374,7 +448,20 @@
    "height_m": 7.7,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "jetbridge",
+    "gate"
+   ],
+   "budget_class": "structure",
+   "parts": [
+    "jetbridge_tunnel_a",
+    "jetbridge_tunnel_b",
+    "jetbridge_cab"
+   ],
+   "tris_lod0": 172,
+   "tris_lod1": 38,
+   "bytes": 14032
   },
   {
    "id": "jetbridge_tunnel_a",
@@ -383,11 +470,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "jetbridge",
-    "telescopic",
-    "segment"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airport/jetbridge_tunnel_a_lod0.glb",
     "tris": 88,
@@ -426,7 +509,19 @@
    "height_m": 3.2,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "jetbridge",
+    "telescopic",
+    "segment"
+   ],
+   "budget_class": "structure",
+   "parts": [],
+   "is_part": true,
+   "parent": "jetbridge_rotunda",
+   "tris_lod0": 88,
+   "tris_lod1": 12,
+   "bytes": 8108
   },
   {
    "id": "jetbridge_tunnel_b",
@@ -435,11 +530,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "jetbridge",
-    "telescopic",
-    "segment"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airport/jetbridge_tunnel_b_lod0.glb",
     "tris": 88,
@@ -484,7 +575,19 @@
    "height_m": 2.9,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "jetbridge",
+    "telescopic",
+    "segment"
+   ],
+   "budget_class": "structure",
+   "parts": [],
+   "is_part": true,
+   "parent": "jetbridge_rotunda",
+   "tris_lod0": 88,
+   "tris_lod1": 12,
+   "bytes": 8136
   },
   {
    "id": "terminal_corner",
@@ -494,9 +597,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "terminal",
-    "modular",
-    "corner"
+    "aeroway=terminal"
    ],
    "lod0": {
     "path": "airport/terminal_corner_lod0.glb",
@@ -523,7 +624,18 @@
    "height_m": 15.8,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "terminal",
+    "modular",
+    "corner"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 162,
+   "tris_lod1": 22,
+   "bytes": 15188
   },
   {
    "id": "terminal_glass_facade",
@@ -533,10 +645,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "terminal",
-    "modular",
-    "atrium",
-    "glazing"
+    "aeroway=terminal"
    ],
    "lod0": {
     "path": "airport/terminal_glass_facade_lod0.glb",
@@ -563,7 +672,19 @@
    "height_m": 18.5,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "terminal",
+    "modular",
+    "atrium",
+    "glazing"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 290,
+   "tris_lod1": 48,
+   "bytes": 22968
   },
   {
    "id": "terminal_pier_end",
@@ -573,10 +694,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "terminal",
-    "modular",
-    "pier",
-    "end_cap"
+    "aeroway=terminal"
    ],
    "lod0": {
     "path": "airport/terminal_pier_end_lod0.glb",
@@ -603,7 +721,19 @@
    "height_m": 15.6,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "terminal",
+    "modular",
+    "pier",
+    "end_cap"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 216,
+   "tris_lod1": 40,
+   "bytes": 16132
   },
   {
    "id": "terminal_straight",
@@ -613,10 +743,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "terminal",
-    "modular",
-    "airside",
-    "landside"
+    "aeroway=terminal"
    ],
    "lod0": {
     "path": "airport/terminal_straight_lod0.glb",
@@ -643,7 +770,19 @@
    "height_m": 15.8,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "terminal",
+    "modular",
+    "airside",
+    "landside"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 218,
+   "tris_lod1": 38,
+   "bytes": 18000
   },
   {
    "id": "approach_light",
@@ -653,10 +792,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "light",
-    "approach",
-    "crossbar",
-    "frangible"
+    "aeroway=navigationaid",
+    "navigationaid=als"
    ],
    "lod0": {
     "path": "airside/approach_light_lod0.glb",
@@ -680,7 +817,19 @@
    "emissive_regions": [
     "lens_white"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "light",
+    "approach",
+    "crossbar",
+    "frangible"
+   ],
+   "budget_class": "legacy",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 426,
+   "tris_lod1": 30,
+   "bytes": 23148
   },
   {
    "id": "bus",
@@ -689,11 +838,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "vehicle",
-    "gse",
-    "apron_bus"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airside/bus_lod0.glb",
     "tris": 248,
@@ -719,7 +864,18 @@
    "height_m": 3.38,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "vehicle",
+    "gse",
+    "apron_bus"
+   ],
+   "budget_class": "prop",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 248,
+   "tris_lod1": 32,
+   "bytes": 17252
   },
   {
    "id": "fuel_truck",
@@ -728,11 +884,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "vehicle",
-    "gse",
-    "fuel"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airside/fuel_truck_lod0.glb",
     "tris": 632,
@@ -758,7 +910,18 @@
    "height_m": 3.3,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "vehicle",
+    "gse",
+    "fuel"
+   ],
+   "budget_class": "legacy",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 632,
+   "tris_lod1": 68,
+   "bytes": 35900
   },
   {
    "id": "ils_localizer_array",
@@ -767,12 +930,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "ils",
-    "localizer",
-    "navaid",
-    "antenna"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airside/ils_localizer_array_lod0.glb",
     "tris": 1464,
@@ -798,7 +956,19 @@
    "height_m": 2.47,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "ils",
+    "localizer",
+    "navaid",
+    "antenna"
+   ],
+   "budget_class": "structure",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 1464,
+   "tris_lod1": 176,
+   "bytes": 117772
   },
   {
    "id": "papi_unit",
@@ -808,10 +978,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "light",
-    "papi",
-    "lha",
-    "approach_slope"
+    "aeroway=navigationaid",
+    "navigationaid=papi"
    ],
    "lod0": {
     "path": "airside/papi_unit_lod0.glb",
@@ -835,7 +1003,19 @@
    "emissive_regions": [
     "lens_white"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "light",
+    "papi",
+    "lha",
+    "approach_slope"
+   ],
+   "budget_class": "prop",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 170,
+   "tris_lod1": 24,
+   "bytes": 14504
   },
   {
    "id": "runway_edge_light",
@@ -845,10 +1025,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "light",
-    "runway",
-    "elevated",
-    "omni"
+    "aeroway=navigationaid",
+    "navigationaid=rwe"
    ],
    "lod0": {
     "path": "airside/runway_edge_light_lod0.glb",
@@ -872,7 +1050,19 @@
    "emissive_regions": [
     "lens_white"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "light",
+    "runway",
+    "elevated",
+    "omni"
+   ],
+   "budget_class": "prop",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 180,
+   "tris_lod1": 18,
+   "bytes": 10808
   },
   {
    "id": "stairs_truck",
@@ -881,11 +1071,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "vehicle",
-    "gse",
-    "passenger_stairs"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airside/stairs_truck_lod0.glb",
     "tris": 518,
@@ -911,7 +1097,18 @@
    "height_m": 4.825,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "vehicle",
+    "gse",
+    "passenger_stairs"
+   ],
+   "budget_class": "legacy",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 518,
+   "tris_lod1": 68,
+   "bytes": 38864
   },
   {
    "id": "threshold_light",
@@ -921,10 +1118,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "light",
-    "runway",
-    "threshold",
-    "bidirectional"
+    "aeroway=navigationaid",
+    "navigationaid=rwt"
    ],
    "lod0": {
     "path": "airside/threshold_light_lod0.glb",
@@ -954,7 +1149,19 @@
     "lens_green",
     "lens_red"
    ],
-   "emissive": true
+   "emissive": true,
+   "keywords": [
+    "light",
+    "runway",
+    "threshold",
+    "bidirectional"
+   ],
+   "budget_class": "prop",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 176,
+   "tris_lod1": 20,
+   "bytes": 11620
   },
   {
    "id": "tug",
@@ -963,11 +1170,7 @@
    "type": "model",
    "anchor": "ground_center",
    "front": "+Z",
-   "tags": [
-    "vehicle",
-    "gse",
-    "pushback"
-   ],
+   "tags": [],
    "lod0": {
     "path": "airside/tug_lod0.glb",
     "tris": 304,
@@ -993,7 +1196,18 @@
    "height_m": 2.6,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "vehicle",
+    "gse",
+    "pushback"
+   ],
+   "budget_class": "legacy",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 304,
+   "tris_lod1": 44,
+   "bytes": 21040
   },
   {
    "id": "windsock",
@@ -1003,8 +1217,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "windsock",
-    "wind"
+    "aeroway=windsock"
    ],
    "lod0": {
     "path": "airside/windsock_lod0.glb",
@@ -1044,7 +1257,16 @@
    "height_m": 6.424,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "windsock",
+    "wind"
+   ],
+   "budget_class": "structure",
+   "parts": [],
+   "tris_lod0": 306,
+   "tris_lod1": 32,
+   "bytes": 15340
   },
   {
    "id": "roof_flat_parapet",
@@ -1054,10 +1276,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "roof",
-    "flat",
-    "parapet",
-    "rooftop_equipment"
+    "roof:shape=flat"
    ],
    "lod0": {
     "path": "city/roof_flat_parapet_lod0.glb",
@@ -1091,7 +1310,18 @@
    "height_m": 2.72,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "roof",
+    "flat",
+    "parapet",
+    "rooftop_equipment"
+   ],
+   "budget_class": "roof",
+   "parts": [],
+   "tris_lod0": 226,
+   "tris_lod1": 36,
+   "bytes": 18312
   },
   {
    "id": "roof_gable",
@@ -1101,10 +1331,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "roof",
-    "pitched",
-    "gable",
-    "tiles"
+    "roof:shape=gabled"
    ],
    "lod0": {
     "path": "city/roof_gable_lod0.glb",
@@ -1143,7 +1370,18 @@
    "height_m": 4.231,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "roof",
+    "pitched",
+    "gable",
+    "tiles"
+   ],
+   "budget_class": "roof",
+   "parts": [],
+   "tris_lod0": 152,
+   "tris_lod1": 6,
+   "bytes": 14052
   },
   {
    "id": "roof_hip",
@@ -1153,10 +1391,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "roof",
-    "pitched",
-    "hip",
-    "slate"
+    "roof:shape=hipped"
    ],
    "lod0": {
     "path": "city/roof_hip_lod0.glb",
@@ -1195,7 +1430,18 @@
    "height_m": 2.81,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "roof",
+    "pitched",
+    "hip",
+    "slate"
+   ],
+   "budget_class": "roof",
+   "parts": [],
+   "tris_lod0": 162,
+   "tris_lod1": 6,
+   "bytes": 13656
   },
   {
    "id": "tree_broadleaf",
@@ -1205,10 +1451,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "tree",
-    "broadleaf",
-    "deciduous",
-    "rain_tree"
+    "natural=tree",
+    "leaf_type=broadleaved"
    ],
    "lod0": {
     "path": "nature/tree_broadleaf_lod0.glb",
@@ -1243,7 +1487,19 @@
    "height_m": 9.184,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "tree",
+    "broadleaf",
+    "deciduous",
+    "rain_tree"
+   ],
+   "budget_class": "tree",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 288,
+   "tris_lod1": 48,
+   "bytes": 34592
   },
   {
    "id": "tree_conifer",
@@ -1253,10 +1509,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "tree",
-    "conifer",
-    "pine",
-    "hill_station"
+    "natural=tree",
+    "leaf_type=needleleaved"
    ],
    "lod0": {
     "path": "nature/tree_conifer_lod0.glb",
@@ -1286,7 +1540,19 @@
    "height_m": 13.6,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "tree",
+    "conifer",
+    "pine",
+    "hill_station"
+   ],
+   "budget_class": "tree",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 174,
+   "tris_lod1": 28,
+   "bytes": 15076
   },
   {
    "id": "tree_palm",
@@ -1296,10 +1562,8 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "tree",
-    "palm",
-    "tropical",
-    "coastal"
+    "natural=tree",
+    "leaf_type=palm"
    ],
    "lod0": {
     "path": "nature/tree_palm_lod0.glb",
@@ -1334,7 +1598,19 @@
    "height_m": 8.588,
    "alpha_mode": "MASK",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "tree",
+    "palm",
+    "tropical",
+    "coastal"
+   ],
+   "budget_class": "tree",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 246,
+   "tris_lod1": 56,
+   "bytes": 17900
   },
   {
    "id": "tree_shrub",
@@ -1344,9 +1620,7 @@
    "anchor": "ground_center",
    "front": "+Z",
    "tags": [
-    "shrub",
-    "bush",
-    "hedge"
+    "natural=shrub"
    ],
    "lod0": {
     "path": "nature/tree_shrub_lod0.glb",
@@ -1381,7 +1655,1620 @@
    "height_m": 1.543,
    "alpha_mode": "OPAQUE",
    "emissive_regions": [],
-   "emissive": false
+   "emissive": false,
+   "keywords": [
+    "shrub",
+    "bush",
+    "hedge"
+   ],
+   "budget_class": "tree",
+   "attach_points_m": {},
+   "parts": [],
+   "tris_lod0": 240,
+   "tris_lod1": 40,
+   "bytes": 31492
+  },
+  {
+   "id": "jb2_rotunda",
+   "name": "jb2_rotunda",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "structure",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/jb2_rotunda_lod0.glb",
+    "tris": 198,
+    "bytes": 10712
+   },
+   "lod1": {
+    "path": "airport2/jb2_rotunda_lod1.glb",
+    "tris": 36,
+    "bytes": 3120
+   },
+   "tris_lod0": 198,
+   "tris_lod1": 36,
+   "bytes": 13832,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    4.84,
+    4.84
+   ],
+   "height_m": 7.15,
+   "attach_points_m": {
+    "tunnel_outer_pivot": [
+     0.0,
+     3.85,
+     2.3
+    ],
+    "terminal_door": [
+     0.0,
+     3.85,
+     -2.3
+    ]
+   },
+   "parts": [
+    "jb2_tunnel_outer",
+    "jb2_tunnel_inner",
+    "jb2_cab",
+    "jb2_bogie",
+    "jb2_column_sleeve"
+   ],
+   "tags": [
+    "aeroway=jet_bridge"
+   ],
+   "notes": "Jet bridge 2 (parts kit). Assemble in this order, each part's origin is its pivot: rotunda at the ground (yaw about +Y) -> outer tunnel at rotunda.attach.tunnel_outer_pivot (pitch about X, yaw follows the rotunda) -> inner tunnel inside the outer one along its +Z axis (see telescope) -> cab at inner.attach.cab_joint (yaw about +Y) -> bogie on the ground under inner.attach.bogie_mount, column sleeve hung from that mount. Rotunda: fixed column (origin = column axis on the ground, also the yaw pivot) with a rotating drum; floor bottom at 3.85 m.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "jb_rotunda_side"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "pivot": "column axis on the ground; drum yaws about +Y"
+  },
+  {
+   "id": "jb2_tunnel_outer",
+   "name": "jb2_tunnel_outer",
+   "category": "airport2",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "airport2/jb2_tunnel_outer_lod0.glb",
+    "tris": 110,
+    "bytes": 8756
+   },
+   "lod1": {
+    "path": "airport2/jb2_tunnel_outer_lod1.glb",
+    "tris": 12,
+    "bytes": 2096
+   },
+   "tris_lod0": 110,
+   "tris_lod1": 12,
+   "bytes": 10852,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    3.04,
+    12.0
+   ],
+   "height_m": 3.1,
+   "attach_points_m": {
+    "rotunda_joint": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "inner_rear_retracted": [
+     0.0,
+     0.12,
+     0.6
+    ],
+    "inner_rear_extended": [
+     0.0,
+     0.12,
+     11.0
+    ],
+    "front": [
+     0.0,
+     0.0,
+     12.0
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Outer tunnel segment 3.0 x 3.0 m section, 12.0 m long. Origin = rear floor-bottom centre (pitch/yaw pivot at the rotunda). Open ends; the side texture is seamless along Z so segments can also be chained end to end (tileable).",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "jb_tunnel_side"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "parent": "jb2_rotunda",
+   "pivot": "rear floor-bottom centre",
+   "tileable_axis": "+Z",
+   "segment_length_m": 12.0,
+   "section_m": [
+    3.0,
+    3.0
+   ],
+   "telescope": {
+    "inner_part": "jb2_tunnel_inner",
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "inner_origin_range_m": [
+     [
+      0.0,
+      0.12,
+      0.6
+     ],
+     [
+      0.0,
+      0.12,
+      11.0
+     ]
+    ],
+    "total_length_range_m": [
+     12.6,
+     23.0
+    ],
+    "note": "Place the inner tunnel's origin anywhere on this segment (outer-local coordinates) to extend/retract."
+   }
+  },
+  {
+   "id": "jb2_tunnel_inner",
+   "name": "jb2_tunnel_inner",
+   "category": "airport2",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "airport2/jb2_tunnel_inner_lod0.glb",
+    "tris": 110,
+    "bytes": 8756
+   },
+   "lod1": {
+    "path": "airport2/jb2_tunnel_inner_lod1.glb",
+    "tris": 12,
+    "bytes": 2140
+   },
+   "tris_lod0": 110,
+   "tris_lod1": 12,
+   "bytes": 10896,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    2.64,
+    12.0
+   ],
+   "height_m": 2.76,
+   "attach_points_m": {
+    "rear": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "cab_joint": [
+     0.0,
+     0.0,
+     12.0
+    ],
+    "bogie_mount": [
+     0.0,
+     0.0,
+     10.6
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Inner (telescoping) tunnel 2.60 x 2.66 m section, 12.0 m long, nests inside jb2_tunnel_outer. Origin = rear floor-bottom centre. bogie_mount is on the floor underside.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "jb_tunnel_side"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "parent": "jb2_rotunda",
+   "pivot": "rear floor-bottom centre",
+   "tileable_axis": "+Z",
+   "segment_length_m": 12.0,
+   "section_m": [
+    2.6,
+    2.66
+   ]
+  },
+  {
+   "id": "jb2_cab",
+   "name": "jb2_cab",
+   "category": "airport2",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "airport2/jb2_cab_lod0.glb",
+    "tris": 86,
+    "bytes": 7340
+   },
+   "lod1": {
+    "path": "airport2/jb2_cab_lod1.glb",
+    "tris": 10,
+    "bytes": 1964
+   },
+   "tris_lod0": 86,
+   "tris_lod1": 10,
+   "bytes": 9304,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    3.7,
+    4.25
+   ],
+   "height_m": 3.15,
+   "attach_points_m": {
+    "tunnel_joint": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "door_sill": [
+     0.0,
+     0.25,
+     4.2
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Aircraft-end cab with glazed room, three-hoop bellows canopy and yellow level bumper. Origin = the joint with the inner tunnel (floor-bottom centre of the cab rear); the cab yaws about +Y here. The aircraft door sill is attach.door_sill.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "jb_cab_side",
+    "lens_amber"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "parent": "jb2_rotunda",
+   "pivot": "rear floor-bottom centre (cab swing axis)"
+  },
+  {
+   "id": "jb2_bogie",
+   "name": "jb2_bogie",
+   "category": "airport2",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "airport2/jb2_bogie_lod0.glb",
+    "tris": 140,
+    "bytes": 8652
+   },
+   "lod1": {
+    "path": "airport2/jb2_bogie_lod1.glb",
+    "tris": 20,
+    "bytes": 2704
+   },
+   "tris_lod0": 140,
+   "tris_lod1": 20,
+   "bytes": 11356,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    2.36,
+    1.0
+   ],
+   "height_m": 3.0,
+   "attach_points_m": {
+    "column_top": [
+     0.0,
+     3.0,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Drive wheel bogie with the lower (inner) lift column, top at 3.0 m. Origin = ground point between the two wheels; steers about +Y; +Z = drive direction. Works with jb2_column_sleeve for tunnel underside heights 3.5-5.2 m.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6",
+   "parent": "jb2_rotunda",
+   "pivot": "ground centre between the wheels (steering axis)",
+   "valid_tunnel_underside_height_m": [
+    3.5,
+    5.2
+   ]
+  },
+  {
+   "id": "jb2_column_sleeve",
+   "name": "jb2_column_sleeve",
+   "category": "airport2",
+   "type": "part",
+   "budget_class": "structure",
+   "anchor": "pivot",
+   "front": "+Z",
+   "is_part": true,
+   "lod0": {
+    "path": "airport2/jb2_column_sleeve_lod0.glb",
+    "tris": 52,
+    "bytes": 4984
+   },
+   "lod1": {
+    "path": "airport2/jb2_column_sleeve_lod1.glb",
+    "tris": 10,
+    "bytes": 2036
+   },
+   "tris_lod0": 52,
+   "tris_lod1": 10,
+   "bytes": 7020,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.436,
+    0.8
+   ],
+   "height_m": 2.52,
+   "attach_points_m": {
+    "tunnel_mount": [
+     0.0,
+     2.52,
+     0.0
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Upper lift sleeve that hangs from the inner tunnel's bogie_mount. Origin = bottom of the sleeve: place it at (bogie_mount world position - [0, 2.52, 0]) so the plate meets the tunnel underside; it overlaps the bogie's lower column for tunnel underside heights 3.5-5.2 m.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6",
+   "parent": "jb2_rotunda",
+   "pivot": "sleeve bottom centre"
+  },
+  {
+   "id": "als_light_fixture",
+   "name": "als_light_fixture",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/als_light_fixture_lod0.glb",
+    "tris": 148,
+    "bytes": 9148
+   },
+   "lod1": {
+    "path": "airport2/als_light_fixture_lod1.glb",
+    "tris": 18,
+    "bytes": 2600
+   },
+   "tris_lod0": 148,
+   "tris_lod1": 18,
+   "bytes": 11748,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    0.36,
+    0.36
+   ],
+   "height_m": 0.64,
+   "attach_points_m": {
+    "lens": [
+     0.0,
+     0.51,
+     0.12
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "aeroway=navigationaid",
+    "navigationaid=als"
+   ],
+   "notes": "Generic elevated approach/runway light: base plate, frangible coupling (yellow), yoke and lamp head facing +Z. Use with data/approach_lights/*.json (one per light position; tint the lens by the light's colour).",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lens_white"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6"
+  },
+  {
+   "id": "als_light_bar",
+   "name": "als_light_bar",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/als_light_bar_lod0.glb",
+    "tris": 234,
+    "bytes": 14168
+   },
+   "lod1": {
+    "path": "airport2/als_light_bar_lod1.glb",
+    "tris": 28,
+    "bytes": 3288
+   },
+   "tris_lod0": 234,
+   "tris_lod1": 28,
+   "bytes": 17456,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    4.4,
+    0.5
+   ],
+   "height_m": 1.43,
+   "attach_points_m": {
+    "lamp_0": [
+     -2.0,
+     1.34,
+     0.12
+    ],
+    "lamp_1": [
+     -1.0,
+     1.34,
+     0.12
+    ],
+    "lamp_2": [
+     0.0,
+     1.34,
+     0.12
+    ],
+    "lamp_3": [
+     1.0,
+     1.34,
+     0.12
+    ],
+    "lamp_4": [
+     2.0,
+     1.34,
+     0.12
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "aeroway=navigationaid",
+    "navigationaid=als"
+   ],
+   "notes": "Generic approach light bar: frangible mast and 4.4 m cross-arm with five lamps at 1.0 m spacing facing +Z (an ICAO 4 m barrette; FAA bars use 40.5 in = 1.03 m). Lamp height 1.34 m; real heights follow the site light plane.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lens_white"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6"
+  },
+  {
+   "id": "stand_stop_board",
+   "name": "stand_stop_board",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/stand_stop_board_lod0.glb",
+    "tris": 70,
+    "bytes": 6244
+   },
+   "lod1": {
+    "path": "airport2/stand_stop_board_lod1.glb",
+    "tris": 8,
+    "bytes": 1888
+   },
+   "tris_lod0": 70,
+   "tris_lod1": 8,
+   "bytes": 8132,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    3.4,
+    0.6
+   ],
+   "height_m": 3.68,
+   "attach_points_m": {
+    "face_centre": [
+     0.0,
+     3.0,
+     0.05
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Generic aircraft stop board on two posts: yellow face with a black horizontal stop bar, no text or brand (overlay type labels with sign_font if needed). Face 3.2 x 1.2 m facing +Z.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lens_white",
+    "stop_board_face"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "face_size_m": [
+    3.2,
+    1.2
+   ]
+  },
+  {
+   "id": "stand_number_sign",
+   "name": "stand_number_sign",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/stand_number_sign_lod0.glb",
+    "tris": 50,
+    "bytes": 4364
+   },
+   "lod1": {
+    "path": "airport2/stand_number_sign_lod1.glb",
+    "tris": 12,
+    "bytes": 2144
+   },
+   "tris_lod0": 50,
+   "tris_lod1": 12,
+   "bytes": 6508,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.3,
+    0.5
+   ],
+   "height_m": 3.76,
+   "attach_points_m": {
+    "face_front_centre": [
+     0.0,
+     3.1,
+     0.125
+    ],
+    "face_back_centre": [
+     0.0,
+     3.1,
+     -0.125
+    ]
+   },
+   "parts": [],
+   "tags": [
+    "aeroway=parking_position"
+   ],
+   "notes": "Parking stand number sign blank: 1.2 x 1.2 m box on a pole, black faces with a yellow border on both sides; draw the stand number with sign_font (location scheme).",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "stand_sign_blank"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "face_size_m": [
+    1.2,
+    1.2
+   ]
+  },
+  {
+   "id": "twy_sign_1",
+   "name": "twy_sign_1",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/twy_sign_1_lod0.glb",
+    "tris": 64,
+    "bytes": 5808
+   },
+   "lod1": {
+    "path": "airport2/twy_sign_1_lod1.glb",
+    "tris": 10,
+    "bytes": 2020
+   },
+   "tris_lod0": 64,
+   "tris_lod1": 10,
+   "bytes": 7828,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.26,
+    0.38
+   ],
+   "height_m": 1.3,
+   "attach_points_m": {
+    "panel_0_front": [
+     0.0,
+     0.8,
+     0.16
+    ],
+    "panel_0_back": [
+     0.0,
+     0.8,
+     -0.16
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Taxiway guidance sign box with 1 panel(s) of 1.2 x 0.9 m on frangible legs; faces are blank on both sides. Compose legends from atlas/sign_font.png (mandatory/location/direction schemes) on the faces listed in sign_faces.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "sign_face_blank"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "sign_faces": [
+    {
+     "panel": 0,
+     "side": "front",
+     "centre_m": [
+      0.0,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 0,
+     "side": "back",
+     "centre_m": [
+      0.0,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "twy_sign_2",
+   "name": "twy_sign_2",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/twy_sign_2_lod0.glb",
+    "tris": 88,
+    "bytes": 7488
+   },
+   "lod1": {
+    "path": "airport2/twy_sign_2_lod1.glb",
+    "tris": 10,
+    "bytes": 2020
+   },
+   "tris_lod0": 88,
+   "tris_lod1": 10,
+   "bytes": 9508,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    2.46,
+    0.38
+   ],
+   "height_m": 1.3,
+   "attach_points_m": {
+    "panel_0_front": [
+     -0.6,
+     0.8,
+     0.16
+    ],
+    "panel_0_back": [
+     -0.6,
+     0.8,
+     -0.16
+    ],
+    "panel_1_front": [
+     0.6,
+     0.8,
+     0.16
+    ],
+    "panel_1_back": [
+     0.6,
+     0.8,
+     -0.16
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Taxiway guidance sign box with 2 panel(s) of 1.2 x 0.9 m on frangible legs; faces are blank on both sides. Compose legends from atlas/sign_font.png (mandatory/location/direction schemes) on the faces listed in sign_faces.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "sign_face_blank"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "sign_faces": [
+    {
+     "panel": 0,
+     "side": "front",
+     "centre_m": [
+      -0.6,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 0,
+     "side": "back",
+     "centre_m": [
+      -0.6,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "front",
+     "centre_m": [
+      0.6,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "back",
+     "centre_m": [
+      0.6,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "twy_sign_3",
+   "name": "twy_sign_3",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/twy_sign_3_lod0.glb",
+    "tris": 112,
+    "bytes": 9168
+   },
+   "lod1": {
+    "path": "airport2/twy_sign_3_lod1.glb",
+    "tris": 10,
+    "bytes": 2020
+   },
+   "tris_lod0": 112,
+   "tris_lod1": 10,
+   "bytes": 11188,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    3.66,
+    0.38
+   ],
+   "height_m": 1.3,
+   "attach_points_m": {
+    "panel_0_front": [
+     -1.2,
+     0.8,
+     0.16
+    ],
+    "panel_0_back": [
+     -1.2,
+     0.8,
+     -0.16
+    ],
+    "panel_1_front": [
+     0.0,
+     0.8,
+     0.16
+    ],
+    "panel_1_back": [
+     0.0,
+     0.8,
+     -0.16
+    ],
+    "panel_2_front": [
+     1.2,
+     0.8,
+     0.16
+    ],
+    "panel_2_back": [
+     1.2,
+     0.8,
+     -0.16
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Taxiway guidance sign box with 3 panel(s) of 1.2 x 0.9 m on frangible legs; faces are blank on both sides. Compose legends from atlas/sign_font.png (mandatory/location/direction schemes) on the faces listed in sign_faces.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "sign_face_blank"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "sign_faces": [
+    {
+     "panel": 0,
+     "side": "front",
+     "centre_m": [
+      -1.2,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 0,
+     "side": "back",
+     "centre_m": [
+      -1.2,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "front",
+     "centre_m": [
+      0.0,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "back",
+     "centre_m": [
+      0.0,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 2,
+     "side": "front",
+     "centre_m": [
+      1.2,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 2,
+     "side": "back",
+     "centre_m": [
+      1.2,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "twy_sign_4",
+   "name": "twy_sign_4",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/twy_sign_4_lod0.glb",
+    "tris": 136,
+    "bytes": 10848
+   },
+   "lod1": {
+    "path": "airport2/twy_sign_4_lod1.glb",
+    "tris": 10,
+    "bytes": 2020
+   },
+   "tris_lod0": 136,
+   "tris_lod1": 10,
+   "bytes": 12868,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    4.86,
+    0.38
+   ],
+   "height_m": 1.3,
+   "attach_points_m": {
+    "panel_0_front": [
+     -1.8,
+     0.8,
+     0.16
+    ],
+    "panel_0_back": [
+     -1.8,
+     0.8,
+     -0.16
+    ],
+    "panel_1_front": [
+     -0.6,
+     0.8,
+     0.16
+    ],
+    "panel_1_back": [
+     -0.6,
+     0.8,
+     -0.16
+    ],
+    "panel_2_front": [
+     0.6,
+     0.8,
+     0.16
+    ],
+    "panel_2_back": [
+     0.6,
+     0.8,
+     -0.16
+    ],
+    "panel_3_front": [
+     1.8,
+     0.8,
+     0.16
+    ],
+    "panel_3_back": [
+     1.8,
+     0.8,
+     -0.16
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Taxiway guidance sign box with 4 panel(s) of 1.2 x 0.9 m on frangible legs; faces are blank on both sides. Compose legends from atlas/sign_font.png (mandatory/location/direction schemes) on the faces listed in sign_faces.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "sign_face_blank"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "sign_faces": [
+    {
+     "panel": 0,
+     "side": "front",
+     "centre_m": [
+      -1.8,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 0,
+     "side": "back",
+     "centre_m": [
+      -1.8,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "front",
+     "centre_m": [
+      -0.6,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 1,
+     "side": "back",
+     "centre_m": [
+      -0.6,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 2,
+     "side": "front",
+     "centre_m": [
+      0.6,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 2,
+     "side": "back",
+     "centre_m": [
+      0.6,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "panel": 3,
+     "side": "front",
+     "centre_m": [
+      1.8,
+      0.8,
+      0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      1
+     ]
+    },
+    {
+     "panel": 3,
+     "side": "back",
+     "centre_m": [
+      1.8,
+      0.8,
+      -0.16
+     ],
+     "size_m": [
+      1.2,
+      0.9
+     ],
+     "normal": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "baggage_cart",
+   "name": "baggage_cart",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/baggage_cart_lod0.glb",
+    "tris": 236,
+    "bytes": 15040
+   },
+   "lod1": {
+    "path": "airport2/baggage_cart_lod1.glb",
+    "tris": 30,
+    "bytes": 3396
+   },
+   "tris_lod0": 236,
+   "tris_lod1": 30,
+   "bytes": 18436,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.52,
+    3.83
+   ],
+   "height_m": 1.8,
+   "attach_points_m": {
+    "tow_eye": [
+     0.0,
+     0.33,
+     1.865
+    ],
+    "rear_hitch": [
+     0.0,
+     0.33,
+     -1.885
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Covered baggage cart (generic): 4 wheels, canopy, side curtains, tow bar to +Z.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -0.385
+   ]
+  },
+  {
+   "id": "uld_ld3",
+   "name": "uld_ld3",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/uld_ld3_lod0.glb",
+    "tris": 46,
+    "bytes": 4472
+   },
+   "lod1": {
+    "path": "airport2/uld_ld3_lod1.glb",
+    "tris": 10,
+    "bytes": 2008
+   },
+   "tris_lod0": 46,
+   "tris_lod1": 10,
+   "bytes": 6480,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    2.007,
+    1.557
+   ],
+   "height_m": 1.63,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [],
+   "notes": "Generic LD3-type ULD container: base 1.562 x 1.534 m, overall width 2.007 m, height 1.63 m (Wikipedia 'Unit load device' table and text, fetched 2026-12-16); the contour knee height (0.80 m) is an unverified estimate. Door/net side faces +Z. No markings.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    -1.004,
+    0.0,
+    -0.012
+   ]
+  },
+  {
+   "id": "uld_dolly",
+   "name": "uld_dolly",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/uld_dolly_lod0.glb",
+    "tris": 184,
+    "bytes": 11392
+   },
+   "lod1": {
+    "path": "airport2/uld_dolly_lod1.glb",
+    "tris": 32,
+    "bytes": 3548
+   },
+   "tris_lod0": 184,
+   "tris_lod1": 32,
+   "bytes": 14940,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.62,
+    2.65
+   ],
+   "height_m": 0.66,
+   "attach_points_m": {
+    "deck_centre": [
+     0.0,
+     0.52,
+     -0.475
+    ],
+    "tow_eye": [
+     0.0,
+     0.31,
+     1.275
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Container dolly with roller deck (fits uld_ld3, deck top 0.52 m), side stops, 4 wheels and tow bar to +Z.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -0.475
+   ]
+  },
+  {
+   "id": "chocks",
+   "name": "chocks",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/chocks_lod0.glb",
+    "tris": 70,
+    "bytes": 6196
+   },
+   "lod1": {
+    "path": "airport2/chocks_lod1.glb",
+    "tris": 12,
+    "bytes": 2224
+   },
+   "tris_lod0": 70,
+   "tris_lod1": 12,
+   "bytes": 8420,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    0.25,
+    1.52
+   ],
+   "height_m": 0.22,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [],
+   "notes": "Pair of wheel chocks joined by a rope, 1.1 m apart fore and aft of a tyre (sloped faces toward each other).",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6"
+  },
+  {
+   "id": "cone",
+   "name": "cone",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/cone_lod0.glb",
+    "tris": 44,
+    "bytes": 3420
+   },
+   "lod1": {
+    "path": "airport2/cone_lod1.glb",
+    "tris": 10,
+    "bytes": 2012
+   },
+   "tris_lod0": 44,
+   "tris_lod1": 10,
+   "bytes": 5432,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    0.4,
+    0.4
+   ],
+   "height_m": 0.75,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [],
+   "notes": "Apron safety cone, 0.75 m, orange with two white bands.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [],
+   "emissive": false,
+   "section": "assets2 section 6"
+  },
+  {
+   "id": "gpu",
+   "name": "gpu",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/gpu_lod0.glb",
+    "tris": 204,
+    "bytes": 12008
+   },
+   "lod1": {
+    "path": "airport2/gpu_lod1.glb",
+    "tris": 30,
+    "bytes": 3404
+   },
+   "tris_lod0": 204,
+   "tris_lod1": 30,
+   "bytes": 15412,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.4,
+    2.95
+   ],
+   "height_m": 1.62,
+   "attach_points_m": {
+    "tow_eye": [
+     0.0,
+     0.33,
+     1.425
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Towed ground power unit (generic): enclosure with control panel (+X) and grilles, cable reel at the rear, amber beacon.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "lens_amber"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -0.425
+   ]
+  },
+  {
+   "id": "belt_loader",
+   "name": "belt_loader",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/belt_loader_lod0.glb",
+    "tris": 196,
+    "bytes": 13260
+   },
+   "lod1": {
+    "path": "airport2/belt_loader_lod1.glb",
+    "tris": 42,
+    "bytes": 4236
+   },
+   "tris_lod0": 196,
+   "tris_lod1": 42,
+   "bytes": 17496,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    1.98,
+    7.324
+   ],
+   "height_m": 3.695,
+   "attach_points_m": {},
+   "parts": [],
+   "tags": [],
+   "notes": "Belt loader (generic): chassis, conveyor pitched up toward +Z (front end about 3.3 m high), open driver station at the rear left, amber beacon.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "headlights",
+    "lens_amber"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    0.152
+   ]
+  },
+  {
+   "id": "catering_truck",
+   "name": "catering_truck",
+   "category": "airport2",
+   "type": "model",
+   "budget_class": "prop",
+   "anchor": "ground_center",
+   "front": "+Z",
+   "is_part": false,
+   "lod0": {
+    "path": "airport2/catering_truck_lod0.glb",
+    "tris": 206,
+    "bytes": 12944
+   },
+   "lod1": {
+    "path": "airport2/catering_truck_lod1.glb",
+    "tris": 40,
+    "bytes": 4128
+   },
+   "tris_lod0": 206,
+   "tris_lod1": 40,
+   "bytes": 17072,
+   "atlas": "atlas/airport2.png",
+   "night_atlas": "atlas/airport2_night.png",
+   "footprint_m": [
+    2.4,
+    7.3
+   ],
+   "height_m": 4.6,
+   "attach_points_m": {
+    "platform_front": [
+     0.0,
+     3.8,
+     2.95
+    ]
+   },
+   "parts": [],
+   "tags": [],
+   "notes": "Catering high-loader (generic, lowered): cab at +Z, scissor lift, insulated body and service platform with rails over the cab. Plain white, no markings.",
+   "alpha_mode": "OPAQUE",
+   "emissive_regions": [
+    "headlights",
+    "lens_amber"
+   ],
+   "emissive": true,
+   "section": "assets2 section 6",
+   "design_origin_m": [
+    0.0,
+    0.0,
+    -0.05
+   ]
   }
  ],
  "facade_sets": [
@@ -1509,5 +3396,83 @@
    "night_atlas": "atlas/city_night.png",
    "night_lit": true
   }
- ]
+ ],
+ "assets2_schema": {
+  "paths": "lod0.path, lod1.path, atlas, night_atlas and impostor.path are relative to assets/kit/",
+  "id, category, type, notes": "as in grok/assets",
+  "lod0 / lod1": "objects {path, tris, bytes} (kept as objects so the shipped SceneryKit.kt loader keeps working)",
+  "tris_lod0 / tris_lod1": "measured triangle counts (same as lod0.tris / lod1.tris)",
+  "bytes": "measured lod0 + lod1 file bytes (per-LOD bytes are in lod0.bytes / lod1.bytes)",
+  "footprint_m": "[width along X, depth along Z] of the LOD0 bounding box, metres",
+  "height_m": "LOD0 bounding-box height, metres",
+  "attach_points_m": "{name: [x, y, z]} in the asset's own coordinates (metres)",
+  "parts": "ids of separate moving-part files that belong to this asset; each part has is_part=true and parent=<id>",
+  "tags": "OSM tags (key=value) the asset represents; empty when no established tag exists",
+  "keywords": "free-form descriptive tags (grok/assets 'tags' field before assets2)",
+  "budget_class": "structure / roof: LOD0 <= 1500 tris; prop / tree: LOD0 <= 300; legacy: grok/assets item built under the old 1500 rule (flagged by the validator); LOD1 <= 25 % of LOD0 for all",
+  "anchor": "ground_center: origin at the LOD0 footprint centre on the ground (min y = 0). pivot: origin at the part's own pivot (see 'pivot'); every LOD0 still has min y = 0",
+  "is_part / parent / pivot": "moving parts are separate files whose origin is their pivot"
+ },
+ "atlases": {
+  "airport2": {
+   "image": "atlas/airport2.png",
+   "night_image": "atlas/airport2_night.png",
+   "rects": "atlas/airport2.json",
+   "rect_format": "{name: {x, y, w, h}} in pixels, top-left origin, 2048 x 2048",
+   "padding_px": 4,
+   "emissive_regions": [
+    "headlights",
+    "jb_cab_side",
+    "jb_rotunda_side",
+    "jb_tunnel_side",
+    "lens_amber",
+    "lens_green",
+    "lens_red",
+    "lens_white",
+    "sign_face_blank",
+    "stand_sign_blank",
+    "stop_board_face"
+   ],
+   "night_note": "Same layout as the day atlas, black except lit areas; add it on top of the lit day colour at night.",
+   "normal_maps": "none for this category"
+  },
+  "sign_font": {
+   "image": "atlas/sign_font.png",
+   "night_image": "atlas/sign_font_night.png",
+   "glyphs": "atlas/sign_font.json",
+   "schemes": [
+    "mandatory",
+    "location",
+    "direction"
+   ],
+   "padding_px": 4,
+   "note": "Glyph atlas for taxiway / stand signs; glyph JSON per scheme is {char: {x, y, w, h, advance}} in pixels."
+  }
+ },
+ "data": {
+  "approach_lights": {
+   "index": "../../data/approach_lights/index.json",
+   "note": "Repo-root data/ (not shipped under assets/). Light positions per system in runway coordinates; render each light with airport2/als_light_fixture (or als_light_bar for barrettes)."
+  }
+ },
+ "assemblies": {
+  "jet_bridge_2": {
+   "root": "jb2_rotunda",
+   "parts": [
+    "jb2_tunnel_outer",
+    "jb2_tunnel_inner",
+    "jb2_cab",
+    "jb2_bogie",
+    "jb2_column_sleeve"
+   ],
+   "steps": [
+    "Place jb2_rotunda at the gate (origin on the ground at the column axis). Yaw R about +Y aims the bridge.",
+    "jb2_tunnel_outer origin at rotunda attach tunnel_outer_pivot; apply yaw R and pitch P about the local X axis.",
+    "jb2_tunnel_inner origin inside the outer tunnel at any point between its attach inner_rear_retracted and inner_rear_extended (outer-local), same rotation.",
+    "jb2_cab origin at inner attach cab_joint; cab yaw C about +Y (relative), keep it level (undo the pitch).",
+    "jb2_bogie on the ground directly below inner attach bogie_mount (wheels on the apron), yaw toward the drive direction.",
+    "jb2_column_sleeve origin at bogie_mount - [0, 2.52, 0] (world vertical), so its plate meets the tunnel underside."
+   ]
+  }
+ }
 }

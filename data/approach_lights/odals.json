@@ -1,0 +1,122 @@
+{
+ "schema": "vc.approach_lights.v1",
+ "id": "odals",
+ "system": "ODALS",
+ "authority": "FAA",
+ "description": "Omnidirectional approach lighting system: five sequenced omnidirectional strobes on the extended centre line plus two threshold strobes, for non-precision runways (1,500 ft).",
+ "coordinate_frame": {
+  "x_m": "along the extended runway centre line, measured from the landing threshold; negative = before the threshold (in the approach), positive = on the runway",
+  "y_m": "lateral offset from the extended centre line; positive = to the RIGHT of an aircraft on final approach",
+  "z_m": "height above the horizontal plane through the threshold. 0 = the ideal horizontal light plane (Order 6850.2C ch.2, Annex 14 5.3.4.6/5.3.4.13/5.3.4.29); real station heights are site-specific and not modelled",
+  "units": "metres; FAA/UFC feet and inches converted with 1 ft = 0.3048 m, 1 in = 0.0254 m, rounded to 3 decimals",
+  "sequence_index": "for sequenced flashers: 0 = first to flash (the outermost light), increasing toward the threshold; null for steady lights and for flashing lights outside the sequence"
+ },
+ "length_m": 457.2,
+ "sources": [
+  {
+   "id": "faa_6850_2c",
+   "section": "Chapter 2, para 200.g; Figure 2-5 ODALS Configuration",
+   "fetched": "2026-12-16",
+   "title": "FAA Order JO 6850.2C, Visual Guidance Lighting Systems (08/30/2022)",
+   "url": "https://www.faa.gov/documentLibrary/media/Order/FAA_Order_6850.2C.pdf"
+  },
+  {
+   "id": "faa_ac_30j",
+   "section": "para 7.4.3 ODALS (7.4.3.2, 7.4.3.3) and Figure A-80",
+   "fetched": "2026-12-16",
+   "title": "FAA AC 150/5340-30J, Design and Installation Details for Airport Visual Aids (2/12/2018), the current revision on the FAA AC page when fetched",
+   "url": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5340-30J.pdf"
+  }
+ ],
+ "lights": [
+  {
+   "x_m": -457.2,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "sequenced",
+   "sequence_index": 0,
+   "group": "centreline_strobe",
+   "verified": true
+  },
+  {
+   "x_m": -365.76,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "sequenced",
+   "sequence_index": 1,
+   "group": "centreline_strobe",
+   "verified": true
+  },
+  {
+   "x_m": -274.32,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "sequenced",
+   "sequence_index": 2,
+   "group": "centreline_strobe",
+   "verified": true
+  },
+  {
+   "x_m": -182.88,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "sequenced",
+   "sequence_index": 3,
+   "group": "centreline_strobe",
+   "verified": true
+  },
+  {
+   "x_m": -91.44,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "sequenced",
+   "sequence_index": 4,
+   "group": "centreline_strobe",
+   "verified": true
+  },
+  {
+   "x_m": 0.0,
+   "y_m": -27.432,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "flashing",
+   "sequence_index": null,
+   "group": "threshold_strobe",
+   "verified": false
+  },
+  {
+   "x_m": 0.0,
+   "y_m": 27.432,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "flashing",
+   "sequence_index": null,
+   "group": "threshold_strobe",
+   "verified": false
+  }
+ ],
+ "unverified": [
+  "threshold_strobe: 40 ft from each runway edge (75 ft when the runway has a VASI) per 200.g / AC 7.4.3.3. Generated for a 100 ft (30.48 m) runway at x=0 ('adjacent to the runway threshold'). Width-dependent; regenerate for other runways.",
+  "threshold_strobe timing relative to the centre-line sequence is not stated in the sources read, so sequence_index is null."
+ ],
+ "notes": [
+  "All seven lights are omnidirectional strobes (AC 7.4.3.1); colour taken as white (not stated as coloured in the sources)."
+ ],
+ "reference_runway_width_m": 30.48,
+ "light_count": 7,
+ "counts_by_group": {
+  "centreline_strobe": 5,
+  "threshold_strobe": 2
+ },
+ "verified": false,
+ "sequenced_flashers": {
+  "count": 5,
+  "rate_per_s": 2,
+  "order": "outermost first, progressing toward the threshold"
+ }
+}

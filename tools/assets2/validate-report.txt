@@ -1,0 +1,43 @@
+      assets2 validator - repo /workspace/vc-assets2-kit
+      Python 3.13.5, Pillow 13.0.0
+      media/ absent (skipped)
+      assets/kit/atlas/airport.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
+      assets/kit/atlas/airside.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
+      assets/kit/atlas/city.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
+      assets/kit/atlas/nature.json: legacy normalised-uv atlas JSON (grok/assets format), padding not re-checked
+      data/approach_lights/alsf_1.json: contains 2 unverified item(s) (flagged in the file)
+      data/approach_lights/alsf_2.json: contains 3 unverified item(s) (flagged in the file)
+      data/approach_lights/icao_cat_1.json: contains 3 unverified item(s) (flagged in the file)
+      data/approach_lights/icao_cat_1_distance_coded.json: contains 2 unverified item(s) (flagged in the file)
+      data/approach_lights/icao_cat_2_3.json: contains 5 unverified item(s) (flagged in the file)
+      data/approach_lights/icao_simple.json: contains 3 unverified item(s) (flagged in the file)
+      data/approach_lights/malsf.json: contains 1 unverified item(s) (flagged in the file)
+      data/approach_lights/malsr.json: contains 1 unverified item(s) (flagged in the file)
+      data/approach_lights/odals.json: contains 2 unverified item(s) (flagged in the file)
+      data/approach_lights/ssalr.json: contains 1 unverified item(s) (flagged in the file)
+      jetbridge_cab: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      jetbridge_tunnel_a: part (pivot at its own origin) - centring check skipped, min y = -0.000
+      jetbridge_tunnel_b: part (pivot at its own origin) - centring check skipped, min y = -0.000
+WARN  approach_light: grok/assets item kept under the old 1500-tri rule (LOD0 426 tris); an assets2 prop would be capped at 300
+WARN  fuel_truck: grok/assets item kept under the old 1500-tri rule (LOD0 632 tris); an assets2 prop would be capped at 300
+WARN  stairs_truck: grok/assets item kept under the old 1500-tri rule (LOD0 518 tris); an assets2 prop would be capped at 300
+WARN  tug: grok/assets item kept under the old 1500-tri rule (LOD0 304 tris); an assets2 prop would be capped at 300
+      jb2_tunnel_outer: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      jb2_tunnel_inner: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      jb2_cab: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      jb2_bogie: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      jb2_column_sleeve: part (pivot at its own origin) - centring check skipped, min y = 0.000
+      
+      Section sizes (committed files on disk):
+        section 6 airport extras                 62 files     3.36 MB (cap 12 MB) ok
+        section 4 sky                          absent
+        section 5 terrain                      absent
+        section 3 landmark                     absent
+        section 7 media                        absent
+        section 9 night lights                 absent
+        grok/assets base kit (pre-assets2)       83 files     6.28 MB (cap  8 MB) ok
+        assets/ + media/ total                     9.47 MB (cap 60 MB)
+        data/ total                                0.26 MB
+      File counts by extension: (none)=1, glb=112, json=18, png=16
+      
+RESULT: PASS - 1936 checks, 0 failed, 4 warnings, 147 files scanned

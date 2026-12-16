@@ -1,0 +1,235 @@
+{
+ "schema": "vc.approach_lights.v1",
+ "id": "icao_simple",
+ "system": "ICAO simple approach lighting system",
+ "authority": "ICAO",
+ "description": "Centre line of single light sources at 60 m intervals to 420 m, crossbar 30 m long at 300 m.",
+ "coordinate_frame": {
+  "x_m": "along the extended runway centre line, measured from the landing threshold; negative = before the threshold (in the approach), positive = on the runway",
+  "y_m": "lateral offset from the extended centre line; positive = to the RIGHT of an aircraft on final approach",
+  "z_m": "height above the horizontal plane through the threshold. 0 = the ideal horizontal light plane (Order 6850.2C ch.2, Annex 14 5.3.4.6/5.3.4.13/5.3.4.29); real station heights are site-specific and not modelled",
+  "units": "metres; FAA/UFC feet and inches converted with 1 ft = 0.3048 m, 1 in = 0.0254 m, rounded to 3 decimals",
+  "sequence_index": "for sequenced flashers: 0 = first to flash (the outermost light), increasing toward the threshold; null for steady lights and for flashing lights outside the sequence"
+ },
+ "length_m": 420.0,
+ "sources": [
+  {
+   "id": "icao_a14",
+   "section": "Chapter 5, 5.3.4.2 to 5.3.4.7 (simple approach lighting system)",
+   "fetched": "2026-12-16",
+   "title": "ICAO Annex 14, Aerodromes, Volume I, Aerodrome Design and Operations, 9th edition (July 2022), copy published by the Swiss FOCA (BAZL)",
+   "url": "https://www.bazl.admin.ch/dam/en/sd-web/PzvzqQpFptul/%5B722611283%5D%20an14_v1_cons%20corr3.pdf"
+  },
+  {
+   "id": "easa_cs_adr_dsn",
+   "section": "CS ADR-DSN.M.626 (same rules; crossbar spacing guidance)",
+   "fetched": "2026-12-16",
+   "title": "CS-ADR-DSN (EASA aerodrome design certification specifications, national edition 02, March 2026, CAA Moldova), cross-check of the ICAO text",
+   "url": "https://caa.md/sites/default/files/users-media/media-12/2026/CS-ADR-DSN_ed.02.pdf"
+  }
+ ],
+ "lights": [
+  {
+   "x_m": -60.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -120.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -180.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -240.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -360.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -420.0,
+   "y_m": 0.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "centreline",
+   "verified": true
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -15.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -12.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -10.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -7.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -5.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": -2.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 2.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 5.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 7.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 10.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 12.5,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  },
+  {
+   "x_m": -300.0,
+   "y_m": 15.0,
+   "z_m": 0.0,
+   "colour": "white",
+   "type": "steady",
+   "sequence_index": null,
+   "group": "crossbar_300m",
+   "verified": false
+  }
+ ],
+ "unverified": [
+  "crossbar_300m: Annex 14 5.3.4.3 asks for a 'linear effect' (gaps of up to 6 m each side of the centre line allowed for a 30 m crossbar) but fixes no light spacing; CS ADR-DSN.M.626(b)(3) notes spacings of 1 m to 4 m are in use. Generated with 2.5 m spacing out to +-15 m (30 m crossbar option of 5.3.4.2; the 18 m option is not generated).",
+  "colour: Annex 14 5.3.4.7 requires fixed lights distinguishable from other lights but no colour; white chosen (CS ADR-DSN.M.626(d): 'preferably fixed lights showing variable white').",
+  "centre line uses the 60 m interval / single-source options of 5.3.4.4 and 5.3.4.7 a); the 30 m interval and 3 m barrette options are not generated."
+ ],
+ "notes": [],
+ "light_count": 19,
+ "counts_by_group": {
+  "centreline": 7,
+  "crossbar_300m": 12
+ },
+ "verified": false
+}

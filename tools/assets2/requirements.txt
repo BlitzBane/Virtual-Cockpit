@@ -1,0 +1,4 @@
+# Pinned dependencies for tools/assets2 (validator + generators). Python 3.13.
+Pillow==13.0.0
+numpy==2.5.5
+fonttools==4.65.0
