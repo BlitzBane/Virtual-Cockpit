@@ -41,7 +41,8 @@ object HudFormat {
 /**
  * Borderless optical HUD (SPEC §5.2) drawn over the 3D world: heading arc, pitch ladder (0.018·H px
  * per degree), roll scale, flight-path marker, speed / altitude ribbons with readout drums, VSI,
- * crimson ✕ flags when a source is missing, and source tags. Tap targets: altitude → QNH,
+ * crimson ✕ flags when a source is missing, and source tags. DECLUTTER keeps only the horizon,
+ * flight-path marker, speed / altitude / heading readouts and failure flags; FULL adds the rest. Tap targets: altitude → QNH,
  * heading → FMS, source tag → Instruments.
  */
 @Composable
@@ -91,12 +92,12 @@ fun OpticalHudOverlay(
                         }
                     }
                 }
-                // Roll scale + pointer
+                // Roll scale + pointer (FULL only)
                 val r = h * 0.30f
-                for (a in listOf(-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60)) rotate(a.toFloat(), c) {
+                if (!declutter) for (a in listOf(-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60)) rotate(a.toFloat(), c) {
                     drawLine(ink.copy(alpha = 0.6f), Offset(c.x, c.y - r), Offset(c.x, c.y - r - if (a % 30 == 0) 14f else 8f), stroke)
                 }
-                rotate(-roll, c) {
+                if (!declutter) rotate(-roll, c) {
                     val p = Path().apply { moveTo(c.x, c.y - r + 2f); lineTo(c.x - 9f, c.y - r + 16f); lineTo(c.x + 9f, c.y - r + 16f); close() }
                     drawPath(p, glow)
                 }
@@ -108,6 +109,7 @@ fun OpticalHudOverlay(
             // ── Heading arc (top) ──
             val hy = h * 0.07f
             if (hdgOk) {
+                if (!declutter) {
                 val hd = nav.displayHeadingMagDeg!!
                 val span = 60.0; val pxPer = (w * 0.5f) / span.toFloat()
                 var d = (kotlin.math.floor((hd - span / 2) / 5) * 5)
@@ -121,13 +123,14 @@ fun OpticalHudOverlay(
                     }
                     d += 5
                 }
+                }
             } else flag(this, Offset(c.x, hy + 20f), "HDG", t.alert, tm)
             // ── Ribbons ──
-            ribbon(this, Offset(w * 0.08f, c.y), h * 0.5f, gs, 10.0, ink, tm, microStyle)
-            if (altOk) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, if (held) t.caution else ink, tm, microStyle)
+            if (!declutter) ribbon(this, Offset(w * 0.08f, c.y), h * 0.5f, gs, 10.0, ink, tm, microStyle)
+            if (altOk) { if (!declutter) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, if (held) t.caution else ink, tm, microStyle) }
             else flag(this, Offset(w * 0.88f, c.y), "ALT", t.alert, tm)
             // ── VSI needle (right of alt) ──
-            nav.vsiFpm?.let { vs ->
+            if (!declutter) nav.vsiFpm?.let { vs ->
                 val x = w * 0.975f; val len = h * 0.18f
                 val k = (vs / 2000.0).coerceIn(-1.0, 1.0).toFloat()
                 drawLine(t.inkFaint, Offset(x, c.y - len), Offset(x, c.y + len), stroke)
