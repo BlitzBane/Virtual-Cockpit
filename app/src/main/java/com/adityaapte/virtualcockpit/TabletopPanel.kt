@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -115,22 +116,29 @@ fun TabletopControls(
 
 @Composable
 private fun Readout(title: String, value: String?, unit: String, modifier: Modifier, color: Color = Av.green) {
-    Column(
+    // Sized to the tile: in a quad or tabletop pane the fixed display size wrapped "248°" (the ° showed as a stray
+    // glyph under the 2) and pushed the unit line out of the tile (Fold test, build 274).
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier
             .fillMaxHeight()
             .background(Av.panel, RoundedCornerShape(8.dp))
             .border(1.dp, Av.line, RoundedCornerShape(8.dp))
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(title, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, maxLines = 1)
-        Text(
-            value ?: "---",
-            color = if (value == null) Av.red else color,
-            fontSize = AvType.displayS, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
-        )
-        Text(unit, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, maxLines = 1)
+        val v = value ?: "---"
+        val byWidth = (maxWidth.value / (v.length.coerceAtLeast(2) * 0.62f))
+        val byHeight = maxHeight.value * 0.42f
+        val big = minOf(AvType.displayS.value, byWidth, byHeight).coerceAtLeast(10f)
+        val small = minOf(AvType.base.value, maxHeight.value * 0.2f).coerceAtLeast(8f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(title, color = Av.dim, fontSize = small.sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(v, color = if (value == null) Av.red else color,
+                fontSize = big.sp, lineHeight = (big * 1.1f).sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Text(unit, color = Av.dim, fontSize = (small * 0.9f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }
 

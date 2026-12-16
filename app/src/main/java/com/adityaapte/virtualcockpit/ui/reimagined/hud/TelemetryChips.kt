@@ -18,10 +18,12 @@ import com.adityaapte.virtualcockpit.flightdata.NavData
 import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
 
 /** Glass telemetry chips (SPEC §5.7): label over a tabular numeral. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TelemetryChips(nav: NavData, modifier: Modifier = Modifier, onGnss: (() -> Unit)? = null) {
     val t = G.t
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Wraps onto a second line in a narrow pane (the GNSS chip was cut off at the edge, Fold test build 274).
+    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("GS KT", HudFormat.spd(nav.groundSpeedKt))
         Chip("ALT FT", HudFormat.alt(nav.indicatedAltitudeFt), if (nav.indicatedAltitudeFt == null) t.alert else t.ink)
         Chip("VS FPM", HudFormat.vs(nav.vsiFpm))

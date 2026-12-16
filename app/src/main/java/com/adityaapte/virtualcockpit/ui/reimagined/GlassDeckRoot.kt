@@ -288,6 +288,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         // A pick from the pill: the newest 3D view wins and the other 3D pane falls back to a 2D view.
         fun pick(i: Int, d: DeckMode) {
             val prev = deck.panes().getOrNull(i)
+            // Picking HUD shows the HUD: it reopened in PFD mode once while the pill said HUD (Fold test, build 274).
+            // The PFD has its own pane now.
+            if (d == DeckMode.HUD && hudPfd) { hudPfd = false; prefs.edit().putBoolean("hud_pfd", false).apply() }
             when (i) { 0 -> deck.selectDeck(d); 1 -> deck.selectRightDeck(d); else -> deck.selectPane(i, d) }
             deck.keepOneGl(i, visiblePanes, ::is3dPane, prev)
         }
@@ -692,6 +695,22 @@ private fun SheetButton(label: String, onClick: () -> Unit) {
 @Composable
 private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Boolean?, onDeclutter: () -> Unit, modifier: Modifier = Modifier) {
     val t = G.t
+    // On the HUD: one small chip with a menu. The HUD|PFD switch and the DECLUTTER button covered the speed tape on
+    // the cover in landscape and the heading tape's bug in a narrow pane (Fold test, build 274).
+    if (declutter != null) {
+        var open by remember { mutableStateOf(false) }
+        Box(modifier) {
+            Box(Modifier.size(48.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { open = true }
+                .semantics { contentDescription = "HUD options" }, contentAlignment = Alignment.Center) {
+                Text("HUD▾", style = GlassType.capsule, color = t.inkDim)
+            }
+            DropdownMenu(open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text("Show PFD instead") }, onClick = { open = false; onPfd(true) })
+                DropdownMenuItem(text = { Text(if (declutter) "Full HUD" else "Declutter HUD") }, onClick = { open = false; onDeclutter() })
+            }
+        }
+        return
+    }
     // A column, not a row: side by side it reached the heading box on the cover and in the split (build 261).
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         Row(Modifier.glass(GlassShapes.pill, GlassElevation.E2).padding(3.dp)) {

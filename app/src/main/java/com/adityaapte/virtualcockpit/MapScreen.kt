@@ -234,11 +234,13 @@ fun MapScreen(
                     flingThreshold = (1000 * ctx.resources.displayMetrics.density).toLong()
                     flingAnimationBaseTime = 150L
                     isFlingVelocityAnimationEnabled = true
-                    // The logo and (i) sat under the Glass Deck pill (Fold screenshot, build 271).
-                    val px = (bottomInset.value * ctx.resources.displayMetrics.density).toInt()
-                    val m8 = (8 * ctx.resources.displayMetrics.density).toInt()
-                    setLogoMargins(m8, m8, m8, m8 + px)
-                    setAttributionMargins(m8 + (100 * ctx.resources.displayMetrics.density).toInt(), m8, m8, m8 + px)
+                    // The logo and (i) sat under the Glass Deck pill (build 271), then on city labels at the bottom left
+                    // (build 274). The (i) now sits top right under LAYERS; the logo and the data credits are
+                    // listed in the LAYERS menu instead.
+                    val d = ctx.resources.displayMetrics.density
+                    isLogoEnabled = false
+                    attributionGravity = android.view.Gravity.TOP or android.view.Gravity.END
+                    setAttributionMargins(0, (64 * d).toInt(), (12 * d).toInt(), 0)
                 }
 
                 fun applyStyle(uri: String) {
@@ -679,6 +681,8 @@ fun MapScreen(
                                 "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
+                        Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps / CARTO basemaps", color = Av.dim,
+                            fontSize = AvType.sm, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         if (trailPts.isNotEmpty()) MenuRow("Clear trail", "${trailPts.size} pts", false) {
                             TrailStore.clear(ctx); menuOpen = false
                         }

@@ -134,11 +134,14 @@ fun OpticalHudOverlay(
             }
             if (!attOk) flag(this, c, "ATT", t.alert, tm)
             // ── Heading arc (top) ──
-            val hy = h * 0.07f
+            // Tape at the very top (10 dp), clear above the HDG box at 46 dp; half-width kept clear of the 48 dp HUD
+            // chip in the corner (the bug hid under the old HUD|PFD switch, Fold test build 274).
+            val hy = 10.dp.toPx()
+            val tapeHalf = minOf(w * 0.25f, w / 2 - 72.dp.toPx()).coerceAtLeast(60.dp.toPx())
             if (hdgOk) {
                 if (!declutter) {
                 val hd = nav.displayHeadingMagDeg!!
-                val span = 60.0; val pxPer = (w * 0.5f) / span.toFloat()
+                val span = 60.0; val pxPer = tapeHalf / 30f
                 var d = (kotlin.math.floor((hd - span / 2) / 5) * 5)
                 while (d <= hd + span / 2) {
                     val x = c.x + ((d - hd).toFloat() * pxPer)
@@ -154,7 +157,7 @@ fun OpticalHudOverlay(
                 // Track diamond (where the aircraft is going) and the magenta bearing to the active fix, on the
                 // tape in both modes; pinned to the tape end when off scale.
                 val hd = nav.displayHeadingMagDeg!!
-                val pxPerDeg = (w * 0.5f) / 60f
+                val pxPerDeg = tapeHalf / 30f
                 fun xFor(deg: Double): Float {
                     val dd = (((deg - hd) % 360.0) + 540.0) % 360.0 - 180.0
                     return c.x + dd.coerceIn(-30.0, 30.0).toFloat() * pxPerDeg
@@ -162,7 +165,7 @@ fun OpticalHudOverlay(
                 val decl = nav.declinationDeg ?: 0.0
                 val trk = nav.validTrackDeg?.takeIf { (gs ?: 0.0) >= 5.0 }
                 if (trk != null) {
-                    val x = xFor(trk - decl); val y = hy + 22.dp.toPx(); val r = 5.dp.toPx()
+                    val x = xFor(trk - decl); val y = hy + 5.dp.toPx(); val r = 5.dp.toPx()
                     val dia = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
                     drawPath(dia, Color.Black.copy(alpha = 0.45f), style = Stroke(stroke * 2.5f))
                     drawPath(dia, glow, style = Stroke(stroke))
