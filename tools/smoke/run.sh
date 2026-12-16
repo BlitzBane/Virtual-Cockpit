@@ -38,6 +38,11 @@ launch --es vc_shell std --es vc_demo ground --es vc_pane SPOT --es vc_cam TOWER
 launch --es vc_shell std --es vc_demo ground --es vc_pane SPOT --es vc_cam CHASE;      shot s05_std_cover_chase 30
 size $OPEN 0; launch --es vc_shell std --es vc_demo air;                               shot s06_std_open_land
 size $COVER 0; launch --es vc_shell std;                                                            shot s12_std_cover_parked
+# The three demos on VOMM's real taxiways (VCSmoke "demo" lines give the route, duration and gates)
+size $COVER 0; launch --es vc_shell std --es vc_demo takeoff --es vc_pane GROUND;       shot s18_demo_takeoff_taxi 40
+size $COVERL 0; launch --es vc_shell glass --es vc_demo scenic;                         shot s19_demo_scenic_hud 40
+size $COVER 0; launch --es vc_shell std --es vc_demo landing --es vc_pane GROUND;       shot s20_demo_landing_start 10
+size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s21_glass_cover_land_rail 20
 # Glass Deck
 size $COVER 0; launch --es vc_shell glass --es vc_demo air --es vc_cam TOWER;          shot s07_glass_cover_port 20
 size $COVERL 0; launch --es vc_shell glass --es vc_demo air;                            shot s08_glass_cover_land 20

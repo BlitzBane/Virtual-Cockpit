@@ -290,7 +290,10 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             }
         }
         // Bank scale.
-        val br = min(W * 0.34f, H * 0.27f)
+        // Keep the 60 deg ticks clear of the altitude tape (the right end ran into it, Fold test build 267):
+        // the tape's left edge, as laid out below, minus a 6 u gap; the tick reaches (br + 14 u) * sin 60.
+        val tapeLeft = W - 6 * u - max(22 * u, W * 0.06f) - max(62 * u, W * 0.17f) - 2 * u
+        val br = min(min(W * 0.34f, H * 0.27f), (tapeLeft - 6 * u - cx) / 0.866f - 14 * u).coerceAtLeast(40 * u)
         for (a in intArrayOf(-60, -45, -30, -20, -10, 10, 20, 30, 45, 60)) {
             val l1 = if (abs(a) % 30 == 0) 14 * u else 8 * u
             val ra = Math.toRadians((a - 90).toDouble())

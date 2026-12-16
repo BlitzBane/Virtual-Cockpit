@@ -3,11 +3,12 @@ package com.adityaapte.virtualcockpit
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.launch
 
 /**
  * Debug-build-only launch extras for the CI emulator smoke test (tools/smoke). Release builds ignore them.
  *   vc_shell=glass|std   vc_pane=<CoverPane/MfdPane name, e.g. GROUND, CHARTS, MAP>   vc_deck=<HUD|MAP|SPOT|TAXI>
- *   vc_demo=air|ground (ground also takes vc_lat, vc_lon, vc_hdg, vc_elev)   vc_cam=<CHASE|WING|TOWER|TOP>
+ *   vc_demo=air|ground|takeoff|scenic|landing (the last three at vc_icao, default VOMM; ground also takes vc_lat, vc_lon, vc_hdg, vc_elev)   vc_cam=<CHASE|WING|TOWER|TOP>
  *   vc_hudpfd=1 (HUD deck shows the PFD)   vc_full=1|2 (unfolded: left or right deck full screen)
  * The safety notice is accepted so the screens under test are visible.
  */
@@ -40,6 +41,14 @@ object TestHooks {
         val flight = (ctx.applicationContext as VirtualCockpitApp).flight
         when (i.getStringExtra("vc_demo")) {
             "air" -> flight.startDemo()
+            // The three demos at vc_icao (default VOMM), on its taxi data when vc_fetch saved it.
+            "takeoff", "scenic", "landing" -> {
+                val kind = when (i.getStringExtra("vc_demo")) { "takeoff" -> GroundDemo.Kind.DEPARTURE; "scenic" -> GroundDemo.Kind.SCENIC; else -> GroundDemo.Kind.ARRIVAL }
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    val msg = GroundDemo.startFlight(ctx.applicationContext, flight, flight.nav.value, kind, i.getStringExtra("vc_icao") ?: "VOMM")
+                    android.util.Log.i("VCSmoke", "demo start: $msg")
+                }
+            }
             "ground" -> flight.startGroundDemo(
                 i.getStringExtra("vc_lat")?.toDoubleOrNull() ?: 12.9945,
                 i.getStringExtra("vc_lon")?.toDoubleOrNull() ?: 80.1709,

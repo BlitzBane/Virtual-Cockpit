@@ -217,6 +217,8 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     }
 
     val fold = rememberFoldingFeature()
+    var railW by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
         val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
         SideEffect { dual = layout == FlyLayout.SIDE_BY_SIDE }
@@ -227,7 +229,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             // Compact landscape puts the command pill on the right edge as a rail: keep the decks out from under it
             // (it covered the HUD ALT tape and readout on the cover screen, Fold test build 225).
-            val railPad = if (compactLand && hasPermission && !s.locked) GlassTouch.pillLensWidth + 16.dp else 0.dp
+            // The rail is as wide as its widest item ("APPROACH · DEMO" is ~150 dp): measure it (the HUD altitude
+            // tape ran under it in FULL mode, Fold test build 267).
+            val railPad = if (compactLand && hasPermission && !s.locked) maxOf(railW, GlassTouch.pillLensWidth) + 16.dp else 0.dp
             Box(Modifier.fillMaxSize().padding(end = railPad)) {
             if (!hasPermission) {
                 PermissionGate(onRequestPermission)
@@ -274,11 +278,19 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                     nav = navUi, phase = phase, lens = s.lens, deck = s.deck, recording = navUi.recording, vertical = vertical,
                     onLens = { deck.selectLens(it) }, onDeck = { deck.selectDeck(it) },
                     onRec = { open(ActiveSheet.Recorder) }, onDrawer = { deck.toggleDrawer() },
-                    onLock = { deck.lock() }, onDemo = { if (navUi.isDemo) flight.stopDemo() else flight.startDemo() },
+                    onLock = { deck.lock() }, onDemo = {
+                        if (navUi.isDemo) flight.stopDemo()
+                        else demoScope.launch {
+                            val msg = GroundDemo.startFlight(ctx, flight, navUi, GroundDemo.Kind.SCENIC)
+                            if (msg == null) flight.startDemo()
+                            else android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
                     onSettings = { open(ActiveSheet.Settings) },
                     rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE) s.rightDeck else null,
                     onRightDeck = { deck.selectRightDeck(it) },
                     modifier = if (vertical) Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
+                        .onGloballyPositioned { c -> railW = with(density) { c.size.width.toDp() } }
                     else Modifier.align(Alignment.BottomCenter).padding(bottom = GlassTouch.edgeInset)
                 )
             }
@@ -288,15 +300,19 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 isDemo = navUi.isDemo,
                 onPick = { tile ->
                     when (tile) {
-                        DrawerTile.DEMO -> { deck.closeDrawer(); if (navUi.isDemo) flight.stopDemo() else flight.startDemo() }
-                        // Ground and approach demos at the plan's airport (3D, PAPI, taxi checks), as in the PFD controls.
-                        DrawerTile.GROUND_DEMO, DrawerTile.APPROACH_DEMO -> {
+                        DrawerTile.STOP_DEMO -> { deck.closeDrawer(); flight.stopDemo() }
+                        // The three demos at the plan's airport on its real taxiways (Aditya 16 Dec), as in the PFD controls.
+                        DrawerTile.DEMO_TAKEOFF, DrawerTile.DEMO_SCENIC, DrawerTile.DEMO_LANDING -> {
                             deck.closeDrawer()
                             if (navUi.isDemo) flight.stopDemo()
+                            val kind = when (tile) {
+                                DrawerTile.DEMO_TAKEOFF -> GroundDemo.Kind.DEPARTURE
+                                DrawerTile.DEMO_SCENIC -> GroundDemo.Kind.SCENIC
+                                else -> GroundDemo.Kind.ARRIVAL
+                            }
                             demoScope.launch {
-                                val msg = GroundDemo.start(ctx, flight, navUi, approach = tile == DrawerTile.APPROACH_DEMO)
-                                    ?: "No airport found: pick a flight on PLAN"
-                                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                val msg = GroundDemo.startFlight(ctx, flight, navUi, kind) ?: "No airport found: pick a flight on PLAN"
+                                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
                             }
                         }
                         DrawerTile.LOCK -> deck.lock()
@@ -387,12 +403,15 @@ private fun DualDeck(
         val gutter = with(density) { (if (vertical) hinge?.bounds?.width() ?: 0 else 0).toFloat().toDp() }
         if (full != 0) {
             val leftFull = full == 1
-            if (leftFull) left(Modifier.fillMaxSize()) else right(Modifier.fillMaxSize())
-            // Upper edge, under the HUD/PFD switch and its DECLUTTER chip (84 dp overlapped the chip, build 264);
-            // mid-edge sat on the HUD altitude readout (smoke 260).
-            // Solid, high-contrast tab (the glass one was nearly invisible on the map and in landscape, build 261).
-            Column(Modifier.align(if (leftFull) Alignment.TopEnd else Alignment.TopStart)
-                .padding(start = 6.dp, end = 6.dp, top = 124.dp).width(44.dp).heightIn(min = 88.dp)
+            // The pane gives up a 52 dp gutter on the side the other half was, and the restore tab lives there:
+            // over the pane it covered the HUD altitude readout (smoke 260), the DECLUTTER chip (264) and the top of
+            // the altitude tape (267).
+            val gutterW = 52.dp
+            if (leftFull) left(Modifier.fillMaxSize().padding(end = gutterW)) else right(Modifier.fillMaxSize().padding(start = gutterW))
+            Box(Modifier.align(if (leftFull) Alignment.CenterEnd else Alignment.CenterStart).width(gutterW).fillMaxHeight()
+                .background(canvasBrush()))
+            Column(Modifier.align(if (leftFull) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 4.dp).width(44.dp).heightIn(min = 120.dp)
                 .clip(GlassShapes.pill).background(G.t.ink.copy(alpha = 0.92f))
                 .border(1.5.dp, Color.Black.copy(alpha = 0.35f), GlassShapes.pill)
                 .semantics(mergeDescendants = true) { contentDescription = "Back to split screen"; role = androidx.compose.ui.semantics.Role.Button }
@@ -447,7 +466,8 @@ enum class DrawerTile(val label: String, val sheet: ActiveSheet?) {
     FMS("FMS", ActiveSheet.Fms), NEAREST("Nearest", ActiveSheet.Nearest), CHARTS("Charts", ActiveSheet.Charts()),
     TAXI("Taxi", ActiveSheet.Taxi), NERDS("Nerds", ActiveSheet.Nerds), RAW("Raw GNSS", ActiveSheet.RawData),
     RECORDER("Recorder", ActiveSheet.Recorder), SCENERY("Scenery", ActiveSheet.Satellite),
-    QNH("QNH", ActiveSheet.Qnh), DEMO("Demo", null), GROUND_DEMO("Ground demo", null), APPROACH_DEMO("Approach demo", null), LOCK("Lock", null),
+    QNH("QNH", ActiveSheet.Qnh), DEMO_TAKEOFF("Taxi & take-off", null), DEMO_SCENIC("Scenic flight", null),
+    DEMO_LANDING("Landing & taxi in", null), STOP_DEMO("Stop demo", null), LOCK("Lock", null),
     OFFLINE("Offline maps", ActiveSheet.OfflineMaps), SETTINGS("Settings", ActiveSheet.Settings),
 }
 
@@ -465,8 +485,9 @@ private fun DeckDrawer(isDemo: Boolean, onPick: (DrawerTile) -> Unit, onDismiss:
             Spacer(Modifier.height(8.dp))
             LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 340.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DrawerTile.entries) { tile ->
-                    val label = if (tile == DrawerTile.DEMO && isDemo) "Stop demo" else if (tile == DrawerTile.DEMO) "Cruise demo" else tile.label
+                val demos = setOf(DrawerTile.DEMO_TAKEOFF, DrawerTile.DEMO_SCENIC, DrawerTile.DEMO_LANDING)
+                items(DrawerTile.entries.filter { if (isDemo) it !in demos else it != DrawerTile.STOP_DEMO }) { tile ->
+                    val label = tile.label
                     Box(Modifier.heightIn(min = 56.dp).glass(GlassShapes.chip, GlassElevation.E1).clickable { onPick(tile) }
                         .semantics { contentDescription = label }.padding(8.dp), contentAlignment = Alignment.Center) {
                         Text(label, style = GlassType.capsule, color = t.ink)

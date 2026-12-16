@@ -264,24 +264,17 @@ fun PfdControlsSheet(
                     { RecStop.press(ctx, flight) }))
                 add(Triple("SCREEN", "LOCK" to Av.amber, { onDismiss(); onLock() }))
                 if (cabS.soundOn) add(Triple("MICROPHONE", "● ON · STOP" to Av.red, { CabinSensors.setSound(ctx, false) }))
-                add(Triple("DEMO", (if (nav.isDemo) "ON" else "OFF") to (if (nav.isDemo) Av.green else Av.dim),
-                    { if (nav.isDemo) flight.stopDemo() else flight.startDemo() }))
-                // Taxi + take-off at the departure airport, to check the ground views without a real fix.
-                if (!nav.isDemo) add(Triple("GROUND DEMO", "START" to Av.dim, {
-                    demoScope.launch {
-                        val msg = GroundDemo.start(ctx, flight, nav) ?: "No airport found: pick a flight on PLAN"
-                        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    Unit
-                }))
-                // 3 deg straight-in from 6 NM to the same runway: PAPI, approach and landing views.
-                if (!nav.isDemo) add(Triple("APPROACH DEMO", "START" to Av.dim, {
-                    demoScope.launch {
-                        val msg = GroundDemo.start(ctx, flight, nav, approach = true) ?: "No airport found: pick a flight on PLAN"
-                        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    Unit
-                }))
+                // The three demos (Aditya 16 Dec) at the plan's airport, on its real taxiways; STOP while one runs.
+                if (nav.isDemo) add(Triple("DEMO", "ON · STOP" to Av.green, { flight.stopDemo() }))
+                else GroundDemo.Kind.values().forEach { k ->
+                    add(Triple(k.label.uppercase(), "START" to Av.dim, {
+                        demoScope.launch {
+                            val msg = GroundDemo.startFlight(ctx, flight, nav, k) ?: "No airport found: pick a flight on PLAN"
+                            android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        Unit
+                    }))
+                }
                 if (onNerds != null) add(Triple("STATS FOR NERDS", "OPEN ›" to Av.cyan, { onDismiss(); onNerds() }))
             }
             val cols = if (wide) 4 else 2

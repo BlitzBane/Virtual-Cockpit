@@ -1291,6 +1291,82 @@ class FlightDataSource(context: Context) {
         }
     }
 
+    /**
+     * Plays a precomputed demo (navmath DemoFlights: taxi and take-off, scenic flight, landing and taxi in) at
+     * display rate, with 1 Hz GPS fixes like a phone. On the approach part ([DemoSample.glide]) the height
+     * follows the drawn PAPI's 3 deg path ([glideAt]) when the 3D view has it; on the ground it sits on the drawn
+     * ground ([groundAt]) when known. The demo loops.
+     */
+    fun startTrajectoryDemo(traj: com.adityaapte.virtualcockpit.navmath.DemoTrajectory,
+                            groundAt: (() -> Double?)? = null, glideAt: ((Double, Double) -> Double?)? = null) {
+        stop()
+        demoJob?.cancel()
+        gpsAtt.reset()
+        resetDerived()
+        mainHandler.postDelayed({ updateKeepAlive() }, 1500)
+        demoJob = scope.launch {
+            var startMs = SystemClock.elapsedRealtime()
+            var lastFixS = -1.0
+            var gndM: Double? = null; var gndT = -10.0
+            while (isActive) {
+                val nowMs = SystemClock.elapsedRealtime()
+                var t = (nowMs - startMs) / 1000.0
+                if (t > traj.durationS) { startMs = nowMs; t = 0.0; lastFixS = -1.0; gpsAtt.reset(); resetDerived() }
+                val s = traj.at(t)
+                if (t - gndT >= 1.0 || t < gndT) { gndT = t; gndM = runCatching { groundAt?.invoke() }.getOrNull() }
+                val g = gndM
+                val altM = when {
+                    s.glide -> maxOf(g ?: Double.NEGATIVE_INFINITY, runCatching { glideAt?.invoke(s.lat, s.lon) }.getOrNull() ?: s.altM)
+                    s.onGround && g != null -> g
+                    else -> s.altM
+                }
+                val turnRate = traj.at(t + 0.5).trackDeg.let { com.adityaapte.virtualcockpit.navmath.DemoFlights.wrap180(it - s.trackDeg) / 0.5 }
+                gpsAtt.onGyro(nowMs / 1000.0, turnRate + 0.05 * sin(t * 13.0))
+                val fixDue = t - lastFixS >= 1.0
+                if (fixDue) {
+                    lastFixS = t
+                    gnssFixTimes.addLast(nowMs)
+                    gpsAtt.onFix(nowMs / 1000.0, s.gsMps, s.trackDeg, s.vsFpm * 0.00508)
+                    if (recorder.isRecording) {
+                        val loc = Location("demo").apply {
+                            latitude = s.lat; longitude = s.lon; altitude = altM
+                            time = System.currentTimeMillis()
+                            elapsedRealtimeNanos = nowMs * 1_000_000L
+                            accuracy = 5f; speed = s.gsMps.toFloat(); bearing = s.trackDeg.toFloat()
+                        }
+                        logFix(loc, nowMs, altM, fromGnss = false)
+                    }
+                }
+                publish {
+                    if (!isActive) it else it.copy(
+                        isDemo = true,
+                        sensorPitchDeg = s.pitchDeg,
+                        sensorRollDeg = s.bankDeg,
+                        gyroTurnRateDps = turnRate,
+                        lat = s.lat, lon = s.lon,
+                        trackDeg = s.trackDeg,
+                        speedMps = s.gsMps,
+                        gpsAltitudeM = altM,
+                        mslAltitudeM = altM,
+                        verticalAccuracyM = 3.0,
+                        accuracyM = 5.0,
+                        provider = "demo",
+                        fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
+                        gpsVsiFpm = s.vsFpm,
+                        baroAltitudeM = null,
+                        baroVsiFpm = null,
+                        // Crab into the crosswind in the air (heading differs from track: FPM drift).
+                        magHeadingDeg = s.headingDeg,
+                        declinationDeg = 0.0,
+                        satsInView = 18,
+                        satsUsed = 12
+                    )
+                }
+                delay(33)
+            }
+        }
+    }
+
     fun stopDemoIfRunning() { if (demoJob != null || _nav.value.isDemo) stopDemo() }
 
     fun stopDemo() {
