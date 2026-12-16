@@ -1,0 +1,110 @@
+# narrow/body
+# Kd = metadata base_color_hex / 255 (sRGB). Prefix before the first _ = SpotView paint key.
+
+newmtl belly_grey
+Ka 0.000 0.000 0.000
+Kd 0.7725 0.7961 0.8275
+Ks 0.040 0.040 0.040
+Ns 116
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.42 hex #C5CBD3
+
+newmtl dark_engine_intake
+Ka 0.000 0.000 0.000
+Kd 0.1020 0.1137 0.1333
+Ks 0.040 0.040 0.040
+Ns 100
+d 1.0
+illum 2
+# metallic 0.3 roughness 0.5 hex #1A1D22
+
+newmtl dark_wheel_well
+Ka 0.000 0.000 0.000
+Kd 0.0902 0.0980 0.1137
+Ks 0.040 0.040 0.040
+Ns 19
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.9 hex #17191D
+
+newmtl glass_cabin_window
+Ka 0.000 0.000 0.000
+Kd 0.0627 0.1020 0.1647
+Ks 0.040 0.040 0.040
+Ns 184
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.08 hex #101A2A
+
+newmtl glass_cockpit
+Ka 0.000 0.000 0.000
+Kd 0.0392 0.0784 0.1412
+Ks 0.040 0.040 0.040
+Ns 190
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.05 hex #0A1424
+
+newmtl grey_wing
+Ka 0.000 0.000 0.000
+Kd 0.7020 0.7255 0.7608
+Ks 0.040 0.040 0.040
+Ns 124
+d 1.0
+illum 2
+# metallic 0.2 roughness 0.38 hex #B3B9C2
+
+newmtl metal_exhaust
+Ka 0.000 0.000 0.000
+Kd 0.4235 0.4392 0.4627
+Ks 0.040 0.040 0.040
+Ns 124
+d 1.0
+illum 2
+# metallic 0.85 roughness 0.38 hex #6C7076
+
+newmtl metal_inlet_lip
+Ka 0.000 0.000 0.000
+Kd 0.8314 0.8471 0.8706
+Ks 0.040 0.040 0.040
+Ns 156
+d 1.0
+illum 2
+# metallic 0.9 roughness 0.22 hex #D4D8DE
+
+newmtl metal_spinner
+Ka 0.000 0.000 0.000
+Kd 0.7255 0.7451 0.7765
+Ks 0.040 0.040 0.040
+Ns 150
+d 1.0
+illum 2
+# metallic 0.85 roughness 0.25 hex #B9BEC6
+
+newmtl tail_accent_livery
+Ka 0.000 0.000 0.000
+Kd 0.1216 0.3059 0.6196
+Ks 0.040 0.040 0.040
+Ns 136
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.32 hex #1F4E9E
+
+newmtl white_fuselage
+Ka 0.000 0.000 0.000
+Kd 0.9490 0.9569 0.9686
+Ks 0.040 0.040 0.040
+Ns 136
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.32 hex #F2F4F7
+
+newmtl white_nacelle
+Ka 0.000 0.000 0.000
+Kd 0.9294 0.9373 0.9490
+Ks 0.040 0.040 0.040
+Ns 140
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.3 hex #EDEFF2

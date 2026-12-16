@@ -1,0 +1,420 @@
+{
+ "version": 1,
+ "frame": "All files (OBJ and GLB) share one body frame per aircraft: metres, +x right wing, +y up, +z aft (nose points -Z), origin on the fuselage centreline (nose near -L/2, tail near +L/2); the gear-down ground plane is ground_plane_y_gear_down (negative). Same frame as app/src/main/assets/models/*.obj on main. Part files are NOT re-origined: their vertices are already in body coordinates, in the gear-DOWN pose (doors as they look on the ground).",
+ "animation": "Retraction progress t runs 0 (gear down) -> 1 (gear up) over retract_s; extension plays t from 1 -> 0 over extend_s. For each part: angle(t) = piecewise-linear interpolation of keys [[t, deg], ...] (clamped; 0 before the first key). World transform = T(hinge_m) * R(axis, angle) * T(-hinge_m), right-hand rule, all in body coordinates. If a part has \"parent\", pre-multiply by the parent transform at the same t (only bogie parts use this). retract_deg is the net angle from down to up; doors that open and close again during the cycle have retract_deg 0 and the excursion in keys/open_deg. Fixed gear parts have fixed=true and no keys.",
+ "paths": "Relative to assets/models/. \"file\" is the primary OBJ (+ same-named .mtl); \"glb\" is the same mesh as glTF 2.0 binary using atlas.png via TEXCOORD_0.",
+ "aircraft": [
+  {
+   "id": "narrow",
+   "name_generic": "Generic narrowbody twinjet",
+   "category": "narrowbody",
+   "aircraft_class": "narrowbody",
+   "gear_type": "retractable",
+   "length_m": 38.0,
+   "span_m": 35.124,
+   "ground_plane_y_gear_down": -3.32,
+   "body": "aircraft/narrow/body.obj",
+   "body_glb": "aircraft/narrow/body.glb",
+   "body_mtl": "aircraft/narrow/body.mtl",
+   "atlas": "aircraft/narrow/atlas.png",
+   "body_tris": 4590,
+   "parts": [
+    {
+     "id": "gear_nose",
+     "file": "aircraft/narrow/gear_nose.obj",
+     "glb": "aircraft/narrow/gear_nose.glb",
+     "mtl": "aircraft/narrow/gear_nose.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      0.0,
+      -1.35,
+      -14.63
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "retract_deg": 96.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       96.0
+      ]
+     ],
+     "tris": 324
+    },
+    {
+     "id": "gear_main_l",
+     "file": "aircraft/narrow/gear_main_l.obj",
+     "glb": "aircraft/narrow/gear_main_l.glb",
+     "mtl": "aircraft/narrow/gear_main_l.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      -3.8,
+      -0.74,
+      0.7
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 77.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       77.0
+      ]
+     ],
+     "tris": 388
+    },
+    {
+     "id": "gear_main_r",
+     "file": "aircraft/narrow/gear_main_r.obj",
+     "glb": "aircraft/narrow/gear_main_r.glb",
+     "mtl": "aircraft/narrow/gear_main_r.mtl",
+     "kind": "gear",
+     "hinge_m": [
+      3.8,
+      -0.74,
+      0.7
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": -77.0,
+     "order": 2,
+     "t_start": 0.15,
+     "t_end": 0.85,
+     "keys": [
+      [
+       0.15,
+       0.0
+      ],
+      [
+       0.85,
+       -77.0
+      ]
+     ],
+     "tris": 388
+    },
+    {
+     "id": "door_nose_l",
+     "file": "aircraft/narrow/door_nose_l.obj",
+     "glb": "aircraft/narrow/door_nose_l.glb",
+     "mtl": "aircraft/narrow/door_nose_l.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.59,
+      -1.782,
+      -15.997
+     ],
+     "axis": [
+      0.0,
+      -0.123304,
+      0.992369
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       -85.0
+      ],
+      [
+       0.85,
+       -85.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_nose_r",
+     "file": "aircraft/narrow/door_nose_r.obj",
+     "glb": "aircraft/narrow/door_nose_r.glb",
+     "mtl": "aircraft/narrow/door_nose_r.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.59,
+      -1.7815,
+      -15.997
+     ],
+     "axis": [
+      0.0,
+      -0.122993,
+      0.992408
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       85.0
+      ],
+      [
+       0.85,
+       85.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_nose_aft_l",
+     "file": "aircraft/narrow/door_nose_aft_l.obj",
+     "glb": "aircraft/narrow/door_nose_aft_l.glb",
+     "mtl": "aircraft/narrow/door_nose_aft_l.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.59,
+      -1.891,
+      -14.793
+     ],
+     "axis": [
+      0.0,
+      -0.035293,
+      0.999377
+     ],
+     "retract_deg": 85.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       85.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_nose_aft_r",
+     "file": "aircraft/narrow/door_nose_aft_r.obj",
+     "glb": "aircraft/narrow/door_nose_aft_r.glb",
+     "mtl": "aircraft/narrow/door_nose_aft_r.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.59,
+      -1.8905,
+      -14.793
+     ],
+     "axis": [
+      0.0,
+      -0.035921,
+      0.999355
+     ],
+     "retract_deg": -85.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       -85.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_main_l_inner",
+     "file": "aircraft/narrow/door_main_l_inner.obj",
+     "glb": "aircraft/narrow/door_main_l_inner.glb",
+     "mtl": "aircraft/narrow/door_main_l_inner.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -0.78,
+      -1.9005,
+      0.71
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       90.0
+      ],
+      [
+       0.85,
+       90.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_main_l_outer",
+     "file": "aircraft/narrow/door_main_l_outer.obj",
+     "glb": "aircraft/narrow/door_main_l_outer.glb",
+     "mtl": "aircraft/narrow/door_main_l_outer.mtl",
+     "kind": "door",
+     "hinge_m": [
+      -4.42,
+      -0.8798,
+      0.71
+     ],
+     "axis": [
+      0.0,
+      0.059264,
+      0.998242
+     ],
+     "retract_deg": 88.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       88.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    },
+    {
+     "id": "door_main_r_inner",
+     "file": "aircraft/narrow/door_main_r_inner.obj",
+     "glb": "aircraft/narrow/door_main_r_inner.glb",
+     "mtl": "aircraft/narrow/door_main_r_inner.mtl",
+     "kind": "door",
+     "hinge_m": [
+      0.78,
+      -1.9005,
+      0.71
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "retract_deg": 0.0,
+     "order": 1,
+     "t_start": 0.0,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.15,
+       -90.0
+      ],
+      [
+       0.85,
+       -90.0
+      ],
+      [
+       1.0,
+       0.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": false
+    },
+    {
+     "id": "door_main_r_outer",
+     "file": "aircraft/narrow/door_main_r_outer.obj",
+     "glb": "aircraft/narrow/door_main_r_outer.glb",
+     "mtl": "aircraft/narrow/door_main_r_outer.mtl",
+     "kind": "door",
+     "hinge_m": [
+      4.42,
+      -0.8798,
+      0.71
+     ],
+     "axis": [
+      0.0,
+      0.059264,
+      0.998242
+     ],
+     "retract_deg": -88.0,
+     "order": 3,
+     "t_start": 0.85,
+     "t_end": 1.0,
+     "keys": [
+      [
+       0.85,
+       0.0
+      ],
+      [
+       1.0,
+       -88.0
+      ]
+     ],
+     "tris": 76,
+     "open_when_down": true
+    }
+   ],
+   "retract_s": 9.0,
+   "extend_s": 10.0,
+   "timing_source": "retract_s 9.0 / extend_s 10.0 are the spec's \"typical 8-10 s\" default. UNVERIFIED for this type: no type-specific published timing was found; S11 (9 s retraction on a different jet) is only a plausibility reference. Phase split doors-open 0-0.15, gear 0.15-0.85, doors-close 0.85-1.0 is generic (S12 puts real door travel at ~3 s, i.e. longer than the 1.35 s used here)."
+  }
+ ]
+}

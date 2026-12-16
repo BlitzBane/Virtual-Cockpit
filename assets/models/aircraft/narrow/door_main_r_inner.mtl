@@ -1,0 +1,20 @@
+# narrow/door_main_r_inner
+# Kd = metadata base_color_hex / 255 (sRGB). Prefix before the first _ = SpotView paint key.
+
+newmtl belly_grey
+Ka 0.000 0.000 0.000
+Kd 0.7725 0.7961 0.8275
+Ks 0.040 0.040 0.040
+Ns 116
+d 1.0
+illum 2
+# metallic 0.0 roughness 0.42 hex #C5CBD3
+
+newmtl metal_landing_gear
+Ka 0.000 0.000 0.000
+Kd 0.6353 0.6588 0.6902
+Ks 0.040 0.040 0.040
+Ns 140
+d 1.0
+illum 2
+# metallic 0.8 roughness 0.3 hex #A2A8B0
