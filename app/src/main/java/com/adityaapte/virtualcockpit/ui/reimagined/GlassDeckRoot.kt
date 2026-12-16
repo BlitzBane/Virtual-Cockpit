@@ -180,8 +180,9 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 PfdCanvas(nav = navUi, modifier = Modifier.fillMaxSize(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
                 PfdControlsHandle(onClick = { pfdControls = true }, modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(end = 10.dp, bottom = GlassTouch.pillHeight + GlassTouch.edgeInset + 10.dp))
+                // Below the PFD's status line ("NOT FOR NAVIGATION"), above the altitude tape.
                 HudPfdToggle(pfd = true, onPfd = setHudPfd, declutter = null, onDeclutter = {},
-                    modifier = Modifier.align(Alignment.TopEnd).padding(GlassTouch.edgeInset))
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 8.dp))
             } else Box(m.background(canvasBrush())) {
                 // The HUD deck is the cockpit eye-point: CHASE or WING only. TOWER/TOP picked on the SPOT deck (the
                 // camera choice is shared) used to hide the whole HUD here (cover "no symbology", builds 227/233).
@@ -372,8 +373,9 @@ private fun DualDeck(
         if (full != 0) {
             val leftFull = full == 1
             if (leftFull) left(Modifier.fillMaxSize()) else right(Modifier.fillMaxSize())
-            Box(Modifier.align(if (leftFull) Alignment.CenterEnd else Alignment.CenterStart)
-                .padding(horizontal = 6.dp).size(32.dp, 96.dp).glass(GlassShapes.pill, GlassElevation.E2)
+            // Upper edge, under the HUD/PFD switch: mid-edge sat on the HUD altitude readout (smoke 260).
+            Box(Modifier.align(if (leftFull) Alignment.TopEnd else Alignment.TopStart)
+                .padding(start = 6.dp, end = 6.dp, top = 84.dp).size(32.dp, 72.dp).glass(GlassShapes.pill, GlassElevation.E2)
                 .clickable { setFull(0); scope.launch { frac.snapTo(if (leftFull) 0.67f else 0.33f); frac.animateTo(0.5f, spec) } }
                 .semantics { contentDescription = "Back to split screen" }, contentAlignment = Alignment.Center
             ) { Text(if (leftFull) "‹" else "›", color = G.t.ink, style = GlassType.capsule) }
