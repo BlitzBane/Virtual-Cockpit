@@ -84,3 +84,29 @@ Unverified / deviations:
 - Claude Code: bundle data/approach_lights/ into the app (e.g. copy it into the APK assets at build time). It stays at
   that path in the repo; it sits outside assets/, so it is not packaged unless the build copies it.
 <!-- END section 6 -->
+
+<!-- BEGIN section 8a -->
+## Section 8a: airport ground data
+
+Status: done. Commit message "assets2: section 8a airport ground data". Scripts: tools/assets2/data/ (README.md, run_all.sh).
+
+| Item | Location | Count / size |
+|---|---|---|
+| Index (committed) | data/ground/index.json | 6,357 airports, 3.69 MB |
+| Per-airport gzipped GeoJSON (release only) | release assets2-data: ground_<c>.zip (34 zips: 0-9, a-z except j, q) holding ground/<C>/<KEY>.geojson.gz | 6,338 files, 72.0 MB of zips (largest ground_k.zip 13.4 MB) |
+| Same index on the release | ground_index.json | 3.69 MB |
+
+- Scope: 6,357 OurAirports rows (4,116 medium, 1,169 large, 869 small, 105 heliports, 89 seaplane bases, 9 closed with scheduled_service=yes).
+- Key: icao_code (5,524), else gps_code (485), else ident (348); no collisions.
+- OSM: planet dump 2026-12-07 (osm-pds planet-261207), streamed once and clipped; 1,428,132 features written (716,612 distinct aeroway features, 734,162 distinct buildings; a feature near two airports is in both files).
+- Aerodrome polygon match: 5,296 by icao tag, 327 containing the point, 14 within 1 km; 720 airports have no polygon and use the radius fallback (3/2/1.5 km), flagged "aerodrome_polygon": false in index.json (701 of them still got features).
+- 19 airports have no OSM features at all (index "features": 0, "file": null): CA-1292, AQ-0016, MN-0005, NZSP, CN-0506, EJT, KR-1113, MX-0687, SNL3, SNM6, AK62, 05AA, HYL, KMY, SYB, CYGN, SNBK, MX-0685, KR-1125.
+- Validator: tools/assets2/validate.py PASS before push (2,276 checks, 0 failed, 4 warnings, all in Section 6 legacy items); data/ground/index.json parses.
+
+Open / unverified:
+
+- Some OSM aerodrome polygons enclose towns or former airfields, so a few files carry many unrelated buildings (largest: DNGU 31,299 features, AR-0768 29,563, RJTJ 21,256, ID-0340 18,144). Kept as mapped in OSM; the app may cap buildings per airport.
+- Ways that cross the clip box edge (20 km large / 10 km medium / 6 km other) are dropped by the single-pass extract; this can only affect very large aerodromes or long features far from the reference point.
+- ICAO keys stay upper case in file names (spec path pattern ground/<first letter of ICAO>/<ICAO>.geojson.gz); keys from ident/gps_code can contain "-" (e.g. AR-0768).
+- Navigation aids: some airports map each approach light as aeroway=navigationaid (KJFK has 4,072).
+<!-- END section 8a -->

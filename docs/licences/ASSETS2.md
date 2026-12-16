@@ -39,3 +39,18 @@ and the QA preview. No brands, logos, liveries, real buildings or proprietary ch
 
 The sign font atlas contains rendered Barlow glyph bitmaps, not the font software. The OFL allows this; the
 copyright notice above and in sign_font.json is kept for attribution.
+
+## Section 8a
+
+Derived database, ODbL 1.0 (not CC0): the per-airport GeoJSON files in the "assets2-data" release and data/ground/index.json
+contain OpenStreetMap data. Scripts in tools/assets2/data/ are own work, CC0 1.0.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| OpenStreetMap planet dump 2026-12-07 (OpenStreetMap on AWS, planet-latest.osm.pbf = 2026/planet-261207.osm.pbf, ETag 78aa6263db98168d51a861db921313cd-5743) | https://osm-pds.s3.amazonaws.com/planet-latest.osm.pbf | Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/) | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) | 2026-12-16 (streamed 04:33-05:08 UTC) |
+| OurAirports airports.csv (sha256 59d6dd5e...b262e, Last-Modified 16 Dec 2026 02:53:57 GMT) | https://davidmegginson.github.io/ourairports-data/airports.csv | Public domain (https://ourairports.com/data/) | OurAirports (attribution not required; given as courtesy) | 2026-12-16 |
+
+Required notice, also in the release notes: "Contains information from OpenStreetMap, which is made available here under the
+Open Database License (ODbL). © OpenStreetMap contributors." Anyone redistributing the ground files must keep them under ODbL
+and keep this attribution (the app should show "© OpenStreetMap contributors" where it displays this data).
+

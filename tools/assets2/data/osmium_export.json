@@ -1,0 +1,33 @@
+{
+ "attributes": {
+  "type": false,
+  "id": false,
+  "version": false,
+  "changeset": false,
+  "timestamp": false,
+  "uid": false,
+  "user": false,
+  "way_nodes": false
+ },
+ "format_options": {
+  "print_record_separator": false
+ },
+ "linear_tags": [
+  "aeroway=runway",
+  "aeroway=taxiway",
+  "aeroway=taxilane",
+  "aeroway=stopway",
+  "aeroway=parking_position",
+  "aeroway=holding_position",
+  "aeroway=navigationaid",
+  "aeroway=windsock",
+  "aeroway=gate"
+ ],
+ "area_tags": [
+  "aeroway=aerodrome",
+  "aeroway=apron",
+  "aeroway=terminal",
+  "aeroway=hangar",
+  "building"
+ ]
+}
