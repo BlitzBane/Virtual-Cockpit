@@ -54,3 +54,10 @@ Required notice, also in the release notes: "Contains information from OpenStree
 Open Database License (ODbL). © OpenStreetMap contributors." Anyone redistributing the ground files must keep them under ODbL
 and keep this attribution (the app should show "© OpenStreetMap contributors" where it displays this data).
 
+## Section 9
+
+No inputs used (section skipped: NASA Black Marble VNP46A4 and EOG VNL downloads need a sign-in). When run, the input
+will be NASA Black Marble VNP46A4 (https://ladsweb.modaps.eosdis.nasa.gov/missions-and-measurements/products/VNP46A4/),
+NASA data, no copyright restrictions (public domain per NASA Earthdata data use policy); suggested credit
+"NASA Black Marble VNP46A4, NASA LAADS DAAC".
+

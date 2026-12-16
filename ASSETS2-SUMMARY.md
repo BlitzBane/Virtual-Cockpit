@@ -110,3 +110,21 @@ Open / unverified:
 - ICAO keys stay upper case in file names (spec path pattern ground/<first letter of ICAO>/<ICAO>.geojson.gz); keys from ident/gps_code can contain "-" (e.g. AR-0768).
 - Navigation aids: some airports map each approach light as aeroway=navigationaid (KJFK has 4,072).
 <!-- END section 8a -->
+
+<!-- BEGIN section 9 -->
+## Section 9: night city lights
+
+Status: skipped (no files in assets/night/). Both allowed sources need a sign-in for the data files, and no accounts were created.
+
+- NASA Black Marble VNP46A4 (VIIRS DNB annual composite, collection 2, year 2024 checked) on NASA LAADS DAAC: the
+  directory listing is public (540 tiles for 2024), but every .h5 download answers HTTP 303 to the Earthdata Login
+  licence/profile page. Needed: a free NASA Earthdata Login account (https://urs.earthdata.nasa.gov) and an
+  Earthdata user token, passed as EARTHDATA_TOKEN.
+- Earth Observation Group VIIRS annual VNL v2.2 (eogdata.mines.edu): HTTP 401 / redirect to the EOG Keycloak sign-in
+  (eogauth.mines.edu). Needed: a free EOG account.
+- Ready to run once a token exists: `EARTHDATA_TOKEN=... python tools/assets2/data/s9_night_lights_check.py --year 2024`
+  (10x10 degree VNP46A4 tiles -> 1024x1024 8-bit PNG, value = 255 * (log10(1+R)/log10(1001))^(1/2.2), R in nW/cm2/sr
+  clipped to 1000; blocks with max < 8 skipped; index.json). The build path is written but has not run end to end.
+- Checked 16 Dec 2026 06:00 UTC; result in the script log.
+- Validator: not applicable (no files); tools/assets2/validate.py PASS on the tree at push.
+<!-- END section 9 -->
