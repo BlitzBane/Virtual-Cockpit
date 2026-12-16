@@ -30,14 +30,14 @@ WARN  tug: grok/assets item kept under the old 1500-tri rule (LOD0 304 tris); an
       
       Section sizes (committed files on disk):
         section 6 airport extras                 62 files     3.36 MB (cap 12 MB) ok
-        section 4 sky                          absent
+        section 4 sky                            16 files     4.74 MB (cap 12 MB) ok
         section 5 terrain                      absent
         section 3 landmark                     absent
         section 7 media                        absent
         section 9 night lights                 absent
         grok/assets base kit (pre-assets2)       83 files     6.28 MB (cap  8 MB) ok
-        assets/ + media/ total                     9.47 MB (cap 60 MB)
+        assets/ + media/ total                    14.21 MB (cap 60 MB)
         data/ total                                0.26 MB
-      File counts by extension: (none)=1, glb=112, json=18, png=16
+      File counts by extension: (none)=1, glb=112, json=22, png=28
       
-RESULT: PASS - 1936 checks, 0 failed, 4 warnings, 147 files scanned
+RESULT: PASS - 2274 checks, 0 failed, 4 warnings, 163 files scanned

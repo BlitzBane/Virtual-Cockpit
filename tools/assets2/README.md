@@ -12,6 +12,23 @@ except the inputs listed in docs/licences/ASSETS2.md.
   /usr/share/fonts/truetype/sand-box/google/Barlow/Barlow-SemiBold.ttf (edit FONT_PATH if elsewhere; download from
   https://github.com/jpt/barlow).
 
+## Section 4 (sky) rebuild order
+
+Needs pngquant (free, GPL; `apt install pngquant`, 2.18.0 used) to quantise the cloud atlases and moon phases.
+
+```
+python3 tools/assets2/sky_clouds.py               # assets/sky/clouds/*.png + clouds.json (about 1 minute)
+python3 tools/assets2/sky_bodies.py               # sun.png, moon.png, moon_phases.png
+python3 tools/assets2/sky_stars.py <heasarc_bsc5p.tdat.gz>   # stars_equirect.png, stars.json
+python3 tools/assets2/sky_haze.py                 # haze_presets.json, sky.json
+python3 tools/assets2/qa_sky.py /workspace/vc-studio/previews/assets2   # sky_composite, sky_clouds_sheet, sky_star_map
+python3 tools/assets2/validate.py --report
+```
+
+Download the catalogue first:
+`curl -O https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/tdat_files/heasarc_bsc5p.tdat.gz`
+(sha256 122628cde2d8bedf7e16ddf5f888167ac58c04b5592d6155408ce297f3073931 when fetched on 2026-12-16).
+
 ## Section 6 (airport extras) rebuild order
 
 ```
@@ -38,6 +55,12 @@ In the QA renders back faces are drawn magenta (camera rays only), so any magent
 | render_previews_airport2.py | Blender Cycles QA tiles (LOD0, LOD1, night, assembled jet bridge) |
 | compose_previews_airport2.py | QA contact sheet |
 | qa_section6_2d.py | 2D QA plots: approach-light plan view, sign text set from the font atlas |
+| sky_clouds.py | Section 4 cloud atlases: puff/metaball thickness fields, noise, baked lighting, premultiplied output |
+| sky_bodies.py | Sun, procedural moon and the 8-phase strip |
+| sky_stars.py | Star field and star list from the Bright Star Catalogue (BSC5P) |
+| sky_haze.py | Haze presets (with the rationale) and the sky.json index |
+| sky_png.py | pngquant wrapper that keeps palette entries premultiplied (rgb <= alpha) |
+| qa_sky.py | Section 4 QA sheets |
 | validate.py | Whole-tree validator (glTF profile, manifest, atlases, JSON, sizes, licences); robust to missing directories |
 
 ## Manifest conventions (assets2 additions)

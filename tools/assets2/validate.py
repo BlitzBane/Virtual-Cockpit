@@ -63,8 +63,9 @@ SECTIONS = [
 # PNG size rules (first match wins): (regex on repo-relative path, allowed sizes or None for power-of-two, modes)
 PNG_RULES = [
     (r"^assets/kit/atlas/[a-z0-9_]+\.png$", [(2048, 2048)], ("RGB", "RGBA")),
-    (r"^assets/sky/clouds/.*\.png$", [(2048, 2048)], ("RGBA",)),
-    (r"^assets/sky/(sun|moon)\.png$", [(512, 512)], ("RGBA",)),
+    (r"^assets/sky/clouds/.*\.png$", [(2048, 2048)], ("RGBA", "P")),
+    (r"^assets/sky/(sun|moon)\.png$", [(512, 512)], ("RGBA", "P")),
+    (r"^assets/sky/moon_phases\.png$", [(4096, 512), (2048, 256)], ("RGBA", "P")),
     (r"^assets/sky/stars_equirect\.png$", [(4096, 2048)], ("RGB",)),
     (r"^assets/terrain/.*\.png$", [(1024, 1024)], ("RGB", "L")),
     (r"^assets/night/.*\.png$", [(1024, 1024)], ("L",)),
@@ -465,6 +466,125 @@ def check_approach_lights(rep, path, d):
         rep.info("%s: contains %d unverified item(s) (flagged in the file)" % (r, len(d.get("unverified", []))))
 
 
+# ------------------------------------------------------------------ section 4 sky
+def _rgba(path):
+    import numpy as np
+    from PIL import Image
+    with Image.open(path) as im:
+        if im.mode == "P" and "transparency" not in im.info:
+            return None
+        return np.asarray(im.convert("RGBA")).astype(np.int16)
+
+
+def _premul_ok(rep, r, a):
+    viol = int((a[..., :3].max(axis=-1) > a[..., 3] + 1).sum())
+    rep.check(viol == 0, "%s: premultiplied alpha (rgb <= a) - %d violating px" % (r, viol))
+
+
+def check_sky(rep):
+    import numpy as np
+    sky = os.path.join(ROOT, "assets", "sky")
+    if not os.path.isdir(sky):
+        rep.info("assets/sky/ absent (sky checks skipped)")
+        return
+    cj = os.path.join(sky, "clouds", "clouds.json")
+    if rep.check(os.path.isfile(cj), "assets/sky/clouds/clouds.json present"):
+        d = json.load(open(cj))
+        rep.check(d.get("premultiplied_alpha") is True, "clouds.json: premultiplied_alpha true")
+        atl = d.get("atlases", {})
+        rep.check(6 <= len(atl) <= 8, "clouds.json: 6-8 atlases (%d)" % len(atl))
+        listed = set()
+        for name, a in atl.items():
+            f = os.path.join(sky, "clouds", a["file"])
+            listed.add(a["file"])
+            r = rel(f)
+            if not rep.check(os.path.isfile(f), "%s: atlas file exists" % r):
+                continue
+            px = _rgba(f)
+            if not rep.check(px is not None, "%s: has an alpha channel (RGBA or palette with tRNS)" % r):
+                continue
+            H, W = px.shape[:2]
+            _premul_ok(rep, r, px)
+            alpha = px[..., 3]
+            covered = np.zeros((H, W), bool)
+            rects = []
+            for sp in a.get("sprites", []):
+                x, y, w, h = sp["x"], sp["y"], sp["w"], sp["h"]
+                ok = rep.check(x >= 4 and y >= 4 and x + w <= W - 4 and y + h <= H - 4,
+                               "%s/%s: rect inside the atlas with >= 4 px border" % (name, sp["name"]))
+                ws = sp.get("world_size_m")
+                rep.check(isinstance(ws, list) and len(ws) == 2 and all(isinstance(v, (int, float)) and v > 0 for v in ws),
+                          "%s/%s: world_size_m [w, h] > 0" % (name, sp["name"]))
+                rep.check(0 <= sp.get("base_v", -1) <= 1, "%s/%s: base_v in [0, 1]" % (name, sp["name"]))
+                if not ok:
+                    continue
+                sub = alpha[y:y + h, x:x + w]
+                ring = np.concatenate([sub[0], sub[-1], sub[:, 0], sub[:, -1]])
+                rep.check(int(ring.max()) <= 2, "%s/%s: soft edge, alpha ~0 on the rect border (max %d)" % (name, sp["name"], ring.max()))
+                rep.check(int(sub.max()) >= 64, "%s/%s: sprite not empty (max alpha %d)" % (name, sp["name"], sub.max()))
+                covered[y:y + h, x:x + w] = True
+                rects.append((x, y, w, h))
+            gap_ok = True
+            for i in range(len(rects)):
+                for j in range(i + 1, len(rects)):
+                    ax, ay, aw, ah = rects[i]
+                    bx, by, bw, bh = rects[j]
+                    if ax < bx + bw + 8 and bx < ax + aw + 8 and ay < by + bh + 8 and by < ay + ah + 8:
+                        gap_ok = False
+            rep.check(gap_ok, "%s: rects separated by >= 8 px (4 px padding each)" % r)
+            rep.check(int(alpha[~covered].max()) == 0 if (~covered).any() else True, "%s: padding fully transparent" % r)
+        for f in os.listdir(os.path.join(sky, "clouds")):
+            if f.endswith(".png"):
+                rep.check(f in listed, "assets/sky/clouds/%s: listed in clouds.json" % f)
+    for fn, size in (("sun.png", (512, 512)), ("moon.png", (512, 512))):
+        f = os.path.join(sky, fn)
+        if rep.check(os.path.isfile(f), "assets/sky/%s present" % fn):
+            px = _rgba(f)
+            if rep.check(px is not None and px.shape[1::-1] == size, "assets/sky/%s: %dx%d with alpha" % ((fn,) + size)):
+                _premul_ok(rep, "assets/sky/" + fn, px)
+                a = px[..., 3]
+                ring = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+                rep.check(int(ring.max()) == 0, "assets/sky/%s: transparent border" % fn)
+    f = os.path.join(sky, "moon_phases.png")
+    if rep.check(os.path.isfile(f), "assets/sky/moon_phases.png present"):
+        px = _rgba(f)
+        if rep.check(px is not None, "assets/sky/moon_phases.png: has alpha"):
+            H, W = px.shape[:2]
+            rep.check(W == 8 * H and (W & (W - 1)) == 0 and (H & (H - 1)) == 0, "moon_phases.png: 8 square frames, power-of-two (%dx%d)" % (W, H))
+            _premul_ok(rep, "assets/sky/moon_phases.png", px)
+            lit = [int(px[:, k * H:(k + 1) * H, :3].sum()) for k in range(8)]
+            rep.check(lit[0] < lit[2] < lit[4] and lit[4] > lit[6] > lit[0], "moon_phases.png: frames brighten new -> full -> new")
+    sj = os.path.join(sky, "stars.json")
+    if rep.check(os.path.isfile(sj), "assets/sky/stars.json present"):
+        d = json.load(open(sj))
+        st = d.get("stars", [])
+        rep.check(d.get("count") == len(st) and len(st) > 1000, "stars.json: count matches (%d stars)" % len(st))
+        bad = [x for x in st if not (0 <= x["ra_deg"] < 360 and -90 <= x["dec_deg"] <= 90 and x["mag"] < 5.5
+                                     and (x["bv_colour"] is None or -1 < x["bv_colour"] < 3))]
+        rep.check(not bad, "stars.json: ra/dec/mag/bv ranges, all mag < 5.5 (%d bad)" % len(bad))
+        rep.check(all(set(("ra_deg", "dec_deg", "mag", "bv_colour")) <= set(x) for x in st), "stars.json: required fields")
+        rep.check("J2000" in d.get("frame", ""), "stars.json: J2000 frame stated")
+    f = os.path.join(sky, "stars_equirect.png")
+    if os.path.isfile(f):
+        (w, h), mode, _, _ = png_info(f)
+        rep.check((w, h) == (4096, 2048) and mode == "RGB", "stars_equirect.png: 4096x2048 RGB")
+    hj = os.path.join(sky, "haze_presets.json")
+    if rep.check(os.path.isfile(hj), "assets/sky/haze_presets.json present"):
+        d = json.load(open(hj))
+        pr = d.get("presets", {})
+        rep.check(set(pr) == {"clear", "hazy", "smoggy", "maritime"}, "haze_presets.json: clear/hazy/smoggy/maritime")
+        for n, p in pr.items():
+            lv = p.get("levels", [])
+            rep.check([x["alt_ft"] for x in lv] == [0, 3000, 10000, 40000], "haze %s: levels at 0/3000/10000/40000 ft" % n)
+            rep.check(all(0 <= c <= 1 for x in lv for c in x["horizon"] + x["zenith"]), "haze %s: colours in [0, 1]" % n)
+            rep.check(all(0 <= x["fog_start_m"] < x["fog_end_m"] for x in lv), "haze %s: fog_start < fog_end" % n)
+    kj = os.path.join(sky, "sky.json")
+    if os.path.isfile(kj):
+        d = json.load(open(kj))
+        for fn in d.get("files", {}):
+            rep.check(os.path.isfile(os.path.join(sky, fn)), "sky.json: %s exists" % fn)
+
+
 def main():
     write = "--report" in sys.argv
     rep = Report()
@@ -535,6 +655,7 @@ def main():
                 rep.check(len(widths) <= 1, "%s: %d rows, rectangular" % (r, len(rows)))
         except Exception as e:
             rep.bad("%s: %s: %s" % (r, type(e).__name__, e))
+    check_sky(rep)
     referenced = check_manifest(rep, glb_cache)
     for g in glb_cache:
         if g.startswith(os.path.normpath(KIT) + os.sep):

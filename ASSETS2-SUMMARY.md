@@ -2,6 +2,51 @@
 
 Each assets2 worker edits only its own section block below.
 
+<!-- BEGIN section 4 -->
+## Section 4: sky
+
+Status: done (pushed to grok/assets2). Original CC0 work except the star catalogue facts (see docs/licences/ASSETS2.md).
+
+| Item | Location | Count |
+|---|---|---|
+| Cloud sprite atlases, 2048x2048, premultiplied alpha, soft edges, 4 px padding | assets/sky/clouds/{cumulus, towering_cumulus, cumulonimbus, stratocumulus, altostratus, cirrus, stratus, fog_bank}.png | 8 atlases, 38 sprites |
+| Rects, suggested world size (m), base anchor per sprite | assets/sky/clouds/clouds.json | 1 |
+| Sun and full moon, 512x512 RGBA premultiplied | assets/sky/sun.png, moon.png | 2 |
+| Moon phases, 8 frames (new ... waning crescent) | assets/sky/moon_phases.png (4096x512) | 1 |
+| Star field from the Bright Star Catalogue (BSC5P), J2000 equirectangular | assets/sky/stars_equirect.png (4096x2048 RGB) | 9,096 stars drawn |
+| Star list, V < 5.5 (ra_deg, dec_deg, mag, bv_colour, hr, name) | assets/sky/stars.json | 2,847 stars |
+| Haze presets (clear, hazy, smoggy, maritime): horizon/zenith colours and fog at 0/3,000/10,000/40,000 ft | assets/sky/haze_presets.json | 4 presets |
+| Index and integration notes | assets/sky/sky.json | 1 |
+| METAR to sky mapping, cited | docs/research/metar-to-sky.md | 1 |
+
+- Section 4 size: 4.74 MB in 16 files (cap 12 MB). Scripts: tools/assets2/sky_*.py, qa_sky.py (see README.md).
+- Star check against the catalogue itself: Sirius (HR 2491) RA 101.2871, Dec -16.7161, V -1.46, B-V 0.00;
+  Betelgeuse (HR 2061) RA 88.7929, Dec +7.4069, V 0.50, B-V 1.85; Rigel, Vega, Arcturus and Polaris also circled on the QA star map.
+- Integration notes for Claude Code:
+  - The PNGs hold premultiplied alpha. On Android decode with BitmapFactory.Options.inPremultiplied = false (or
+    upload the raw bytes) so the alpha is not applied twice, and blend with GL_ONE, GL_ONE_MINUS_SRC_ALPHA.
+    Unverified on device.
+  - stars_equirect mapping: u = RA/360 (RA increases with u), v = (90 - Dec)/180. Rotate by local sidereal time
+    and latitude.
+- Full-size QA on the studio box (not in the repo): /workspace/vc-studio/previews/assets2/sky_composite.png,
+  sky_clouds_sheet.png, sky_star_map.png.
+
+Unverified / deviations:
+
+- Cloud atlases and moon_phases.png are stored as 8-bit palette PNGs with a full alpha table (pngquant), which
+  decode to RGBA. This took the clouds from 8.5 MB to 3.4 MB. The validator accepts RGBA or palette with tRNS for
+  these files.
+- No altocumulus atlas (not in the spec list); metar-to-sky.md suggests half-size stratocumulus sprites for it.
+- Sprite world sizes, layer thicknesses, density rules and haze colours are art-directed design choices, labelled
+  [design] in metar-to-sky.md. Haze visibility per altitude is representative, not measured.
+- The moon surface is procedural, not a map of the real Moon. Sun limb darkening uses an approximate linear
+  coefficient (0.6).
+- The HEASARC table is the BSC 5th edition preliminary (BSC5P). Proper motion is not applied (J2000 positions).
+- ICAO Annex 3 was not consulted; the METAR rules come from FAA AC 00-45H, FMH-1, AC 00-6B and WMO-No. 8.
+- The star catalogue licence: HEASARC marks the table public and states no licence, so "public domain" here is an
+  assumption (see the licence entry).
+<!-- END section 4 -->
+
 <!-- BEGIN section 6 -->
 ## Section 6: airport extras
 
@@ -33,8 +78,9 @@ Unverified / deviations:
   side-row gauge are choices inside the Annex 14 ranges. Details: docs/research/assets2-approach-lights.md.
 - LD3 contour knee height (0.80 m) is an estimate; other LD3 dimensions are from Wikipedia "Unit load device".
 - Jet bridge bogie + sleeve covers tunnel underside heights 3.5-5.2 m.
-- Legacy kit entries approach_light, fuel_truck, stairs_truck and tug exceed 300 tris; they are kept and tagged
-  budget_class "legacy" (validator warnings, not failures).
+- Kept as legacy (Mia's decision): tug (304 tris), stairs_truck (518), fuel_truck (632) and approach_light (426) are
+  over the 300-tri prop cap. They are tagged budget_class "legacy" and show as validator warnings, not failures.
 - assets/kit/previews/airside_sheet.png (legacy) was padded from 1024x768 to 1024x1024 so every preview is power-of-two.
-- data/approach_lights/ sits outside assets/, so it is not packaged into the APK unless the app copies it.
+- Claude Code: bundle data/approach_lights/ into the app (e.g. copy it into the APK assets at build time). It stays at
+  that path in the repo; it sits outside assets/, so it is not packaged unless the build copies it.
 <!-- END section 6 -->

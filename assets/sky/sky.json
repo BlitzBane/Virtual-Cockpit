@@ -1,0 +1,72 @@
+{
+ "schema": "vc.sky.index.v1",
+ "licence": "CC0-1.0 except the star data (catalogue facts, see docs/licences/ASSETS2.md)",
+ "files": {
+  "clouds/clouds.json": "cloud sprite atlases (8 types), rects, world sizes, base anchors",
+  "sun.png": {
+   "size": [
+    512,
+    512
+   ],
+   "premultiplied_alpha": true,
+   "disc_radius_px": 40,
+   "angular_diameter_deg": 0.53,
+   "note": "scale the quad so the 40 px disc radius spans 0.265 deg; glow fades to 0 before the edge; additive or premultiplied blend"
+  },
+  "moon.png": {
+   "size": [
+    512,
+    512
+   ],
+   "premultiplied_alpha": true,
+   "disc_radius_px": 240,
+   "angular_diameter_deg": 0.52,
+   "note": "full moon, procedural surface (not a real lunar map)"
+  },
+  "moon_phases.png": {
+   "size": [
+    4096,
+    512
+   ],
+   "frames": 8,
+   "frame_size": [
+    512,
+    512
+   ],
+   "premultiplied_alpha": true,
+   "order": [
+    "new",
+    "waxing_crescent",
+    "first_quarter",
+    "waxing_gibbous",
+    "full",
+    "waning_gibbous",
+    "last_quarter",
+    "waning_crescent"
+   ],
+   "phase_angle_deg": [
+    180,
+    135,
+    90,
+    45,
+    0,
+    45,
+    90,
+    135
+   ],
+   "note": "frame k covers Sun-Moon elongation k*45 deg; lit limb on the right while waxing (northern-hemisphere view); rotate by the parallactic angle at runtime; the unlit part keeps 12 % alpha so it hides stars at night"
+  },
+  "stars_equirect.png": {
+   "size": [
+    4096,
+    2048
+   ],
+   "mapping": "u = ra_deg / 360 (RA increases with u), v = (90 - dec_deg) / 180",
+   "frame": "J2000 equatorial",
+   "note": "rotate by local sidereal time and latitude at runtime; fade with sky brightness"
+  },
+  "stars.json": "stars brighter than V 5.5: ra_deg, dec_deg, mag, bv_colour",
+  "haze_presets.json": "4 haze presets with horizon/zenith colours and fog distances by altitude"
+ },
+ "decoding_note": "PNGs with premultiplied alpha must be uploaded as-is: on Android decode with BitmapFactory.Options.inPremultiplied = false (or upload raw bytes) so the alpha is not applied twice, then blend with GL_ONE, GL_ONE_MINUS_SRC_ALPHA. Unverified on device."
+}

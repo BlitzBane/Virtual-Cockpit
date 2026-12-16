@@ -1,0 +1,347 @@
+{
+ "schema": "vc.sky.haze.v1",
+ "licence": "CC0-1.0",
+ "colour_space": "sRGB, 0-1 floats and hex; interpolate in linear light between altitudes",
+ "altitudes_ft": [
+  0,
+  3000,
+  10000,
+  40000
+ ],
+ "fog_model": {
+  "exponential": "fog factor = 1 - exp(-sigma * d), sigma_per_m = 3.0 / visibility_m (WMO MOR, 5 % transmittance)",
+  "linear": "fog_start_m = 0.05 * visibility_m, fog_end_m = visibility_m",
+  "source": "WMO-No. 8 (2018 preliminary edition) Part I chapter 9, eq. 9.6"
+ },
+ "rationale": "Colours are art-directed sRGB values (not measured radiances), chosen with the physics in mind:\n- Clear air: Rayleigh scattering makes the zenith a saturated blue that darkens with altitude as the air column\n  above thins; the horizon is paler because the long horizontal path adds scattered light of all wavelengths.\n- Haze (dry aerosol, METAR HZ): Mie scattering by particles comparable to the wavelength is nearly neutral, so the\n  horizon turns milky white-grey and the zenith desaturates. Haze is concentrated in the boundary layer, so it\n  clears above roughly 3000-10000 ft.\n- Smog / smoke (FU, urban pollution): absorbing particles add a brown-yellow cast near the horizon and cut\n  visibility further; colour clears above the inversion.\n- Maritime (humid sea-salt aerosol, often reported as BR): bluish grey-white horizon, moderate visibility.\nFog distances follow the WMO definition of meteorological optical range (MOR): the distance at which a beam is\nattenuated to 5 % (WMO-No. 8, 2018 preliminary edition, Part I chapter 9, eq. 9.6: MOR = ln(1/0.05)/sigma ~ 3/sigma).\nSo an exponential fog with extinction sigma = 3.0 / visibility_m matches the stated visibility; for linear fog the\npresets give fog_start_m = 0.05 x visibility and fog_end_m = visibility.\nVisibility values per altitude are representative choices for each air mass (not measurements).",
+ "presets": {
+  "clear": {
+   "description": "Clean, dry air mass (e.g. behind a cold front). Deep blue zenith, pale blue horizon.",
+   "metar_hint": "no obscuration; visibility 9999 / 10SM or more",
+   "levels": [
+    {
+     "alt_ft": 0,
+     "horizon": [
+      0.78,
+      0.86,
+      0.95
+     ],
+     "horizon_hex": "#c7dbf2",
+     "zenith": [
+      0.24,
+      0.45,
+      0.8
+     ],
+     "zenith_hex": "#3d73cc",
+     "visibility_m": 40000,
+     "fog_start_m": 2000,
+     "fog_end_m": 40000,
+     "fog_sigma_per_m": 7.5e-05
+    },
+    {
+     "alt_ft": 3000,
+     "horizon": [
+      0.74,
+      0.84,
+      0.95
+     ],
+     "horizon_hex": "#bdd6f2",
+     "zenith": [
+      0.21,
+      0.41,
+      0.77
+     ],
+     "zenith_hex": "#3669c4",
+     "visibility_m": 60000,
+     "fog_start_m": 3000,
+     "fog_end_m": 60000,
+     "fog_sigma_per_m": 5e-05
+    },
+    {
+     "alt_ft": 10000,
+     "horizon": [
+      0.68,
+      0.8,
+      0.94
+     ],
+     "horizon_hex": "#adccf0",
+     "zenith": [
+      0.16,
+      0.33,
+      0.7
+     ],
+     "zenith_hex": "#2954b2",
+     "visibility_m": 100000,
+     "fog_start_m": 5000,
+     "fog_end_m": 100000,
+     "fog_sigma_per_m": 3e-05
+    },
+    {
+     "alt_ft": 40000,
+     "horizon": [
+      0.6,
+      0.74,
+      0.92
+     ],
+     "horizon_hex": "#99bdeb",
+     "zenith": [
+      0.06,
+      0.15,
+      0.45
+     ],
+     "zenith_hex": "#0f2673",
+     "visibility_m": 200000,
+     "fog_start_m": 10000,
+     "fog_end_m": 200000,
+     "fog_sigma_per_m": 1.5e-05
+    }
+   ]
+  },
+  "hazy": {
+   "description": "Dry haze in the boundary layer (HZ). Milky horizon, washed-out zenith, clears above the haze top.",
+   "metar_hint": "HZ, visibility about 5-8 km (FMH-1 reports HZ only when visibility is below 7 SM)",
+   "levels": [
+    {
+     "alt_ft": 0,
+     "horizon": [
+      0.84,
+      0.84,
+      0.82
+     ],
+     "horizon_hex": "#d6d6d1",
+     "zenith": [
+      0.46,
+      0.6,
+      0.78
+     ],
+     "zenith_hex": "#7599c7",
+     "visibility_m": 8000,
+     "fog_start_m": 400,
+     "fog_end_m": 8000,
+     "fog_sigma_per_m": 0.000375
+    },
+    {
+     "alt_ft": 3000,
+     "horizon": [
+      0.82,
+      0.83,
+      0.83
+     ],
+     "horizon_hex": "#d1d4d4",
+     "zenith": [
+      0.4,
+      0.55,
+      0.77
+     ],
+     "zenith_hex": "#668cc4",
+     "visibility_m": 12000,
+     "fog_start_m": 600,
+     "fog_end_m": 12000,
+     "fog_sigma_per_m": 0.00025
+    },
+    {
+     "alt_ft": 10000,
+     "horizon": [
+      0.72,
+      0.8,
+      0.9
+     ],
+     "horizon_hex": "#b8cce6",
+     "zenith": [
+      0.22,
+      0.4,
+      0.72
+     ],
+     "zenith_hex": "#3866b8",
+     "visibility_m": 50000,
+     "fog_start_m": 2500,
+     "fog_end_m": 50000,
+     "fog_sigma_per_m": 6e-05
+    },
+    {
+     "alt_ft": 40000,
+     "horizon": [
+      0.62,
+      0.75,
+      0.91
+     ],
+     "horizon_hex": "#9ebfe8",
+     "zenith": [
+      0.07,
+      0.17,
+      0.47
+     ],
+     "zenith_hex": "#122b78",
+     "visibility_m": 150000,
+     "fog_start_m": 7500,
+     "fog_end_m": 150000,
+     "fog_sigma_per_m": 2e-05
+    }
+   ]
+  },
+  "smoggy": {
+   "description": "Urban smog or smoke (FU) under an inversion. Brown-yellow horizon, low visibility near the ground.",
+   "metar_hint": "FU or HZ, visibility about 2-4 km",
+   "levels": [
+    {
+     "alt_ft": 0,
+     "horizon": [
+      0.72,
+      0.65,
+      0.54
+     ],
+     "horizon_hex": "#b8a68a",
+     "zenith": [
+      0.52,
+      0.58,
+      0.66
+     ],
+     "zenith_hex": "#8594a8",
+     "visibility_m": 3000,
+     "fog_start_m": 150,
+     "fog_end_m": 3000,
+     "fog_sigma_per_m": 0.001
+    },
+    {
+     "alt_ft": 3000,
+     "horizon": [
+      0.74,
+      0.7,
+      0.62
+     ],
+     "horizon_hex": "#bdb29e",
+     "zenith": [
+      0.47,
+      0.56,
+      0.68
+     ],
+     "zenith_hex": "#788fad",
+     "visibility_m": 6000,
+     "fog_start_m": 300,
+     "fog_end_m": 6000,
+     "fog_sigma_per_m": 0.0005
+    },
+    {
+     "alt_ft": 10000,
+     "horizon": [
+      0.7,
+      0.77,
+      0.86
+     ],
+     "horizon_hex": "#b2c4db",
+     "zenith": [
+      0.24,
+      0.41,
+      0.7
+     ],
+     "zenith_hex": "#3d69b2",
+     "visibility_m": 40000,
+     "fog_start_m": 2000,
+     "fog_end_m": 40000,
+     "fog_sigma_per_m": 7.5e-05
+    },
+    {
+     "alt_ft": 40000,
+     "horizon": [
+      0.62,
+      0.74,
+      0.9
+     ],
+     "horizon_hex": "#9ebde6",
+     "zenith": [
+      0.07,
+      0.17,
+      0.47
+     ],
+     "zenith_hex": "#122b78",
+     "visibility_m": 120000,
+     "fog_start_m": 6000,
+     "fog_end_m": 120000,
+     "fog_sigma_per_m": 2.5e-05
+    }
+   ]
+  },
+  "maritime": {
+   "description": "Humid maritime air with sea-salt aerosol or mist (BR). Bluish grey-white horizon.",
+   "metar_hint": "BR or no obscuration near coasts, visibility about 5-10 km",
+   "levels": [
+    {
+     "alt_ft": 0,
+     "horizon": [
+      0.78,
+      0.84,
+      0.88
+     ],
+     "horizon_hex": "#c7d6e0",
+     "zenith": [
+      0.38,
+      0.55,
+      0.76
+     ],
+     "zenith_hex": "#618cc2",
+     "visibility_m": 6000,
+     "fog_start_m": 300,
+     "fog_end_m": 6000,
+     "fog_sigma_per_m": 0.0005
+    },
+    {
+     "alt_ft": 3000,
+     "horizon": [
+      0.76,
+      0.83,
+      0.89
+     ],
+     "horizon_hex": "#c2d4e3",
+     "zenith": [
+      0.34,
+      0.51,
+      0.75
+     ],
+     "zenith_hex": "#5782bf",
+     "visibility_m": 10000,
+     "fog_start_m": 500,
+     "fog_end_m": 10000,
+     "fog_sigma_per_m": 0.0003
+    },
+    {
+     "alt_ft": 10000,
+     "horizon": [
+      0.7,
+      0.8,
+      0.92
+     ],
+     "horizon_hex": "#b2cceb",
+     "zenith": [
+      0.19,
+      0.37,
+      0.71
+     ],
+     "zenith_hex": "#305eb5",
+     "visibility_m": 60000,
+     "fog_start_m": 3000,
+     "fog_end_m": 60000,
+     "fog_sigma_per_m": 5e-05
+    },
+    {
+     "alt_ft": 40000,
+     "horizon": [
+      0.61,
+      0.75,
+      0.92
+     ],
+     "horizon_hex": "#9cbfeb",
+     "zenith": [
+      0.06,
+      0.16,
+      0.46
+     ],
+     "zenith_hex": "#0f2975",
+     "visibility_m": 180000,
+     "fog_start_m": 9000,
+     "fog_end_m": 180000,
+     "fog_sigma_per_m": 1.667e-05
+    }
+   ]
+  }
+ }
+}

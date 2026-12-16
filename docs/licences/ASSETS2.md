@@ -3,6 +3,22 @@
 All generated meshes, textures, atlases and data in the assets2 sections are original work released under CC0 1.0
 unless a section below says otherwise. Each worker edits only its own section.
 
+## Section 4
+
+Own work, CC0 1.0: assets/sky/clouds/*, sun.png, moon.png, moon_phases.png (procedural; the moon is not a real
+lunar map), haze_presets.json, sky.json, and the rendering of stars_equirect.png. The star positions, magnitudes and
+colours in stars_equirect.png and stars.json are facts taken from the catalogue below.
+
+| Input | URL | Licence | Attribution | Fetched |
+|---|---|---|---|---|
+| Bright Star Catalogue, 5th Revised Ed. (preliminary), HEASARC table BSC5P (heasarc_bsc5p.tdat.gz, 9,110 rows, sha256 122628cd...073931) | https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/tdat_files/heasarc_bsc5p.tdat.gz (doc: https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html) | Public domain (assumed): NASA HEASARC marks the table "table_security = public" and states no licence or restriction; the data are catalogue facts | Hoffleit, D. and Warren, W. H. Jr., 1991, The Bright Star Catalogue, 5th Revised Ed. (preliminary); data via NASA HEASARC | 2026-12-16 |
+| B-V to temperature relation (formula only) | https://arxiv.org/abs/1201.1809 | Facts / formula, no text copied | Ballesteros, F. J., 2012, "New insights into black bodies", EPL 97, 34008 | 2026-12-16 |
+| FAA AC 00-45H Change 2, Aviation Weather Services (METAR rules for metar-to-sky.md) | https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_00-45H_Chg_2.pdf | US Government work, public domain | Federal Aviation Administration | 2026-12-16 |
+| FAA AC 00-6B, Aviation Weather (cloud types, height bands, standard atmosphere) | https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_00-6B.pdf | US Government work, public domain | Federal Aviation Administration | 2026-12-16 |
+| Federal Meteorological Handbook No. 1, FCM-H1-2019 (BR, FG, HZ definitions) | https://www.icams-portal.gov/resources/ofcm/fmh/FMH1/fmh1_2019.pdf | US Government work, public domain | NOAA Office of the Federal Coordinator for Meteorology | 2026-12-16 |
+| WMO-No. 8, Part I chapter 9, Measurement of visibility (2018 preliminary edition; MOR definition) | https://old.wmo.int/extranet/pages/prog/www/IMOP/publications/CIMO-Guide/Prelim_2018_ed/8_I_9_en_MR_clean.pdf | Copyright WMO; definition (facts) only, no text copied | World Meteorological Organization | 2026-12-16 |
+| pngquant 2.18.0 (tool used to quantise PNGs; not redistributed) | https://pngquant.org | GPL v3 (tool only; output images are not covered) | pngquant authors | 2026-12-16 |
+
 ## Section 6
 
 Own work, CC0 1.0: every .glb in assets/kit/airport2/, assets/kit/atlas/airport2*.png/json (procedural textures),

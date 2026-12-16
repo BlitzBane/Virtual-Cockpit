@@ -1,0 +1,592 @@
+{
+ "schema": "vc.sky.clouds.v1",
+ "licence": "CC0-1.0 (original procedural work, tools/assets2/sky_clouds.py)",
+ "colour_space": "sRGB",
+ "premultiplied_alpha": true,
+ "storage": "8-bit palette PNG with a full alpha table (pngquant); decodes to RGBA",
+ "blend": "GL_ONE, GL_ONE_MINUS_SRC_ALPHA (premultiplied)",
+ "lighting": "baked: sun from the upper left at about 45 deg elevation, neutral white; tint RGB at runtime by sun/ambient colour",
+ "rect_units": "pixels, origin top-left; every rect sits in its own cell with >= 4 px fully transparent padding and alpha fades to 0 inside the rect",
+ "world_size_m": "suggested default [width, height] in metres for a billboard or layer quad; scale to the METAR layer (docs/research/metar-to-sky.md)",
+ "base_v": "fraction of the rect height (from the top) where the cloud base sits; anchor the billboard there",
+ "atlases": {
+  "cumulus": {
+   "file": "cumulus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    1024,
+    512
+   ],
+   "padding_px": 4,
+   "notes": "Cumulus humilis to mediocris (fair-weather Cu); sprites 0-7 grow taller with the index modulo 4.",
+   "sprites": [
+    {
+     "name": "cumulus_0",
+     "x": 4,
+     "y": 4,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.847
+    },
+    {
+     "name": "cumulus_1",
+     "x": 1028,
+     "y": 4,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.847
+    },
+    {
+     "name": "cumulus_2",
+     "x": 4,
+     "y": 516,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.855
+    },
+    {
+     "name": "cumulus_3",
+     "x": 1028,
+     "y": 516,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.85
+    },
+    {
+     "name": "cumulus_4",
+     "x": 4,
+     "y": 1028,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.803
+    },
+    {
+     "name": "cumulus_5",
+     "x": 1028,
+     "y": 1028,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.856
+    },
+    {
+     "name": "cumulus_6",
+     "x": 4,
+     "y": 1540,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.852
+    },
+    {
+     "name": "cumulus_7",
+     "x": 1028,
+     "y": 1540,
+     "w": 1016,
+     "h": 504,
+     "world_size_m": [
+      1600,
+      800
+     ],
+     "base_v": 0.846
+    }
+   ]
+  },
+  "towering_cumulus": {
+   "file": "towering_cumulus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    512,
+    1024
+   ],
+   "padding_px": 4,
+   "notes": "Towering cumulus (TCU, Cu congestus): narrow tall towers with cauliflower tops.",
+   "sprites": [
+    {
+     "name": "towering_cumulus_0",
+     "x": 4,
+     "y": 4,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_1",
+     "x": 516,
+     "y": 4,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_2",
+     "x": 1028,
+     "y": 4,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_3",
+     "x": 1540,
+     "y": 4,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_4",
+     "x": 4,
+     "y": 1028,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_5",
+     "x": 516,
+     "y": 1028,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_6",
+     "x": 1028,
+     "y": 1028,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    },
+    {
+     "name": "towering_cumulus_7",
+     "x": 1540,
+     "y": 1028,
+     "w": 504,
+     "h": 1016,
+     "world_size_m": [
+      2500,
+      5000
+     ],
+     "base_v": 0.93
+    }
+   ]
+  },
+  "cumulonimbus": {
+   "file": "cumulonimbus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    2048,
+    1024
+   ],
+   "padding_px": 4,
+   "notes": "Cumulonimbus with anvil (incus), dark base and rain shaft below base_v.",
+   "sprites": [
+    {
+     "name": "cumulonimbus_0",
+     "x": 4,
+     "y": 4,
+     "w": 2040,
+     "h": 1016,
+     "world_size_m": [
+      24000,
+      12000
+     ],
+     "base_v": 0.8,
+     "anvil_top_v": 0.069
+    },
+    {
+     "name": "cumulonimbus_1",
+     "x": 4,
+     "y": 1028,
+     "w": 2040,
+     "h": 1016,
+     "world_size_m": [
+      24000,
+      12000
+     ],
+     "base_v": 0.8,
+     "anvil_top_v": 0.061
+    }
+   ]
+  },
+  "stratocumulus": {
+   "file": "stratocumulus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    2048,
+    512
+   ],
+   "padding_px": 4,
+   "notes": "Stratocumulus patch: rows of flat-based rolls and cells with gaps.",
+   "sprites": [
+    {
+     "name": "stratocumulus_0",
+     "x": 4,
+     "y": 4,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      6000,
+      1500
+     ],
+     "base_v": 0.78
+    },
+    {
+     "name": "stratocumulus_1",
+     "x": 4,
+     "y": 516,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      6000,
+      1500
+     ],
+     "base_v": 0.78
+    },
+    {
+     "name": "stratocumulus_2",
+     "x": 4,
+     "y": 1028,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      6000,
+      1500
+     ],
+     "base_v": 0.78
+    },
+    {
+     "name": "stratocumulus_3",
+     "x": 4,
+     "y": 1540,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      6000,
+      1500
+     ],
+     "base_v": 0.78
+    }
+   ]
+  },
+  "altostratus": {
+   "file": "altostratus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    1024,
+    1024
+   ],
+   "padding_px": 4,
+   "notes": "Altostratus patch: grey translucent sheet with faint striations; intended to be drawn as a horizontal layer quad.",
+   "sprites": [
+    {
+     "name": "altostratus_0",
+     "x": 4,
+     "y": 4,
+     "w": 1016,
+     "h": 1016,
+     "world_size_m": [
+      12000,
+      12000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "altostratus_1",
+     "x": 1028,
+     "y": 4,
+     "w": 1016,
+     "h": 1016,
+     "world_size_m": [
+      12000,
+      12000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "altostratus_2",
+     "x": 4,
+     "y": 1028,
+     "w": 1016,
+     "h": 1016,
+     "world_size_m": [
+      12000,
+      12000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "altostratus_3",
+     "x": 1028,
+     "y": 1028,
+     "w": 1016,
+     "h": 1016,
+     "world_size_m": [
+      12000,
+      12000
+     ],
+     "base_v": 0.5
+    }
+   ]
+  },
+  "cirrus": {
+   "file": "cirrus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    2048,
+    512
+   ],
+   "padding_px": 4,
+   "notes": "Cirrus (fibratus / uncinus): fibrous strands with hooked mares' tails; mostly translucent; horizontal layer quad or distant billboard.",
+   "sprites": [
+    {
+     "name": "cirrus_0",
+     "x": 4,
+     "y": 4,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      16000,
+      4000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "cirrus_1",
+     "x": 4,
+     "y": 516,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      16000,
+      4000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "cirrus_2",
+     "x": 4,
+     "y": 1028,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      16000,
+      4000
+     ],
+     "base_v": 0.5
+    },
+    {
+     "name": "cirrus_3",
+     "x": 4,
+     "y": 1540,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      16000,
+      4000
+     ],
+     "base_v": 0.5
+    }
+   ]
+  },
+  "stratus": {
+   "file": "stratus.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    2048,
+    512
+   ],
+   "padding_px": 4,
+   "notes": "Stratus layer: grey uniform layer with a ragged base; side-on billboard for layer edges.",
+   "sprites": [
+    {
+     "name": "stratus_0",
+     "x": 4,
+     "y": 4,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      8000,
+      2000
+     ],
+     "base_v": 0.705
+    },
+    {
+     "name": "stratus_1",
+     "x": 4,
+     "y": 516,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      8000,
+      2000
+     ],
+     "base_v": 0.685
+    },
+    {
+     "name": "stratus_2",
+     "x": 4,
+     "y": 1028,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      8000,
+      2000
+     ],
+     "base_v": 0.702
+    },
+    {
+     "name": "stratus_3",
+     "x": 4,
+     "y": 1540,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      8000,
+      2000
+     ],
+     "base_v": 0.698
+    }
+   ]
+  },
+  "fog_bank": {
+   "file": "fog_bank.png",
+   "size": [
+    2048,
+    2048
+   ],
+   "cell": [
+    2048,
+    512
+   ],
+   "padding_px": 4,
+   "notes": "Fog bank: ground based (base_v 0.99 sits on the ground), dense at the bottom, wispy top.",
+   "sprites": [
+    {
+     "name": "fog_bank_0",
+     "x": 4,
+     "y": 4,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      4000,
+      1000
+     ],
+     "base_v": 0.99
+    },
+    {
+     "name": "fog_bank_1",
+     "x": 4,
+     "y": 516,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      4000,
+      1000
+     ],
+     "base_v": 0.99
+    },
+    {
+     "name": "fog_bank_2",
+     "x": 4,
+     "y": 1028,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      4000,
+      1000
+     ],
+     "base_v": 0.99
+    },
+    {
+     "name": "fog_bank_3",
+     "x": 4,
+     "y": 1540,
+     "w": 2040,
+     "h": 504,
+     "world_size_m": [
+      4000,
+      1000
+     ],
+     "base_v": 0.99
+    }
+   ]
+  }
+ }
+}
