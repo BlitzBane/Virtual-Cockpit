@@ -66,12 +66,18 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     SPOT_VIEW("3D spot view of the aircraft over terrain", "Display", "Not shown"),
     AIRPORT_3D("3D airports in the 3D view (runway markings, taxiways, buildings, lights) from saved OpenStreetMap layouts", "Flight Pack", "Terrain only"),
     SATELLITE("Satellite imagery in the 3D view and Flight Pack (Sentinel-2, about 0.3 MB per degree square)", "Flight Pack", "Terrain colours"),
+    CITY_LABELS("City names in the 3D view and HUD (GeoNames, worldwide, offline)", "Display", "No city names"),
+    SKY("Window planetarium: stars, planets and the Moon in the 3D view at night, and a Window sky list in Around", "Display", "Not shown"),
+    SAT_PASSES("ISS, bright satellite and Starlink passes (orbits saved with the Flight Pack from CelesTrak)", "Flight Pack", "Not shown"),
+    FIRST_OFFICER("First Officer callouts in your earbuds (V1, rotate, positive rate, landing heights)", "Headphones", "Silent"),
+    FO_SPEAKER("First Officer may use the phone speaker when no earbuds are connected", "Display", "Earbuds only", defaultOn = false),
 }
 
 object Features {
     private const val PREFS = "features"
     private const val KEY_OFF = "off"
     private const val KEY_GPS_FIRST = "gps_first_219"
+    private const val KEY_FO_SPEAKER = "fo_speaker_off_once"
     private val _off = MutableStateFlow<Set<String>>(emptySet())
     val off: StateFlow<Set<String>> = _off.asStateFlow()
     private var loaded = false
@@ -87,6 +93,11 @@ object Features {
             _off.value = _off.value + AppFeature.SENSOR_ATTITUDE.name
             prefs.edit().putStringSet(KEY_OFF, _off.value).putBoolean(KEY_GPS_FIRST, true).apply()
         } else if (!prefs.getBoolean(KEY_GPS_FIRST, false)) prefs.edit().putBoolean(KEY_GPS_FIRST, true).apply()
+        // First Officer speaker came later and starts off: switch it off once on installs that saved their switches before.
+        if (saved != null && !prefs.getBoolean(KEY_FO_SPEAKER, false)) {
+            _off.value = _off.value + AppFeature.FO_SPEAKER.name
+            prefs.edit().putStringSet(KEY_OFF, _off.value).putBoolean(KEY_FO_SPEAKER, true).apply()
+        } else if (!prefs.getBoolean(KEY_FO_SPEAKER, false)) prefs.edit().putBoolean(KEY_FO_SPEAKER, true).apply()
         pushCore(ctx)
     }
 
@@ -127,7 +138,7 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
             color = Av.dim, fontSize = AvType.sm)
         AppFeature.entries.groupBy { it.channel }.forEach { (channel, list) ->
             val avail = when (channel) {
-                "Display", "Flight Pack", "Internet", "Wi-Fi" -> true
+                "Display", "Flight Pack", "Internet", "Wi-Fi", "Headphones" -> true
                 else -> channels[channel]
             }
             val status = when (avail) { true -> "available"; false -> "not on this phone"; null -> "checking" }
