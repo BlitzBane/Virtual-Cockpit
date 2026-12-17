@@ -138,6 +138,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var papiFrame = 0
     /** True while 3D airports are drawn (for the attribution line). */
     @Volatile var airports3d = false
+        private set
 
     /** Cities to name (SpotPane refreshes them about once a second; empty = no labels). */
     @Volatile var cityMarks: List<CityIndex.City> = emptyList()
@@ -149,7 +150,6 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile var labelTextPx = 36f
     private val vpFar = FloatArray(16)
     private val pv = FloatArray(4); private val pc = FloatArray(4)
-        private set
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
     @Volatile private var ready: TerrainMesh? = null

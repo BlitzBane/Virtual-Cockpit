@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -168,15 +170,92 @@ fun AroundPane(nav: NavData, modifier: Modifier = Modifier) {
             s?.cities?.forEach { RowLine(it) }
             if (s?.trackDeg == null) Line("Left/right sides appear once moving faster than 40 kt.", Av.dim)
         }
+        WindowSky(nav)
         Section("NEAREST AIRPORTS") {
             if (s == null) Line("Waiting for a GPS fix…", Av.dim)
             else if (s.airports.isEmpty()) Line("None within about 180 NM.", Av.dim)
             s?.airports?.forEach { RowLine(it) }
         }
         Text(
-            "For curiosity, not for navigation. Places: GeoNames (CC BY 4.0). Airports: OurAirports.",
+            "For curiosity, not for navigation. Places: GeoNames (CC BY 4.0). Airports: OurAirports. " +
+                "Stars: Hipparcos via PyEphem (MIT). Orbits: CelesTrak.",
             color = Av.dim, fontSize = AvType.md
         )
+    }
+}
+
+/**
+ * WINDOW SKY: the Moon, planets and bright stars out of each window, and the next ISS / bright satellite /
+ * Starlink passes along the track (orbits saved with the Flight Pack). Positions from bundled maths, offline.
+ */
+@Composable
+private fun WindowSky(nav: NavData) {
+    if (!featureOn(AppFeature.SKY)) return
+    val ctx = LocalContext.current
+    val passesOn = featureOn(AppFeature.SAT_PASSES)
+    var scene by remember { mutableStateOf<SkyStore.Scene?>(null) }
+    var fetchMsg by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    val navNow by androidx.compose.runtime.rememberUpdatedState(nav)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(passesOn, refresh) {
+        while (true) {
+            val n = navNow
+            val lat = n.lat; val lon = n.lon
+            if (lat != null && lon != null) {
+                val hM = n.mslAltitudeM ?: n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: 0.0
+                val trk = n.trackDeg?.takeIf { (n.groundSpeedKt ?: 0.0) > 40 }
+                scene = withContext(Dispatchers.Default) {
+                    runCatching { SkyStore.scene(ctx, System.currentTimeMillis(), lat, lon, hM, trk, n.speedMps, withSats = passesOn, withPasses = passesOn) }.getOrNull()
+                }
+            }
+            delay(30_000)
+        }
+    }
+    val trk = nav.trackDeg?.takeIf { (nav.groundSpeedKt ?: 0.0) > 40 }
+    fun where(az: Double): String = if (trk == null) "az ${az.roundToInt().toString().padStart(3, '0')}°"
+        else com.adityaapte.virtualcockpit.navmath.Sky.windowSide(az, trk).let { (rel, sd) ->
+            if (sd == "AHEAD" || sd == "BEHIND") sd else "$sd · ${com.adityaapte.virtualcockpit.navmath.Sky.clock(rel)} o'clock"
+        }
+    val tf = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
+    Section("WINDOW SKY") {
+        val sc = scene
+        if (sc == null) { Line("Waiting for a GPS fix…", Av.dim); return@Section }
+        val up = sc.bodies.filter { it.altDeg > -1 }
+        val moon = up.firstOrNull { it.kind == com.adityaapte.virtualcockpit.navmath.Sky.Kind.MOON }
+        if (sc.night < 0.3) Line("Daylight (sun ${sc.sunAltDeg.roundToInt()}°). Stars and planets show here and in the 3D view after dusk.", Av.dim)
+        val list = if (sc.night < 0.3) listOfNotNull(moon) else up.take(8)
+        list.forEach { b ->
+            val phase = b.illum?.let { " · ${(it * 100).roundToInt()}% lit" + if (b.waxing == true) ", waxing" else ", waning" } ?: ""
+            Line("${b.name} · ${b.altDeg.roundToInt()}° up · ${where(b.azDeg)}$phase", if (b.kind == com.adityaapte.virtualcockpit.navmath.Sky.Kind.STAR) Av.text else Av.cyan)
+        }
+        if (!passesOn) return@Section
+        sc.satNow.filter { it.altDeg > 0 }.take(3).forEach {
+            Line("${SpotLabels.satName(it.name)} now · ${it.altDeg.roundToInt()}° up · ${where(it.azDeg)}" + if (it.sunlit && sc.night > 0.3) " · visible" else "", Av.green)
+        }
+        val age = SkyStore.savedAt(ctx)
+        if (age == null) {
+            Line("No satellite orbits saved yet. They come with the Flight Pack, or fetch them now while online.", Av.dim)
+        } else {
+            sc.passes.filter { it.visible || it.name.contains("ISS", true) || it.name.contains("ZARYA", true) }.take(5).forEach { p ->
+                val vis = if (p.visible) "visible ${tf.format(java.util.Date(p.visibleStartMs ?: p.startMs))}–${tf.format(java.util.Date(p.visibleEndMs ?: p.endMs))}" else "in shadow, not visible"
+                Line("${SpotLabels.satName(p.name)} · ${tf.format(java.util.Date(p.startMs))} · peak ${p.peakElDeg.roundToInt()}° ${where(p.peakAzDeg)} · $vis",
+                    if (p.visible) Av.text else Av.dim)
+            }
+            if (sc.passes.isEmpty()) Line("No ISS or bright satellite passes in the next 3 hours.", Av.dim)
+            val old = System.currentTimeMillis() - age > SkyStore.STALE_MS
+            Line((SkyStore.ageText(ctx) ?: "") + if (old) " · pass times may be minutes off, refresh before the flight" else "", if (old) Av.amber else Av.dim)
+        }
+        if (SatStore.online(ctx)) {
+            Text(fetchMsg ?: "FETCH ORBITS NOW", color = Av.cyan, fontSize = AvType.base, fontFamily = Av.mono,
+                modifier = Modifier.clickable {
+                    fetchMsg = "Fetching…"
+                    scope.launch {
+                        fetchMsg = withContext(Dispatchers.IO) { runCatching { SkyStore.fetch(ctx) }.getOrElse { "Could not fetch: ${it.message}" } }
+                        refresh++
+                    }
+                }.padding(vertical = 4.dp))
+        }
     }
 }
 

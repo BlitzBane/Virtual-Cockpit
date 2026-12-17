@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 
         // Keep-screen-on and dim-when-idle follow the switches on Stats for nerds › CONTROLS.
         Features.load(this)
+        FirstOfficer.start(application as VirtualCockpitApp)
         AvThemeState.load(this)
         ScreenIdle.onChange = { restartDimTimer() }
         lifecycleScope.launch {
