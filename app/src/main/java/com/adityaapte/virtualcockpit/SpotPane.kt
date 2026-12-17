@@ -119,11 +119,13 @@ fun SpotPane(
     var dumpMsg by remember { mutableStateOf<String?>(null) }
     // 1 Hz GPS moved the 3D aircraft and scenery in steps (Aditya, 15 Dec): dead-reckoned between fixes.
     val smoother = remember { NavSmoother() }
+    var labelFrame by remember { mutableStateOf<List<SpotLabel>>(emptyList()) }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {
             val n = navNow.let { if (it.gpsValid) smoother.sample(it) else it }
             renderer.pose = poseOf(n, acType)
+            renderer.labels.let { if (it !== labelFrame) labelFrame = it }
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
@@ -133,6 +135,50 @@ fun SpotPane(
             // 30 fps while the camera is being moved, 20 fps otherwise (the smoother interpolates between fixes):
             // a third less GPU when it shares the screen with CHARTS or the map (Fold, build 240: CHARTS janky).
             delay(if (android.os.SystemClock.uptimeMillis() - renderer.lastGestureMs < 8000) 33 else 50)
+        }
+    }
+
+    // City names (worldwide GeoNames list, offline) and the window planetarium, both refreshed off the frame loop.
+    val textPx = with(androidx.compose.ui.platform.LocalDensity.current) { 13.sp.toPx() }
+    LaunchedEffect(textPx) { renderer.labelTextPx = textPx }
+    val cityOn = featureOn(AppFeature.CITY_LABELS)
+    LaunchedEffect(renderer, cityOn) {
+        if (!cityOn) { renderer.cityMarks = emptyList(); return@LaunchedEffect }
+        val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CityIndex.get(ctx) }
+        var lastLat = 999.0; var lastLon = 999.0; var lastAlt = -1e9
+        while (true) {
+            val n = navNow
+            val lat = n.lat; val lon = n.lon
+            if (lat != null && lon != null) {
+                val altM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
+                val moved = kotlin.math.abs(lat - lastLat) > 0.03 || kotlin.math.abs(lon - lastLon) > 0.03 || kotlin.math.abs(altM - lastAlt) > 300
+                if (moved) {
+                    renderer.cityMarks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        SpotLabels.cityCandidates(all, lat, lon, altM)
+                    }
+                    lastLat = lat; lastLon = lon; lastAlt = altM
+                }
+            }
+            delay(1000)
+        }
+    }
+    val skyOn = featureOn(AppFeature.SKY)
+    val satOn = featureOn(AppFeature.SAT_PASSES)
+    LaunchedEffect(renderer, skyOn, satOn) {
+        if (!skyOn) { renderer.skyMarks = emptyList(); return@LaunchedEffect }
+        while (true) {
+            val n = navNow
+            val lat = n.lat; val lon = n.lon
+            if (lat != null && lon != null) {
+                val hM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
+                renderer.skyMarks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching {
+                        val sc = SkyStore.scene(ctx, System.currentTimeMillis(), lat, lon, hM, null, null, withSats = satOn, withPasses = false)
+                        sc.bodies.map { SkyMark.of(it) } + sc.satNow.filter { it.sunlit }.map { SkyMark.ofSat(it) }
+                    }.getOrDefault(emptyList())
+                }
+            }
+            delay(5000)
         }
     }
 
@@ -149,6 +195,10 @@ fun SpotPane(
             },
             modifier = Modifier.fillMaxSize()
         )
+        // Names over the 3D view (cities, bright sky objects); reads the state in the draw phase only.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            with(SpotLabels) { drawSpotLabels(labelFrame, textPx) }
+        }
         // Gesture layer (one finger sideways = change pane, handled by SwipePanes): two-finger drag orbits,
         // pinch zooms, a one-finger vertical drag (left to this pane) tilts the camera.
         // Release carries on with exponential friction (SpotInertia); any new touch stops it at once.

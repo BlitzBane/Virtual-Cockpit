@@ -149,6 +149,17 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     private var papiFrame = 0
     /** True while 3D airports are drawn (for the attribution line). */
     @Volatile var airports3d = false
+
+    /** Cities to name (SpotPane refreshes them about once a second; empty = no labels). */
+    @Volatile var cityMarks: List<CityIndex.City> = emptyList()
+    /** Stars, planets, the Moon and satellites to draw at night (SpotPane, every few seconds; empty = off). */
+    @Volatile var skyMarks: List<SkyMark> = emptyList()
+    /** Names for the Compose overlay, in surface pixels, made with the latest frame. */
+    @Volatile var labels: List<SpotLabel> = emptyList()
+    /** Label text size in pixels (from the screen density), so boxes are kept apart at the size drawn. */
+    @Volatile var labelTextPx = 36f
+    private val vpFar = FloatArray(16)
+    private val pv = FloatArray(4); private val pc = FloatArray(4)
         private set
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
@@ -385,7 +396,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val (sky, horizon) = skyColours(night)
         GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
+        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; labels = emptyList(); return }
         // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
         // A bundled studio model brings its own wheel height (metadata ground plane); else the procedural one.
@@ -506,6 +517,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             up[0].toFloat(), up[1].toFloat(), up[2].toFloat())
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         drawSky(sky, horizon, p)
+        System.arraycopy(vp, 0, vpFar, 0, 16)
+        drawSkyMarks(eye, fov, night)
+        labels = makeLabels(m, lat0, lon0, eye, camAlt - (eyeGround ?: m?.groundM(p.lat, p.lon) ?: 0.0), night)
         val fogM = (40_000.0 + camAlt * 12).coerceAtMost(300_000.0)
         if (tCount > 0) {
             GLES30.glUseProgram(progTerrain)
@@ -824,6 +838,112 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val day = floatArrayOf(1.0f, 0.97f, 0.92f); val dusk = floatArrayOf(1.0f, 0.62f, 0.38f); val moon = floatArrayOf(0.30f, 0.36f, 0.52f)
         fun mix(a: FloatArray, b: FloatArray, f: Double) = FloatArray(3) { (a[it] + (b[it] - a[it]) * f.coerceIn(0.0, 1.0)).toFloat() }
         return when { sunEl >= 10 -> day; sunEl >= -2 -> mix(dusk, day, (sunEl + 2) / 12); else -> mix(moon, dusk, (sunEl + 10) / 8) }
+    }
+
+    /** Projects a world point with the far-range matrix of this frame: surface pixels and clip w, or null if behind. */
+    private fun project(x: Double, y: Double, z: Double): FloatArray? {
+        pv[0] = x.toFloat(); pv[1] = y.toFloat(); pv[2] = z.toFloat(); pv[3] = 1f
+        Matrix.multiplyMV(pc, 0, vpFar, 0, pv, 0)
+        val w = pc[3]
+        if (w <= 1f) return null
+        val nx = pc[0] / w; val ny = pc[1] / w
+        if (nx < -1.05f || nx > 1.05f || ny < -1.05f || ny > 1.05f) return null
+        return floatArrayOf((nx + 1f) / 2f * width, (1f - ny) / 2f * height, w)
+    }
+
+    private fun skyDir(altDeg: Double, azDeg: Double): DoubleArray {
+        val a = Math.toRadians(altDeg); val z = Math.toRadians(azDeg)
+        return doubleArrayOf(cos(a) * sin(z), sin(a), -cos(a) * cos(z))
+    }
+
+    /** How strongly a sky object shows: stars only in a dark sky, the Moon by day too (faint). */
+    private fun skyAlpha(k: SkyMark, sunEl: Double): Float {
+        val nf = com.adityaapte.virtualcockpit.navmath.Sky.nightFactor(sunEl).toFloat()
+        return when (k.kind) {
+            SkyMark.MOON -> max(nf, if (sunEl < 30) 0.35f else 0.2f)
+            SkyMark.PLANET -> if (k.mag < -3) max(nf, if (sunEl < 0) 0.5f else 0f) else nf
+            else -> nf * (0.35f + ((3.5 - k.mag) * 0.2).toFloat()).coerceIn(0.3f, 1f)
+        }
+    }
+
+    /**
+     * Window planetarium: each object a soft point 200 km out along its true direction (inside the far plane,
+     * no depth writes), drawn before the terrain so hills and the Earth's curve hide what has set.
+     */
+    private fun drawSkyMarks(eye: DoubleArray, fov: Double, sunEl: Double) {
+        val marks = skyMarks
+        if (marks.isEmpty()) return
+        val uPx = pxPerMetreAtUnitW(fov)
+        val out = FloatArray(marks.size * 8); var n = 0
+        val r = 200_000.0
+        for (k in marks) {
+            val a = skyAlpha(k, sunEl)
+            if (a < 0.03f) continue
+            val d = skyDir(k.altDeg, k.azDeg)
+            val x = eye[0] + d[0] * r; val y = eye[1] + d[1] * r; val z = eye[2] + d[2] * r
+            val s = project(x, y, z) ?: continue
+            val px = when (k.kind) {
+                SkyMark.MOON -> 22f
+                SkyMark.SAT -> 5f
+                SkyMark.PLANET -> ((4.6 - k.mag) * 1.6 + 1).toFloat().coerceIn(4f, 12f)
+                else -> ((4.6 - k.mag) * 1.6).toFloat().coerceIn(2f, 10f)
+            }
+            out[n++] = x.toFloat(); out[n++] = y.toFloat(); out[n++] = z.toFloat()
+            out[n++] = k.r; out[n++] = k.g; out[n++] = k.b; out[n++] = a
+            out[n++] = px * s[2] / uPx
+        }
+        if (n > 0) drawPoints(out.copyOf(n), vpFar, fov, additive = true)
+    }
+
+    /**
+     * City names out to the horizon and the names of the bright sky objects, kept apart on screen
+     * (sky first, then cities biggest first). Only what is in front of the camera and above the horizon.
+     */
+    private fun makeLabels(m: TerrainMesh?, lat0: Double, lon0: Double, eye: DoubleArray, eyeAgl: Double, sunEl: Double): List<SpotLabel> {
+        val cities = cityMarks; val sky = skyMarks
+        if (cities.isEmpty() && sky.isEmpty()) return emptyList()
+        val tp = labelTextPx
+        val boxes = ArrayList<FloatArray>()
+        val out = ArrayList<SpotLabel>()
+        fun fits(x0: Float, y0: Float, x1: Float, y1: Float): Boolean {
+            if (x0 < 0 || x1 > width || y0 < 0 || y1 > height) return false
+            for (b in boxes) if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return false
+            boxes += floatArrayOf(x0, y0, x1, y1); return true
+        }
+        if (com.adityaapte.virtualcockpit.navmath.Sky.nightFactor(sunEl) > 0.3) {
+            val named = sky.filter { it.kind != SkyMark.STAR || it.mag < 1.0 }
+                .sortedWith(compareBy<SkyMark> { if (it.kind == SkyMark.STAR) 1 else 0 }.thenBy { it.mag })
+            for (k in named) {
+                val d = skyDir(k.altDeg, k.azDeg)
+                val s = project(eye[0] + d[0] * 200_000, eye[1] + d[1] * 200_000, eye[2] + d[2] * 200_000) ?: continue
+                val w = SpotLabels.boxW(k.name, tp * 0.9f)
+                if (fits(s[0] + tp * 0.5f, s[1] - tp * 0.6f, s[0] + tp * 0.6f + w, s[1] + tp * 0.6f))
+                    out += SpotLabel(k.name, s[0], s[1], if (k.kind == SkyMark.SAT) SpotLabel.SAT else SpotLabel.SKY, skyAlpha(k, sunEl).coerceAtLeast(0.6f))
+            }
+        }
+        if (cities.isNotEmpty()) {
+            val mx = mPerDegLon(lat0)
+            val horizonM = sqrt(2 * 6_371_000.0 * eyeAgl.coerceAtLeast(2.0)) + 25_000
+            var shown = 0
+            for (c in cities) {
+                if (shown >= 14) break
+                val x = (c.lon - lon0) * mx; val z = -(c.lat - lat0) * mPerDegLat
+                val dx = x - eye[0]; val dz = z - eye[2]; val dd = dx * dx + dz * dz
+                val dist = sqrt(dd)
+                if (dist > horizonM || dist < 1_500) continue
+                // Same Earth curvature as the terrain shader, so the dot sits on the drawn ground.
+                val y = (m?.groundM(c.lat, c.lon) ?: 0.0) - dd / 12_742_000.0 + 20
+                val s = project(x, y, z) ?: continue
+                val big = c.population >= 1_000_000
+                val w = SpotLabels.boxW(c.name, if (big) tp * 1.1f else tp)
+                val h = SpotLabels.boxH(if (big) tp * 1.1f else tp)
+                if (!fits(s[0] - w / 2, s[1] - h, s[0] + w / 2, s[1] + tp * 0.2f)) continue
+                val a = (1.0 - 0.45 * dist / horizonM).toFloat()
+                out += SpotLabel(c.name, s[0], s[1], if (big) SpotLabel.BIG_CITY else SpotLabel.CITY, a)
+                shown++
+            }
+        }
+        return out
     }
 
     private fun pxPerMetreAtUnitW(fov: Double) = (height / (2.0 * kotlin.math.tan(Math.toRadians(fov) / 2))).toFloat()
