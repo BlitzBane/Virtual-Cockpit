@@ -70,7 +70,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     SKY("Window planetarium: stars, planets and the Moon in the 3D view at night, and a Window sky list in Around", "Display", "Not shown"),
     SAT_PASSES("ISS, bright satellite and Starlink passes (orbits saved with the Flight Pack from CelesTrak)", "Flight Pack", "Not shown"),
     FIRST_OFFICER("First Officer callouts in your earbuds (V1, rotate, positive rate, landing heights)", "Headphones", "Silent"),
-    FO_SPEAKER("First Officer may use the phone speaker when no earbuds are connected", "Display", "Earbuds only", defaultOn = false),
+    FO_SPEAKER("First Officer may use the phone speaker when no earbuds are connected", "Headphones", "Earbuds only", defaultOn = false),
 }
 
 object Features {
@@ -146,6 +146,13 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
                 modifier = Modifier.padding(top = 6.dp))
             if (channel == "Display") Text("Foldables: the app stays up over the lock screen when you fold. On Samsung, also set Settings › Display › " +
                 "Continue apps on cover screen › Virtual Cockpit, so it carries on without a swipe.", color = Av.dim, fontSize = AvType.xs, modifier = Modifier.padding(start = 6.dp))
+            if (channel == "Headphones") {
+                Text("Spoken into earbuds only, unless the speaker switch below is on. Ground speed stands in for airspeed, " +
+                    "so take-off calls come late into a headwind; landing heights are GPS height above the nearest airport, " +
+                    "good to about 30 ft.", color = Av.dim, fontSize = AvType.xs, modifier = Modifier.padding(start = 6.dp))
+                Text("HEAR A SAMPLE", color = Av.cyan, fontSize = AvType.base, fontFamily = Av.mono,
+                    modifier = Modifier.clickable { FirstOfficer.sample(ctx) }.padding(start = 6.dp, top = 2.dp, bottom = 2.dp))
+            }
             list.forEach { f ->
                 val on = f.name !in off
                 Row(Modifier.fillMaxWidth().clickable(enabled = avail != false) { Features.set(ctx, f, !on) }.padding(start = 6.dp),
