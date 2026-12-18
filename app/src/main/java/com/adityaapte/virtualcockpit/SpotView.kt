@@ -1047,14 +1047,16 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
 
     /**
      * The detail patches over the coarse terrain (program and uniforms already set). Each finer level is pulled
-     * towards the camera with a polygon offset, so it wins where it overlaps the coarser mesh round its hole.
+     * towards the camera with a polygon offset in the colour pass, so it wins where it overlaps the coarser mesh round its hole.
      */
     private fun drawPatches(colour: Boolean) {
         if (pVbo.isEmpty() || !Features.isOn(AppFeature.TERRAIN_3D)) return
         val st = VS * 4
-        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        // Colour pass only: the depth pass under the airport layer must hold the true surface, or the offset
+        // (large at grazing angles with its near plane) lifts the ground over the runway and taxiway paint.
+        if (colour) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         for (i in pVbo.indices) {
-            GLES30.glPolygonOffset(-1f * (i + 1), -4f * (i + 1))
+            if (colour) GLES30.glPolygonOffset(-1f * (i + 1), -4f * (i + 1))
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pVbo[i])
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
             if (colour) {
