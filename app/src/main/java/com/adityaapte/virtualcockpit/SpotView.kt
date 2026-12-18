@@ -261,9 +261,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                     else if (half > 0 && f.pts.size >= 2) lines += f.pts to (f.widthM?.div(2) ?: half)
                 }
             }
-            val paved = tp.Paved(lines, areas)
+            val paved = com.adityaapte.virtualcockpit.navmath.TerrainPatch.Paved(lines, areas)
             if (!paved.isEmpty) {
-                val field = tp.PavedField(paved, src.lat, src.lon, 300.0)
+                val field = com.adityaapte.virtualcockpit.navmath.TerrainPatch.PavedField(paved, src.lat, src.lon, 300.0)
                 val plane = tp.fitPlane(near, field, src.lat, src.lon) ?: tp.fitPlane(mid, field, src.lat, src.lon)
                 if (plane != null) {
                     tp.flatten(near, field, plane); tp.flatten(mid, field, plane)
