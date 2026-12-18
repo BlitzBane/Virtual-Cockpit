@@ -46,8 +46,9 @@ jobs:
 
       - name: Release and reference data
         run: |
+          . tools/adsb/ghr.sh
           NOTES="Derived from the adsb.lol globe history (https://www.adsb.lol), licensed ODbL 1.0. Typical tracks and routes are as-flown paths, not published procedures or filed flight plans. Not for navigation."
-          gh release view "$REL" > /dev/null 2>&1 || gh release create "$REL" --prerelease --title "adsb.lol worldwide data (ODbL)" --notes "$NOTES"
+          gh release view "$REL" > /dev/null 2>&1 || ghr gh release create "$REL" --prerelease --title "adsb.lol worldwide data (ODbL)" --notes "$NOTES"
           echo "$NOTES" > notes.txt
           mkdir -p ref
           curl -sfL --retry 5 -o ref/airports.csv https://davidmegginson.github.io/ourairports-data/airports.csv
@@ -57,17 +58,26 @@ jobs:
       - name: Pick days
         run: |
           N="${{ github.event.inputs.days }}"
-          if [ -z "$N" ]; then N=2; fi
+          # Scheduled runs look back 4 days and skip days already published, so a missed day is backfilled.
+          if [ -z "$N" ]; then N=2; [ "${{ github.event_name }}" = "schedule" ] && N=4; fi
           : > tags.txt
+          # adsb.lol creates a day's release before its tar parts finish uploading: skip a day with
+          # no assets, or whose last asset changed in the past 2 hours (still uploading).
           for Y in $(date -u +%Y) $(date -u -d '-20 day' +%Y); do
-            gh api "repos/adsblol/globe_history_$Y/releases?per_page=40" --jq '.[] | select(.tag_name | test("planes-readsb-prod-0$")) | .tag_name' >> tags.txt 2>/dev/null || echo "no repo globe_history_$Y"
+            gh api "repos/adsblol/globe_history_$Y/releases?per_page=40" --jq '.[] | select(.tag_name | test("planes-readsb-prod-0$"))
+              | if (.assets | length) == 0 then "skip \(.tag_name): no assets yet"
+                elif (now - ([.assets[].updated_at | fromdateiso8601] | max)) < 7200 then "skip \(.tag_name): still uploading"
+                else .tag_name end' >> tags.txt || echo "no repo globe_history_$Y"
           done
+          grep '^skip ' tags.txt || true
+          grep -v '^skip ' tags.txt > t2.txt || true; mv t2.txt tags.txt
           sort -u -r tags.txt | head -n "$N" > pick.txt
           echo "Latest prod-0 days:"; cat pick.txt
           test -s pick.txt
 
       - name: Process days
         run: |
+          . tools/adsb/ghr.sh
           while read -r TAG; do
             D=$(echo "$TAG" | sed -E 's/^v([0-9]{4})\.([0-9]{2})\.([0-9]{2}).*/\1-\2-\3/')
             Y=${D:0:4}
@@ -78,23 +88,26 @@ jobs:
             echo "::group::$TAG ($D)"
             rm -rf dl ex out; mkdir -p dl ex out
             REPO=adsblol/globe_history_$Y
-            gh release download "$TAG" --repo "$REPO" --pattern '*.tar*' --dir dl
+            if ! ghr gh release download "$TAG" --repo "$REPO" --pattern '*.tar*' --dir dl || ! ls dl/* > /dev/null 2>&1; then
+              echo "::warning::$TAG has no downloadable assets, skipped"; echo "::endgroup::"; continue
+            fi
             du -sh dl
             cat $(ls dl/* | sort) | tar -x -C ex --wildcards '*traces/*'
             rm -rf dl
             python3 -I tools/adsb/adsb_global.py ex ref/airports.csv ref/runways.csv "$D" out
             rm -rf ex
             du -sh out; ls out | wc -l
-            gh release view "$DREL" > /dev/null 2>&1 || gh release create "$DREL" --prerelease --title "adsb.lol worldwide traffic $D (ODbL)" --notes-file notes.txt
+            gh release view "$DREL" > /dev/null 2>&1 || ghr gh release create "$DREL" --prerelease --title "adsb.lol worldwide traffic $D (ODbL)" --notes-file notes.txt
             # cells-DATE.json last: its presence marks the day as complete.
             for F in out/traffic-*.bin out/fragments-$D.json.gz out/flights-$D.json.gz out/cells-$D.json; do
-              for i in 1 2 3 4; do gh release upload "$DREL" "$F" --clobber && break; sleep $((i * 15)); done
+              ghr gh release upload "$DREL" "$F" --clobber
             done
             echo "::endgroup::"
           done < pick.txt
 
       - name: Typical tracks (last 7 days) and as-flown routes (last 4 days)
         run: |
+          . tools/adsb/ghr.sh
           rm -rf frag fl glob; mkdir -p frag fl glob
           gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].tag_name' | grep -E '^adsb-[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort -r | head -n 7 > days.txt
           cat days.txt
@@ -107,5 +120,5 @@ jobs:
           python3 -I tools/adsb/routes.py glob $(ls fl/*.json.gz | sort -r | head -n 4)
           du -sh glob; ls -la glob
           for F in glob/*; do
-            for i in 1 2 3 4; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 15)); done
+            ghr gh release upload "$REL" "$F" --clobber
           done
