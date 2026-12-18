@@ -1089,6 +1089,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val out = FloatArray(marks.size * 8); var n = 0
         val r = 200_000.0
         for (k in marks) {
+            // The star map texture already holds the stars, and the clouds kit draws the Moon with its phase at night.
+            if (k.kind == SkyMark.STAR && starTex != 0) continue
+            if (k.kind == SkyMark.MOON && sunEl < 2 && clouds.hasMoon) continue
             val a = skyAlpha(k, sunEl)
             if (a < 0.03f) continue
             val d = skyDir(k.altDeg, k.azDeg)

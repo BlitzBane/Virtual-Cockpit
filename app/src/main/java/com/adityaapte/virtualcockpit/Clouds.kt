@@ -67,6 +67,8 @@ class CloudLayer(private val ctx: Context) {
     private var atlases: Map<String, Atlas> = emptyMap()
     @Volatile private var meta: JSONObject? = null
     private var moonTex = 0
+    /** True once the moon texture is on the GPU (the renderer then skips its own Moon point). */
+    val hasMoon: Boolean get() = moonTex != 0
     @Volatile private var moonBmp: Bitmap? = null
     private var prog = 0
     private var vbo = 0
