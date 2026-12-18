@@ -80,6 +80,9 @@ class Callouts(private val speeds: VSpeeds = VSpeeds.NARROW) {
                 if ((s.vsFpm ?: 0.0) >= 400 && (gained || rotateAltFt == null)) { fired += Callout.POSITIVE_RATE; out += Callout.POSITIVE_RATE; airborneSeen = true }
             }
             if ((s.altFt ?: 0.0) > 3000 || (s.heightAboveFieldFt ?: 0.0) > 3000) airborneSeen = true
+            // In the air well above the field with no take-off seen (the landing demo starts on a 2,000 ft final,
+            // or the app was opened in flight): the approach calls still count.
+            if ((s.heightAboveFieldFt ?: 0.0) > 400) airborneSeen = true
         }
 
         // ---- approach (descending towards a field) ----

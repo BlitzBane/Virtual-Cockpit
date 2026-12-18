@@ -1320,6 +1320,8 @@ class FlightDataSource(context: Context) {
             var startMs = SystemClock.elapsedRealtime()
             var lastFixS = -1.0
             var gndM: Double? = null; var gndT = -10.0
+            // The demo's runway elevation (its on-ground samples), when the drawn ground is not available.
+            val trajFieldM = traj.samples.firstOrNull { it.onGround }?.altM
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 var t = (nowMs - startMs) / 1000.0
@@ -1367,6 +1369,8 @@ class FlightDataSource(context: Context) {
                         gpsVsiFpm = s.vsFpm,
                         baroAltitudeM = null,
                         baroVsiFpm = null,
+                        demoOnGround = s.onGround,
+                        demoAglM = (g ?: trajFieldM)?.let { (altM - it).coerceAtLeast(0.0) },
                         // Crab into the crosswind in the air (heading differs from track: FPM drift).
                         magHeadingDeg = s.headingDeg,
                         declinationDeg = 0.0,
@@ -1387,7 +1391,8 @@ class FlightDataSource(context: Context) {
         demoJob = null
         // Drop the simulated fix: its speed (still "current" for GPS_STALE_MS) re-classified the phase as
         // CRUISE right after the reset, and it was then held with no real fix (Fold test, build 246).
-        publish { it.copy(isDemo = false, provider = null, fixTimeMs = null, speedMps = null, trackDeg = null, mslAltitudeM = null) }
+        publish { it.copy(isDemo = false, provider = null, fixTimeMs = null, speedMps = null, trackDeg = null, mslAltitudeM = null,
+            demoOnGround = null, demoAglM = null) }
         resetDerived()
         publish { it }
         if (uiVisible || recorder.isRecording) start()

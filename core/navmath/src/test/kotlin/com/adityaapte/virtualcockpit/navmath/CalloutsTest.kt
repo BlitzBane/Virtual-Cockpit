@@ -51,6 +51,16 @@ class CalloutsTest {
         )
     }
 
+    @Test fun approachWithoutTakeoffStillCalls() {
+        // The landing demo starts on a 3 deg final at about 1,900 ft, below the 3,000 ft "airborne" mark.
+        val calls = run(Callouts(), approach(1900.0, -700.0))
+        assertEquals(
+            listOf(Callout.H1000, Callout.H500, Callout.MINIMUMS, Callout.H100, Callout.H50,
+                Callout.H40, Callout.H30, Callout.H20, Callout.RETARD),
+            calls,
+        )
+    }
+
     @Test fun eachCallOnceAndGoAroundRearms() {
         val c = Callouts()
         run(c, takeoff())

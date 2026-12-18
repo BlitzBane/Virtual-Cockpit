@@ -142,10 +142,15 @@ object FirstOfficer {
         val age = n.fixTimeMs?.let { ((now - it) / 1000.0).coerceIn(0.0, 2.0) } ?: 0.0
         val altFt = (n.mslAltitudeM?.let { it * M_TO_FT } ?: n.indicatedAltitudeFt)?.let { it + (vs ?: 0.0) / 60.0 * age }
         if (now - fieldAt > 5_000) { field = FieldElevation.pick(ctx, lat, lon, n.trackDeg); fieldAt = now }
-        val hField = field?.let { f -> altFt?.let { it - f.elevFt } }
-        val onGround = n.takeoffRoll || n.landingRoll || n.phase?.airborne == false
+        // Trajectory demos say where the wheels are and the height above the demo runway. The trackers and phase
+        // can lag there (they run on the barometer when one is fitted), and the demo runway elevation comes from
+        // the terrain, not airports.csv, so the flare calls could be cut short.
+        val demoAglFt = if (n.isDemo) n.demoAglM?.let { it * M_TO_FT } else null
+        val hField = demoAglFt ?: field?.let { f -> altFt?.let { it - f.elevFt } }
+        val onGround = (if (n.isDemo) n.demoOnGround else null)
+            ?: (n.takeoffRoll || n.landingRoll || n.phase?.airborne == false)
         val calls = callouts!!.update(Callouts.Sample(System.currentTimeMillis(), n.groundSpeedKt, altFt, hField, vs, onGround))
-        for (c in calls) say(ctx, c.words)
+        for (c in calls) say(ctx, c.words, n.isDemo)
     }
 
     private fun speedsFor(s: SpotView.Shape) = when (s) {
@@ -185,9 +190,11 @@ object FirstOfficer {
         }
     }
 
-    private fun say(ctx: Context, words: String) {
+    private fun say(ctx: Context, words: String, demo: Boolean = false) {
         lastSaid = words
-        if (!headsetConnected(ctx) && !Features.isOn(AppFeature.FO_SPEAKER)) return
+        // A demo runs on the ground, so it may use the phone speaker like "Hear a sample"; a real flight
+        // uses the speaker only with its own switch.
+        if (!demo && !headsetConnected(ctx) && !Features.isOn(AppFeature.FO_SPEAKER)) return
         val t = tts ?: return
         if (!ttsReady) return
         t.speak(words, TextToSpeech.QUEUE_ADD, null, "fo-" + SystemClock.elapsedRealtime())
