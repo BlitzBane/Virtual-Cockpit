@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 68
-        versionName = "2.19.0"
+        versionCode = 69
+        versionName = "2.20.0"
         buildConfigField("boolean", "SIDE_BY_SIDE", "false")
     }
 
