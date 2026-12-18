@@ -81,6 +81,7 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                 "${"%.2f".format(nav.qnhHpa * HPA_TO_INHG)} inHg  ·  " + when (nav.qnhSource) {
                     "GPS" -> "auto from GPS"
                     "MANUAL" -> "set by hand"
+                    "METAR" -> "from the airport METAR"
                     else -> "from last session"
                 } + (nav.qnhSetAtMs?.let { t ->
                     val min = ((android.os.SystemClock.elapsedRealtime() - t) / 60000).toInt()

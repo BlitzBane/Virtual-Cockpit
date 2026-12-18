@@ -3,6 +3,7 @@ package com.adityaapte.virtualcockpit
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -53,35 +54,21 @@ object SpotView {
         GA_SINGLE("GA single"),
     }
 
-    private val GA_TYPES = listOf(
-        "C150", "C152", "C170", "C172", "C175", "C177", "C182", "C185", "C206", "C207", "C210", "C72R", "C77R",
-        "SR20", "SR22", "PA28", "PA24", "PA32", "PA46", "P28", "DA40", "M20", "BE33", "BE35", "BE36", "AA5", "RV", "TB20",
-    )
-
-    /** Aircraft class from the ICAO type designator (A20N, B77W, AT76 ...). Unknown = narrowbody. */
-    fun shapeFor(type: String?): Shape {
-        val t = type?.uppercase() ?: return Shape.NARROW
-        return when {
-            t.startsWith("A38") || t.startsWith("B74") || t.startsWith("A34") || t == "C17" || t.startsWith("IL76") -> Shape.QUAD
-            t.startsWith("B77") || t.startsWith("B78") || t.startsWith("A33") || t.startsWith("A35") || t.startsWith("B76") ||
-                t.startsWith("A30") || t.startsWith("A31") || t.startsWith("MD11") -> Shape.WIDE
-            t.startsWith("AT4") || t.startsWith("AT7") || t.startsWith("DH8") || t.startsWith("Q4") || t.startsWith("SF34") ||
-                t.startsWith("C208") || t.startsWith("B350") || t.startsWith("PC12") || t.startsWith("DHC6") -> Shape.TURBOPROP
-            t.startsWith("CRJ") || t.startsWith("E1") || t.startsWith("E7") || t.startsWith("E9") || t.startsWith("E2") ||
-                t.startsWith("SU95") || t.startsWith("BCS") || t.startsWith("AJ27") -> Shape.REGIONAL
-            // Single-engine piston GA. Exact type prefixes, placed before BIZJET so C72R/C77R are not read as C7xx Citations.
-            GA_TYPES.any { t.startsWith(it) } -> Shape.GA_SINGLE
-            t.startsWith("GLF") || t.startsWith("GL") || t.startsWith("C25") || t.startsWith("C5") || t.startsWith("C68") ||
-                t.startsWith("C7") || t.startsWith("FA") || t.startsWith("LJ") || t.startsWith("CL3") || t.startsWith("CL6") ||
-                t.startsWith("H25") || t.startsWith("E55") || t.startsWith("PC24") -> Shape.BIZJET
-            else -> Shape.NARROW
-        }
-    }
+    /**
+     * Aircraft class from the ICAO type. Only the narrowbody (A320 / 737) model ships (Aditya 16 Dec);
+     * the other classes stay in [PlaneMesh] as procedural fallbacks but are no longer picked.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun shapeFor(type: String?): Shape = Shape.NARROW
 
     /** What the renderer draws this frame (written by the UI, read on the GL thread). */
     data class Pose(
         val lat: Double, val lon: Double, val altM: Double, val headingDeg: Double, val pitchDeg: Double, val rollDeg: Double,
         val onGround: Boolean, val shape: Shape, val sunAzDeg: Double, val sunElDeg: Double,
+        /** For the landing gear (navmath GearLogic). */
+        val vsFpm: Double = 0.0, val gsKt: Double = 0.0, val approach: Boolean = false,
+        /** ICAO type, for per-type details of the shared model (a 737 has no main-gear doors). */
+        val type: String? = null,
     )
 }
 
@@ -122,12 +109,20 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     val zoomLevel: Double get() = zoom
 
     // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
-    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
+    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, var idx: IntArray,
                               val north: Double, val west: Double, val spanDeg: Double,
                               val h: FloatArray, val n: Int, val step: Double) {
-        /** Ground (metres, sea = 0) under a point; null outside the grid. */
+        /** Detailed patch round an airport (TerrainDetail), drawn over a hole in this mesh: mid (90 m) then near (30 m). */
+        var patchId: String? = null
+        var mid: com.adityaapte.virtualcockpit.navmath.HeightGrid? = null
+        var near: com.adityaapte.virtualcockpit.navmath.HeightGrid? = null
+        /** Vertex and index arrays of the patch meshes (mid first), same layout as [verts]. */
+        var patchMeshes: List<Pair<FloatArray, IntArray>> = emptyList()
+        /** Ground (metres, sea = 0) under a point, from the finest surface drawn there; null outside the grid. */
         fun groundM(lat: Double, lon: Double): Double? =
-            com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
+            near?.takeIf { it.contains(lat, lon) }?.meshHeight(lat, lon)?.let { max(0.0, it) }
+                ?: mid?.takeIf { it.contains(lat, lon) }?.meshHeight(lat, lon)?.let { max(0.0, it) }
+                ?: com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
         fun bilinearM(lat: Double, lon: Double): Double? =
             com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
     }
@@ -143,6 +138,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         private set
     /** Synthetic-vision airports from saved OpenStreetMap layouts (SVT phase 1). */
     private val airport = AirportLayer(ctx)
+    /** Clouds from the METAR and the moon (Grok's assets2 sky kit). */
+    val clouds = CloudLayer(ctx)
     /** PAPI readout (angle and R/W per unit from the aircraft's eye), shown in DEMO and logged as PapiDiag. */
     @Volatile var papiDiag: String? = null
         private set
@@ -150,11 +147,33 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     /** True while 3D airports are drawn (for the attribution line). */
     @Volatile var airports3d = false
         private set
+
+    /** Cities to name (SpotPane refreshes them about once a second; empty = no labels). */
+    @Volatile var cityMarks: List<CityIndex.City> = emptyList()
+    /** Stars, planets, the Moon and satellites to draw at night (SpotPane, every few seconds; empty = off). */
+    @Volatile var skyMarks: List<SkyMark> = emptyList()
+    /** Names for the Compose overlay, in surface pixels, made with the latest frame. */
+    @Volatile var labels: List<SpotLabel> = emptyList()
+    /** Label text size in pixels (from the screen density), so boxes are kept apart at the size drawn. */
+    @Volatile var labelTextPx = 36f
+    private val vpFar = FloatArray(16)
+    private val pv = FloatArray(4); private val pc = FloatArray(4)
     private val worker = Executors.newSingleThreadExecutor()
     private val building = AtomicBoolean(false)
     @Volatile private var ready: TerrainMesh? = null
     private var mesh: TerrainMesh? = null
     private var tVbo = 0; private var tIbo = 0; private var tCount = 0
+    /** Patch meshes on the GPU (mid, near): vertex buffer, index buffer, index count. */
+    private var pVbo = IntArray(0); private var pIbo = IntArray(0); private var pCount = IntArray(0)
+    /** Detail patch the latest check wants (null = none) and whether a rebuild is due for it. */
+    @Volatile private var wantPatch: String? = null
+    @Volatile private var patchCheckBusy = false
+    private var patchCheckAt = 0L
+    @Volatile private var builtPatch: String? = null
+    private val patchWorker = Executors.newSingleThreadExecutor()
+    /** Detail is on and was tried for the last mesh; for the diagnostics line. */
+    @Volatile var terrainDetail: String? = null
+        private set
     private var gridCenter: Pair<Double, Double>? = null
     private var gridSpan = 0.0
     @Volatile private var atlasRetryAt = Long.MAX_VALUE
@@ -168,8 +187,23 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val c = gridCenter
         // Imagery cells that were missing (still downloading, pack fetched later) are retried every 30 s.
         val retrySat = System.currentTimeMillis() > atlasRetryAt
-        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat) return
+        // Every 3 s (off the GL thread): which airport's detailed terrain, if any, covers the aircraft.
+        val nowMs = System.currentTimeMillis()
+        val detailOn = Features.isOn(AppFeature.TERRAIN_3D)
+        if (nowMs - patchCheckAt > 3_000 && !patchCheckBusy) {
+            patchCheckAt = nowMs; patchCheckBusy = true
+            patchWorker.execute {
+                try {
+                    val id = if (detailOn) TerrainDetail.nearest(ctx, lat, lon) else null
+                    wantPatch = id?.takeIf { TerrainDetail.has(ctx, it) || TerrainDetail.fetch(ctx, it) }
+                } catch (_: Throwable) { } finally { patchCheckBusy = false }
+            }
+        }
+        val patchDue = wantPatch != builtPatch
+        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat && !patchDue) return
         if (!building.compareAndSet(false, true)) return
+        val patchId = wantPatch
+        val prevWindow = mesh?.let { it.north to it.west }
         val sunAz = pose?.sunAzDeg ?: 315.0; val sunEl = pose?.sunElDeg ?: 45.0
         worker.execute {
             try {
@@ -182,19 +216,81 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val h = raw?.let { com.adityaapte.virtualcockpit.navmath.SpotGround.despike(it, n) }
                 if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
                 val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
+                terrainDetail = runCatching { addPatch(m, patchId, sunAz, sunEl) }.getOrElse { "detail failed: ${it.javaClass.simpleName}" }
+                builtPatch = patchId
                 ready = m
                 gridCenter = lat to lon; gridSpan = span
                 status = ""
-                atlasRetryAt = Long.MAX_VALUE
-                if (Features.isOn(AppFeature.SATELLITE)) readyAtlas = buildAtlas(m)
+                // A rebuild for the detail patch alone keeps the window, so the imagery already on the GPU still fits.
+                val sameWindow = prevWindow != null && abs(prevWindow.first - north) < 1e-9 && abs(prevWindow.second - west) < 1e-9
+                if (Features.isOn(AppFeature.SATELLITE) && (!sameWindow || retrySat || !hasSat)) {
+                    atlasRetryAt = Long.MAX_VALUE
+                    readyAtlas = buildAtlas(m)
+                }
             } catch (e: Throwable) {
                 status = "Terrain failed: ${e.javaClass.simpleName}"
             } finally { building.set(false) }
         }
     }
 
+    /**
+     * Lays the airport's detailed terrain into [m]: GLO-30 heights copied, runways, taxiways and aprons
+     * flattened onto a plane fitted to the ground under them, the mid (90 m) border blended into this mesh
+     * and the near (30 m) border into the mid patch; squares covered by a finer patch are left out of the
+     * coarser index buffer. Returns a line for the diagnostics, null with no patch.
+     */
+    private fun addPatch(m: TerrainMesh, id: String?, sunAz: Double, sunEl: Double): String? {
+        if (id == null) return null
+        val tp = com.adityaapte.virtualcockpit.navmath.TerrainPatch
+        val src = TerrainDetail.load(ctx, id) ?: return "$id: detail not saved"
+        fun copy(g: com.adityaapte.virtualcockpit.navmath.HeightGrid) = com.adityaapte.virtualcockpit.navmath.HeightGrid(g.north, g.west, g.step, g.n, g.h.copyOf())
+        val mid = copy(src.mid); val near = copy(src.near)
+        // The patch must lie inside this mesh's window (it always does unless the aircraft is at the window's edge).
+        val south = m.north - m.spanDeg; val east = m.west + m.spanDeg
+        if (mid.north > m.north || mid.south < south || mid.west < m.west || mid.east > east) return "$id: outside the window"
+        // Paved surfaces from the saved OpenStreetMap layouts (Flight Pack taxi step), for the flattening.
+        var flat = "no layout"
+        runCatching {
+            val lines = ArrayList<Pair<List<Pair<Double, Double>>, Double>>(); val areas = ArrayList<List<Pair<Double, Double>>>()
+            for (gid in GroundStore.savedNear(ctx, src.lat, src.lon, 15.0)) {
+                val g = GroundStore.load(ctx, gid) ?: continue
+                // A closed way is a mapped outline (apron, runway area, terminal, hangar); an open one a centreline with a width.
+                for (f in g.features) {
+                    val half = when (f.kind) { "runway" -> 45.0; "taxiway" -> 23.0; "taxilane" -> 15.0; "apron", "terminal", "hangar", "cargo" -> 0.0; else -> continue } / 2
+                    if (f.closed && f.pts.size >= 4) areas += f.pts
+                    else if (half > 0 && f.pts.size >= 2) lines += f.pts to (f.widthM?.div(2) ?: half)
+                }
+            }
+            val paved = com.adityaapte.virtualcockpit.navmath.TerrainPatch.Paved(lines, areas)
+            if (!paved.isEmpty) {
+                val field = com.adityaapte.virtualcockpit.navmath.TerrainPatch.PavedField(paved, src.lat, src.lon, 300.0)
+                val plane = tp.fitPlane(near, field, src.lat, src.lon) ?: tp.fitPlane(mid, field, src.lat, src.lon)
+                if (plane != null) {
+                    tp.flatten(near, field, plane); tp.flatten(mid, field, plane)
+                    flat = "flat %.1f m (%d posts)".format(java.util.Locale.US, plane.at(src.lat, src.lon), plane.posts)
+                }
+            }
+        }
+        // Holes: a coarser square is dropped when all its posts lie 4 finer posts inside the finer patch; the finer
+        // patch's border ring, wide enough to cover every square still drawn under it, blends into the coarser surface.
+        val inset = 4.0
+        val midRing = (inset + kotlin.math.ceil(m.step / mid.step) + 2).toInt()
+        val nearRing = (inset + kotlin.math.ceil(mid.step / near.step) + 2).toInt()
+        tp.blendEdge(mid, midRing) { la, lo -> com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(m.h, m.n, m.north, m.west, m.step, la, lo) }
+        tp.blendEdge(near, nearRing) { la, lo -> mid.meshHeight(la, lo) }
+        m.idx = tp.indices(m.n, m.north, m.west, m.step) { la, lo -> mid.contains(la, lo, inset) }
+        val midIdx = tp.indices(mid.n, mid.north, mid.west, mid.step) { la, lo -> near.contains(la, lo, inset) }
+        val mm = buildMesh(mid.h, mid.n, mid.north, mid.west, mid.step, m.lat0, m.lon0, sunAz, sunEl, m.north, m.west, m.spanDeg, 1.0f, midIdx, true)
+        val nm = buildMesh(near.h, near.n, near.north, near.west, near.step, m.lat0, m.lon0, sunAz, sunEl, m.north, m.west, m.spanDeg, 1.0f, null, true)
+        m.patchMeshes = listOf(mm.verts to mm.idx, nm.verts to nm.idx)
+        m.mid = mid; m.near = near; m.patchId = id
+        return "$id 30/90 m, $flat"
+    }
+
     private fun buildMesh(h: FloatArray, n: Int, north: Double, west: Double, step: Double, lat0: Double, lon0: Double,
-                          sunAz: Double, sunEl: Double): TerrainMesh {
+                          sunAz: Double, sunEl: Double, uvNorth: Double = north, uvWest: Double = west,
+                          uvSpan: Double = (n - 1) * step, relief: Float = 1.5f, holeIdx: IntArray? = null,
+                          seaZeroOnly: Boolean = false): TerrainMesh {
         val mx = mPerDegLon(lat0)
         val v = FloatArray(n * n * VS)
         val spanDeg = (n - 1) * step
@@ -211,21 +307,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val i = (r * n + c) * VS
             v[i] = ((lon - lon0) * mx).toFloat(); v[i + 1] = y; v[i + 2] = (-(lat - lat0) * mPerDegLat).toFloat()
             // Normal from neighbours (exaggerated x1.5 so gentle relief still shows).
-            val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * 1.5f / (2 * dx)
-            val nz = (hAt(r - 1, c) - hAt(r + 1, c)) * 1.5f / (2 * dz) * -1f
+            val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * relief / (2 * dx)
+            val nz = (hAt(r - 1, c) - hAt(r + 1, c)) * relief / (2 * dz) * -1f
             val len = sqrt(nx * nx + 1f + nz * nz)
             val shade = (0.45f + 0.65f * max(0f, (nx * lx + ly + nz * lz) / len)).coerceIn(0.35f, 1.15f)
-            val (cr, cg, cb) = if (raw <= 0f) Triple(0.10f, 0.22f, 0.36f) else tint(y)
-            val s = if (raw <= 0f) 1f else shade
+            // GLO-30 patches keep land below sea level (polders, Dead Sea) negative and the sea at exactly 0.
+            val sea = if (seaZeroOnly) raw == 0f else raw <= 0f
+            val (cr, cg, cb) = if (sea) Triple(0.10f, 0.22f, 0.36f) else tint(y)
+            val s = if (sea) 1f else shade
             v[i + 3] = cr * s; v[i + 4] = cg * s; v[i + 5] = cb * s
-            v[i + 6] = (c * step / spanDeg).toFloat(); v[i + 7] = (r * step / spanDeg).toFloat(); v[i + 8] = s
+            v[i + 6] = ((lon - uvWest) / uvSpan).toFloat(); v[i + 7] = ((uvNorth - lat) / uvSpan).toFloat(); v[i + 8] = s
         }
-        val idx = IntArray((n - 1) * (n - 1) * 6)
-        var k = 0
-        for (r in 0 until n - 1) for (c in 0 until n - 1) {
-            val a = r * n + c; val b = a + 1; val d = a + n; val e = d + 1
-            idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e
-        }
+        val idx = holeIdx ?: com.adityaapte.virtualcockpit.navmath.TerrainPatch.indices(n, north, west, step, null)
         return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg, h, n, step)
     }
 
@@ -307,6 +400,88 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         return Detail(bmp, (key.first + 2) / 8.0, (key.second - 1) / 8.0, key)
     }
 
+    // ---------- night city lights + stars (Grok assets2, fetched on demand at night) ----------
+    private class NightBlock(val bmp: Bitmap?, val south: Int, val west: Int)
+    private val nightWorker = Executors.newSingleThreadExecutor()
+    private val nightBusy = AtomicBoolean(false)
+    @Volatile private var readyNight: NightBlock? = null
+    @Volatile private var nightKey: Pair<Int, Int>? = null
+    private var nlTex = 0; private var nl: NightBlock? = null
+    @Volatile private var readyStars: Bitmap? = null
+    @Volatile private var starsAsked = false
+    private var starTex = 0
+
+    /** NASA Black Marble 10-degree block under the aircraft (none over open sea), and the star map; only at night. */
+    private fun requestNight(lat: Double, lon: Double, nightK: Float) {
+        if (nightK <= 0f) return
+        if (!starsAsked && !nightBusy.get()) {
+            starsAsked = true
+            nightWorker.execute {
+                val f = Assets2.get(ctx, "assets/sky/stars_equirect.png")
+                readyStars = f?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+                if (readyStars == null) starsAsked = false
+            }
+        }
+        val key = (floor(lat / 10).toInt() * 10) to (floor(lon / 10).toInt() * 10)
+        if (key == nightKey || !nightBusy.compareAndSet(false, true)) return
+        nightKey = key
+        nightWorker.execute {
+            try {
+                val (s, w) = key
+                val name = "assets/night/lights_%s%02d_%s%03d.png".format(java.util.Locale.US, if (s < 0) "S" else "N", abs(s), if (w < 0) "W" else "E", abs(w))
+                val f = Assets2.get(ctx, name)
+                if (f == null && !Assets2.local(ctx, "$name.none").exists() && SatStore.online(ctx)) nightKey = null   // retry later
+                readyNight = NightBlock(f?.let { BitmapFactory.decodeFile(it.path) }, s, w)
+            } catch (_: Throwable) { nightKey = null } finally { nightBusy.set(false) }
+        }
+    }
+
+    // ---------- terrain detail textures (Grok's assets2 section 5), on demand ----------
+    @Volatile private var readyDetailTex: List<java.nio.ByteBuffer>? = null
+    @Volatile private var detailTexAsked = false
+    private val detTexIds = IntArray(3)
+
+    /**
+     * Nine greyscale albedo detail maps packed three per RGB texture (no alpha: Android would premultiply it):
+     * A = forest canopy, grassland, cropland; B = urban, bare ground, sand; C = rock, shrubland, wetland.
+     * The shader picks the class from the ground colour, since no land-cover raster ships with the app.
+     */
+    private fun requestTerrainTextures() {
+        if (detailTexAsked) return
+        detailTexAsked = true
+        nightWorker.execute {
+            runCatching {
+                val names = listOf("forest_canopy", "grassland", "cropland", "urban", "bare_ground", "sand", "rock", "shrubland", "wetland")
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                val grey = names.map { n ->
+                    val f = Assets2.get(ctx, "assets/terrain/${n}_albedo.png") ?: error("missing $n")
+                    val b = BitmapFactory.decodeFile(f.path, opts) ?: error("decode $n")
+                    val px = IntArray(1024 * 1024)
+                    val sb = if (b.width == 1024 && b.height == 1024) b else Bitmap.createScaledBitmap(b, 1024, 1024, true)
+                    sb.getPixels(px, 0, 1024, 0, 0, 1024, 1024)
+                    if (sb !== b) sb.recycle(); b.recycle()
+                    px
+                }
+                readyDetailTex = (0 until 3).map { t ->
+                    val buf = java.nio.ByteBuffer.allocateDirect(1024 * 1024 * 3)
+                    for (i in 0 until 1024 * 1024) for (c in 0 until 3) buf.put(((grey[t * 3 + c][i] shr 16) and 0xff).toByte())
+                    buf.position(0); buf
+                }
+            }.onFailure { detailTexAsked = false; android.util.Log.w("SpotView", "terrain textures", it) }
+        }
+    }
+
+    /** Local ENU (world x east, y up, z south) to J2000 equatorial, column-major, for the star map. */
+    private fun eqMatrix(lat: Double, lon: Double): FloatArray {
+        val jd = System.currentTimeMillis() / 86_400_000.0 + 2_440_587.5
+        val th = Math.toRadians(((280.46061837 + 360.98564736629 * (jd - 2_451_545.0) + lon) % 360 + 360) % 360)
+        val ph = Math.toRadians(lat)
+        val e = floatArrayOf(-sin(th).toFloat(), cos(th).toFloat(), 0f)
+        val u = floatArrayOf((cos(ph) * cos(th)).toFloat(), (cos(ph) * sin(th)).toFloat(), sin(ph).toFloat())
+        val n = floatArrayOf((-sin(ph) * cos(th)).toFloat(), (-sin(ph) * sin(th)).toFloat(), cos(ph).toFloat())
+        return floatArrayOf(e[0], e[1], e[2], u[0], u[1], u[2], -n[0], -n[1], -n[2])
+    }
+
     /** Elevation colour (metres): lowland green, upland olive, mountain brown, rock grey, snow. */
     private fun tint(m: Float): Triple<Float, Float, Float> {
         val stops = floatArrayOf(0f, 300f, 1200f, 2600f, 4200f)
@@ -323,6 +498,12 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     // ---------- aircraft (procedural) ----------
     private var aVbo = 0; private var aCount = 0; private var aShape: SpotView.Shape? = null
     private var gVbo = 0; private var gCount = 0                       // same aircraft, gear down
+    // Gear alone (the gear-down mesh minus the gear-up one, when it starts with it): animated, not swapped.
+    private var gearOnlyVbo = 0; private var gearOnlyCount = 0; private var gearTopY = 0f
+    // Hinged gear (Skunkworks rig, narrowbody): body in aVbo, one VBO per gear leg / door, posed by GearRig.
+    private var rig: com.adityaapte.virtualcockpit.navmath.GearRig.Rig? = null
+    private var partVbo = IntArray(0); private var partCount = IntArray(0)
+    private val gearLogic = com.adityaapte.virtualcockpit.navmath.GearLogic()
     private var lightsAt: PlaneMesh.Lights? = null
     @Volatile private var studioGearM: Double? = null
     /** Where the drawn model came from ("procedural" or "asset:models/<class>.obj"), for DIAG. */
@@ -354,10 +535,13 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progPts = program(PTS_VS, PTS_FS)
         progShadow = program(SHADOW_VS, SHADOW_FS)
         airport.glInit()
-        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false
+        clouds.glInit()
+        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
+        pVbo = IntArray(0); pIbo = IntArray(0); pCount = IntArray(0); builtPatch = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
+        nlTex = 0; nl = null; nightKey = null; starTex = 0; starsAsked = false; detTexIds.fill(0); detailTexAsked = false
         val mt = IntArray(1); GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, mt, 0); maxTex = mt[0]
         val ext = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         maxAniso = if ("texture_filter_anisotropic" in ext) {
@@ -385,7 +569,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val (sky, horizon) = skyColours(night)
         GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; return }
+        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; labels = emptyList(); return }
         // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
         // A bundled studio model brings its own wheel height (metadata ground plane); else the procedural one.
@@ -396,6 +580,36 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         requestTerrain(p.lat, p.lon, p.altM)
         requestDetail(p.lat, p.lon, p.altM)
         readyDetail?.let { d -> uploadDetail(d); readyDetail = null }
+        val nightGlow = (1.0 - (((p0.sunElDeg) + 4) / 12).coerceIn(0.0, 1.0)).toFloat()
+        requestNight(p.lat, p.lon, nightGlow)
+        readyNight?.let { b ->
+            if (b.bmp != null) {
+                if (nlTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); nlTex = t[0] }
+                uploadTexture(nlTex, b.bmp)
+            }
+            nl = b; readyNight = null
+        }
+        if (p.altM - (mesh?.groundM(p.lat, p.lon) ?: 0.0) < 4000) requestTerrainTextures()
+        readyDetailTex?.let { bufs ->
+            GLES30.glGenTextures(3, detTexIds, 0)
+            bufs.forEachIndexed { i, b ->
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, detTexIds[i])
+                GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGB8, 1024, 1024, 0, GLES30.GL_RGB, GLES30.GL_UNSIGNED_BYTE, b)
+                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+            }
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            readyDetailTex = null
+        }
+        readyStars?.let { b ->
+            if (starTex == 0) { val t = IntArray(1); GLES30.glGenTextures(1, t, 0); starTex = t[0] }
+            uploadTexture(starTex, b); readyStars = null
+        }
         ready?.let { uploadTerrain(it); ready = null }
         readyAtlas?.let { a ->
             val cur = mesh
@@ -506,6 +720,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             up[0].toFloat(), up[1].toFloat(), up[2].toFloat())
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         drawSky(sky, horizon, p)
+        System.arraycopy(vp, 0, vpFar, 0, 16)
+        drawSkyMarks(eye, fov, night)
+        labels = makeLabels(m, lat0, lon0, eye, camAlt - (eyeGround ?: m?.groundM(p.lat, p.lon) ?: 0.0), night)
         val fogM = (40_000.0 + camAlt * 12).coerceAtMost(300_000.0)
         if (tCount > 0) {
             GLES30.glUseProgram(progTerrain)
@@ -533,6 +750,28 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             }
             GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uDet"), 1)
+            // City lights at night (Black Marble block under the aircraft), on texture unit 2.
+            val nb = nl
+            val nlOn = nb?.bmp != null && nlTex != 0 && m != null && nightGlow > 0f
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uNlK"), if (nlOn) nightGlow else 0f)
+            if (nlOn) {
+                val mx = mPerDegLon(m!!.lat0)
+                val x0 = ((nb!!.west - m.lon0) * mx).toFloat(); val x1 = ((nb.west + 10 - m.lon0) * mx).toFloat()
+                val z0 = (-(nb.south + 10 - m.lat0) * mPerDegLat).toFloat(); val z1 = (-(nb.south - m.lat0) * mPerDegLat).toFloat()
+                GLES30.glUniform4f(GLES30.glGetUniformLocation(progTerrain, "uNlRect"), x0, z0, 1f / (x1 - x0), 1f / (z1 - z0))
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nlTex)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uNl"), 2)
+            val texOn = detTexIds[0] != 0
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progTerrain, "uHasTex"), if (texOn) 1f else 0f)
+            for (i in 0 until 3) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE3 + i)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (texOn) detTexIds[i] else 0)
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(progTerrain, "uTx$i"), 3 + i)
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             val st = VS * 4
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
@@ -541,7 +780,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            drawPatches(true)
             GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
+            for (u in 5 downTo 2) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
@@ -566,6 +807,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glDisableVertexAttribArray(1)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            drawPatches(false)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
             GLES30.glColorMask(true, true, true, true)
             val sElA = Math.toRadians(max(night, 8.0)); val sAzA = Math.toRadians(p.sunAzDeg)
@@ -626,14 +868,51 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSunCol"), sc[0], sc[1], sc[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uSky"), sky[0], sky[1], sky[2])
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progPlane, "uHor"), horizon[0], horizon[1], horizon[2])
-        // Gear down below 600 m above the ground (approach / on the runway), up in the climb and cruise.
-        val gearDown = (p.onGround || agl < 600.0) && gVbo != 0
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, if (gearDown) gVbo else aVbo)
-        GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
-        GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
-        GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
+        // Landing gear by flight state (GearLogic): down on the ground, up ~3 s after lift-off once climbing past
+        // 50 ft, down below 2,000 ft on the approach or slow and descending; 8 s travel. Wheels on the ground =
+        // within 2 m of the drawn ground.
+        val gearPos = gearLogic.update(tS, agl < 2.0, agl * 3.28084, p.vsFpm, p.gsKt, p.approach)
+        val hinged = rig
+        val animated = hinged == null && gearOnlyVbo != 0
+        val gearDown = hinged == null && !animated && gearPos > 0.5 && gVbo != 0
         GLES30.glEnable(GLES30.GL_CULL_FACE); GLES30.glCullFace(GLES30.GL_BACK); GLES30.glFrontFace(GLES30.GL_CCW)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, if (gearDown) gCount else aCount)
+        fun drawMesh(vbo: Int, count: Int) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 36, 0)
+            GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 36, 12)
+            GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 36, 24)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
+        }
+        drawMesh(if (gearDown) gVbo else aVbo, if (gearDown) gCount else aCount)
+        if (hinged != null) {
+            // Each leg and door swings about its hinge: doors open, gear travels, doors close (t 0 = down, 1 = up).
+            val t = 1.0 - gearPos
+            val pm = FloatArray(16); val pmvp = FloatArray(16)
+            hinged.parts.forEachIndexed { i, part ->
+                if (com.adityaapte.virtualcockpit.navmath.GearRig.hidden(part, p.type)) return@forEachIndexed
+                Matrix.multiplyMM(pm, 0, model, 0, com.adityaapte.virtualcockpit.navmath.GearRig.matrix(part, t), 0)
+                Matrix.multiplyMM(pmvp, 0, vp, 0, pm, 0)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, pmvp, 0)
+                GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, pm, 0)
+                drawMesh(partVbo[i], partCount[i])
+            }
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
+        }
+        if (animated && gearPos > 0.02) {
+            // Retraction: the legs fold up into the wells (scaled towards the top of the gear about its attach height).
+            val gm = FloatArray(16); val gmvp = FloatArray(16)
+            System.arraycopy(model, 0, gm, 0, 16)
+            Matrix.translateM(gm, 0, 0f, gearTopY, 0f)
+            Matrix.scaleM(gm, 0, 1f, gearPos.toFloat().coerceAtLeast(0.05f), 1f)
+            Matrix.translateM(gm, 0, 0f, -gearTopY, 0f)
+            Matrix.multiplyMM(gmvp, 0, vp, 0, gm, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, gmvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, gm, 0)
+            drawMesh(gearOnlyVbo, gearOnlyCount)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uMVP"), 1, false, mvp, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progPlane, "uModel"), 1, false, model, 0)
+        }
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisableVertexAttribArray(2)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
@@ -642,6 +921,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         updateTrail(p, ax, ay, az, lat0, lon0, tS)
         drawTrail(lat0, lon0, fov, tS, dayL)
         drawLights(p, agl, fov, tS, night)
+        if (m != null) runCatching {
+            clouds.draw(vp, eye, p.lat, p.lon, m.lat0, m.lon0, { la, lo -> m.groundM(la, lo) }, night, max(dayLight(night), 0.15f), fogM.toFloat(), horizon)
+        }
 
         val dump = dumpTo
         if (diagOn || dump != null) {
@@ -666,6 +948,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         sb.append("\nTERRAIN under eye: bilinear ${f(gEyeBil)} m, mesh triangle ${f(gEyeTri)} m -> eye AGL ${f(gEyeTri?.let { eye[1] - it })} m")
         sb.append("\nMODEL reported ${f(p0.altM)} m (${f(p0.altM * 3.28084)} ft) drawn ${f(p.altM)} m, terrain under model ${f(gModel)} m (tri ${f(m?.let { triHeight(it, p.lat, p.lon) })}), onGround flag ${p0.onGround}")
         sb.append("\nPLANES near ${"%.2f".format(java.util.Locale.US, near)} m far ${far.toInt()} m fov ${f(fov)} view ${width}x$height")
+        sb.append("\nTERRAIN DETAIL ${terrainDetail ?: "none"} (want ${wantPatch ?: "none"})")
         if (m != null) sb.append("\nMESH north ${m.north} west ${m.west} n ${m.n} step ${"%.5f".format(java.util.Locale.US, m.step)} h min ${f(m.h.minOrNull()?.toDouble())} max ${f(m.h.maxOrNull()?.toDouble())} m centre %.4f,%.4f".format(java.util.Locale.US, m.lat0, m.lon0))
         // Where the ground under the model and a point 1 km straight up land on screen (NDC; y>0 = upper half).
         fun ndc(x: Double, y: Double, z: Double): String {
@@ -750,8 +1033,42 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uHor"), horizon[0], horizon[1], horizon[2])
         val sEl = Math.toRadians(p.sunElDeg); val sAz = Math.toRadians(p.sunAzDeg)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progSky, "uSun"), (cos(sEl) * sin(sAz)).toFloat(), sin(sEl).toFloat(), (-cos(sEl) * cos(sAz)).toFloat())
+        // Stars once the sun is 6 deg down (civil dusk), full by -12.
+        val starK = if (starTex != 0) ((-p.sunElDeg - 6.0) / 6.0).coerceIn(0.0, 1.0).toFloat() else 0f
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progSky, "uStarK"), starK)
+        GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(progSky, "uEq"), 1, false, eqMatrix(p.lat, p.lon), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (starK > 0f) starTex else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(progSky, "uStars"), 0)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    /**
+     * The detail patches over the coarse terrain (program and uniforms already set). Each finer level is pulled
+     * towards the camera with a polygon offset in the colour pass, so it wins where it overlaps the coarser mesh round its hole.
+     */
+    private fun drawPatches(colour: Boolean) {
+        if (pVbo.isEmpty() || !Features.isOn(AppFeature.TERRAIN_3D)) return
+        val st = VS * 4
+        // Colour pass only: the depth pass under the airport layer must hold the true surface, or the offset
+        // (large at grazing angles with its near plane) lifts the ground over the runway and taxiway paint.
+        if (colour) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        for (i in pVbo.indices) {
+            if (colour) GLES30.glPolygonOffset(-1f * (i + 1), -4f * (i + 1))
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pVbo[i])
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
+            if (colour) {
+                GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, st, 12)
+                GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, st, 24)
+                GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pIbo[i])
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, pCount[i], GLES30.GL_UNSIGNED_INT, 0)
+        }
+        GLES30.glPolygonOffset(0f, 0f)
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
     }
 
     private fun uploadTerrain(m: TerrainMesh) {
@@ -762,6 +1079,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, m.idx.size * 4, ib(m.idx), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         tCount = m.idx.size
+        if (pVbo.isNotEmpty()) { GLES30.glDeleteBuffers(pVbo.size, pVbo, 0); GLES30.glDeleteBuffers(pIbo.size, pIbo, 0) }
+        val pm = m.patchMeshes
+        pVbo = IntArray(pm.size).also { if (it.isNotEmpty()) GLES30.glGenBuffers(it.size, it, 0) }
+        pIbo = IntArray(pm.size).also { if (it.isNotEmpty()) GLES30.glGenBuffers(it.size, it, 0) }
+        pCount = IntArray(pm.size) { pm[it].second.size }
+        for (i in pm.indices) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pVbo[i])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, pm[i].first.size * 4, fb(pm[i].first), GLES30.GL_STATIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pIbo[i])
+            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, pm[i].second.size * 4, ib(pm[i].second), GLES30.GL_STATIC_DRAW)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         // A new window: the old imagery no longer lines up until its atlas arrives.
         if (mesh == null || abs(mesh!!.north - m.north) > 1e-9 || abs(mesh!!.west - m.west) > 1e-9) hasSat = false
         mesh = m
@@ -813,8 +1142,40 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, up.size * 4, fb(up), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gVbo)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, down.size * 4, fb(down), GLES30.GL_STATIC_DRAW)
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        // Gear-only mesh: when the gear-down mesh is the gear-up one plus extra triangles (bundled *_gear.obj adds
+        // "landing_gear" groups after the airframe; the procedural mesh appends its gear), the extra part animates.
+        val prefix = down.size > up.size && (0 until up.size).all { down[it] == up[it] }
+        gearOnlyCount = 0
+        if (prefix) {
+            val gearOnly = down.copyOfRange(up.size, down.size)
+            if (gearOnlyVbo == 0) { val x = IntArray(1); GLES30.glGenBuffers(1, x, 0); gearOnlyVbo = x[0] }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, gearOnlyVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, gearOnly.size * 4, fb(gearOnly), GLES30.GL_STATIC_DRAW)
+            gearOnlyCount = gearOnly.size / 9
+            var top = -Float.MAX_VALUE; var i = 1
+            while (i < gearOnly.size) { top = maxOf(top, gearOnly[i]); i += 9 }
+            gearTopY = top
+        } else if (gearOnlyVbo != 0) { val x = intArrayOf(gearOnlyVbo); GLES30.glDeleteBuffers(1, x, 0); gearOnlyVbo = 0 }
         aCount = up.size / 9; gCount = down.size / 9
+        // Hinged gear for the narrowbody: the body (with wheel wells) replaces the gear-up mesh.
+        if (partVbo.isNotEmpty()) { GLES30.glDeleteBuffers(partVbo.size, partVbo, 0); partVbo = IntArray(0); partCount = IntArray(0) }
+        rig = null
+        val h = if (s == SpotView.Shape.NARROW) AircraftModels.loadHinged(ctx) else null
+        if (h != null) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, aVbo)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, h.body.size * 4, fb(h.body), GLES30.GL_STATIC_DRAW)
+            aCount = h.body.size / 9
+            partVbo = IntArray(h.parts.size).also { GLES30.glGenBuffers(it.size, it, 0) }
+            partCount = IntArray(h.parts.size) { h.parts[it].size / 9 }
+            h.parts.forEachIndexed { i, m ->
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, partVbo[i])
+                GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, m.size * 4, fb(m), GLES30.GL_STATIC_DRAW)
+            }
+            rig = h.rig
+            modelSource = "asset:models/aircraft_manifest.json"
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "gear mesh ${s}: up=${up.size / 9} down=${down.size / 9} animated=$prefix hinged=${h?.parts?.size ?: 0}")
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         aShape = s
         trail.clear()
     }
@@ -824,6 +1185,115 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val day = floatArrayOf(1.0f, 0.97f, 0.92f); val dusk = floatArrayOf(1.0f, 0.62f, 0.38f); val moon = floatArrayOf(0.30f, 0.36f, 0.52f)
         fun mix(a: FloatArray, b: FloatArray, f: Double) = FloatArray(3) { (a[it] + (b[it] - a[it]) * f.coerceIn(0.0, 1.0)).toFloat() }
         return when { sunEl >= 10 -> day; sunEl >= -2 -> mix(dusk, day, (sunEl + 2) / 12); else -> mix(moon, dusk, (sunEl + 10) / 8) }
+    }
+
+    /** Projects a world point with the far-range matrix of this frame: surface pixels and clip w, or null if behind. */
+    private fun project(x: Double, y: Double, z: Double): FloatArray? {
+        pv[0] = x.toFloat(); pv[1] = y.toFloat(); pv[2] = z.toFloat(); pv[3] = 1f
+        Matrix.multiplyMV(pc, 0, vpFar, 0, pv, 0)
+        val w = pc[3]
+        if (w <= 1f) return null
+        val nx = pc[0] / w; val ny = pc[1] / w
+        if (nx < -1.05f || nx > 1.05f || ny < -1.05f || ny > 1.05f) return null
+        return floatArrayOf((nx + 1f) / 2f * width, (1f - ny) / 2f * height, w)
+    }
+
+    private fun skyDir(altDeg: Double, azDeg: Double): DoubleArray {
+        val a = Math.toRadians(altDeg); val z = Math.toRadians(azDeg)
+        return doubleArrayOf(cos(a) * sin(z), sin(a), -cos(a) * cos(z))
+    }
+
+    /** How strongly a sky object shows: stars only in a dark sky, the Moon by day too (faint). */
+    private fun skyAlpha(k: SkyMark, sunEl: Double): Float {
+        val nf = com.adityaapte.virtualcockpit.navmath.Sky.nightFactor(sunEl).toFloat()
+        return when (k.kind) {
+            SkyMark.MOON -> max(nf, if (sunEl < 30) 0.35f else 0.2f)
+            SkyMark.PLANET -> if (k.mag < -3) max(nf, if (sunEl < 0) 0.5f else 0f) else nf
+            else -> nf * (0.35f + ((3.5 - k.mag) * 0.2).toFloat()).coerceIn(0.3f, 1f)
+        }
+    }
+
+    /**
+     * Window planetarium: each object a soft point 200 km out along its true direction (inside the far plane,
+     * no depth writes), drawn before the terrain so hills and the Earth's curve hide what has set.
+     */
+    private fun drawSkyMarks(eye: DoubleArray, fov: Double, sunEl: Double) {
+        val marks = skyMarks
+        if (marks.isEmpty()) return
+        val uPx = pxPerMetreAtUnitW(fov)
+        val out = FloatArray(marks.size * 8); var n = 0
+        val r = 200_000.0
+        for (k in marks) {
+            // The star map texture already holds the stars, and the clouds kit draws the Moon with its phase at night.
+            if (k.kind == SkyMark.STAR && starTex != 0) continue
+            if (k.kind == SkyMark.MOON && sunEl < 2 && clouds.hasMoon) continue
+            val a = skyAlpha(k, sunEl)
+            if (a < 0.03f) continue
+            val d = skyDir(k.altDeg, k.azDeg)
+            val x = eye[0] + d[0] * r; val y = eye[1] + d[1] * r; val z = eye[2] + d[2] * r
+            val s = project(x, y, z) ?: continue
+            val px = when (k.kind) {
+                SkyMark.MOON -> 22f
+                SkyMark.SAT -> 5f
+                SkyMark.PLANET -> ((4.6 - k.mag) * 1.6 + 1).toFloat().coerceIn(4f, 12f)
+                else -> ((4.6 - k.mag) * 1.6).toFloat().coerceIn(2f, 10f)
+            }
+            out[n++] = x.toFloat(); out[n++] = y.toFloat(); out[n++] = z.toFloat()
+            out[n++] = k.r; out[n++] = k.g; out[n++] = k.b; out[n++] = a
+            out[n++] = px * s[2] / uPx
+        }
+        if (n > 0) drawPoints(out.copyOf(n), vpFar, fov, additive = true)
+    }
+
+    /**
+     * City names out to the horizon and the names of the bright sky objects, kept apart on screen
+     * (sky first, then cities biggest first). Only what is in front of the camera and above the horizon.
+     */
+    private fun makeLabels(m: TerrainMesh?, lat0: Double, lon0: Double, eye: DoubleArray, eyeAgl: Double, sunEl: Double): List<SpotLabel> {
+        val cities = cityMarks; val sky = skyMarks
+        if (cities.isEmpty() && sky.isEmpty()) return emptyList()
+        val tp = labelTextPx
+        val boxes = ArrayList<FloatArray>()
+        val out = ArrayList<SpotLabel>()
+        fun fits(x0: Float, y0: Float, x1: Float, y1: Float): Boolean {
+            if (x0 < 0 || x1 > width || y0 < 0 || y1 > height) return false
+            for (b in boxes) if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return false
+            boxes += floatArrayOf(x0, y0, x1, y1); return true
+        }
+        if (com.adityaapte.virtualcockpit.navmath.Sky.nightFactor(sunEl) > 0.3) {
+            val named = sky.filter { it.kind != SkyMark.STAR || it.mag < 1.0 }
+                .sortedWith(compareBy<SkyMark> { if (it.kind == SkyMark.STAR) 1 else 0 }.thenBy { it.mag })
+            for (k in named) {
+                val d = skyDir(k.altDeg, k.azDeg)
+                val s = project(eye[0] + d[0] * 200_000, eye[1] + d[1] * 200_000, eye[2] + d[2] * 200_000) ?: continue
+                val w = SpotLabels.boxW(k.name, tp * 0.9f)
+                if (fits(s[0] + tp * 0.5f, s[1] - tp * 0.6f, s[0] + tp * 0.6f + w, s[1] + tp * 0.6f))
+                    out += SpotLabel(k.name, s[0], s[1], if (k.kind == SkyMark.SAT) SpotLabel.SAT else SpotLabel.SKY, skyAlpha(k, sunEl).coerceAtLeast(0.6f))
+            }
+        }
+        if (cities.isNotEmpty()) {
+            val mx = mPerDegLon(lat0)
+            val horizonM = sqrt(2 * 6_371_000.0 * eyeAgl.coerceAtLeast(2.0)) + 25_000
+            var shown = 0
+            for (c in cities) {
+                if (shown >= 14) break
+                val x = (c.lon - lon0) * mx; val z = -(c.lat - lat0) * mPerDegLat
+                val dx = x - eye[0]; val dz = z - eye[2]; val dd = dx * dx + dz * dz
+                val dist = sqrt(dd)
+                if (dist > horizonM || dist < 1_500) continue
+                // Same Earth curvature as the terrain shader, so the dot sits on the drawn ground.
+                val y = (m?.groundM(c.lat, c.lon) ?: 0.0) - dd / 12_742_000.0 + 20
+                val s = project(x, y, z) ?: continue
+                val big = c.population >= 1_000_000
+                val w = SpotLabels.boxW(c.name, if (big) tp * 1.1f else tp)
+                val h = SpotLabels.boxH(if (big) tp * 1.1f else tp)
+                if (!fits(s[0] - w / 2, s[1] - h, s[0] + w / 2, s[1] + tp * 0.2f)) continue
+                val a = (1.0 - 0.45 * dist / horizonM).toFloat()
+                out += SpotLabel(c.name, s[0], s[1], if (big) SpotLabel.BIG_CITY else SpotLabel.CITY, a)
+                shown++
+            }
+        }
+        return out
     }
 
     private fun pxPerMetreAtUnitW(fov: Double) = (height / (2.0 * kotlin.math.tan(Math.toRadians(fov) / 2))).toFloat()
@@ -860,8 +1330,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val nightK = (1.0 - ((sunEl + 4) / 12).coerceIn(0.0, 1.0)).toFloat()   // 0 day .. 1 night
         val base = L.len / 38f
         val out = ArrayList<Float>(96)
+        // Aircraft lights at about half the glow and half the brightness (Aditya, 16 Dec: nav lights and strobes
+        // "a bit overpowering"). Airport lighting is drawn elsewhere and unchanged.
+        val k = AIRCRAFT_LIGHT_K
         fun put(b: FloatArray, r: Float, g: Float, bl: Float, a: Float, size: Float) {
-            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a; out += size
+            out += b[0]; out += b[1]; out += b[2]; out += r; out += g; out += bl; out += a * k; out += size * k
         }
         val nav = (1.4f + 2.6f * nightK) * base
         put(L.navLeft, 1f, 0.12f, 0.10f, 1f, nav)
@@ -997,6 +1470,8 @@ precision highp float;
 in vec3 vCol; in float vDist; in vec2 vUv; in float vShade; in vec2 vXz;
 uniform float uFog; uniform vec3 uFogCol; uniform float uLight; uniform float uHasSat; uniform sampler2D uSat;
 uniform float uHasDet; uniform sampler2D uDet; uniform vec4 uDetRect;
+uniform float uNlK; uniform sampler2D uNl; uniform vec4 uNlRect;
+uniform float uHasTex; uniform sampler2D uTx0; uniform sampler2D uTx1; uniform sampler2D uTx2;
 out vec4 o;
 // Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
 vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
@@ -1026,8 +1501,49 @@ void main() {
       c = mix(c, sat(t), k);
     }
   }
+  if (uHasTex > 0.5) {
+    // Ground detail near the camera (Grok's terrain textures): the class comes from the ground colour.
+    vec3 A = texture(uTx0, vXz / 120.0).rgb / vec3(0.4645, 0.5003, 0.5004);
+    vec3 B = texture(uTx1, vXz / 90.0).rgb / vec3(0.4973, 0.519, 0.56);
+    vec3 C = texture(uTx2, vXz / 80.0).rgb / vec3(0.4798, 0.4897, 0.4699);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    float mx = max(c.r, max(c.g, c.b)); float sat = mx - min(c.r, min(c.g, c.b));
+    // Soft class edges (hard steps outlined every imagery pixel as patches, Fold test build 285) and a gentle
+    // luminance-only detail; cropland rows at half weight (they read as stripes from the air).
+    float green = smoothstep(-0.02, 0.03, c.g - max(c.r, c.b));
+    float water = smoothstep(0.0, 0.04, c.b - max(c.r, c.g) - 0.02);
+    float warm = (1.0 - green) * smoothstep(-0.02, 0.02, c.r - c.b);
+    float bright = smoothstep(0.16, 0.24, lum); float sats = smoothstep(0.06, 0.14, sat); float grey = 1.0 - smoothstep(0.04, 0.1, sat);
+    vec3 wa = green * vec3(1.0 - bright, bright * (1.0 - sats), bright * sats * 0.5);
+    vec3 wb = vec3((1.0 - green) * grey * bright, warm * (1.0 - grey) * (1.0 - smoothstep(0.4, 0.5, lum)), warm * (1.0 - grey) * smoothstep(0.4, 0.5, lum));
+    vec3 wc = vec3((1.0 - green) * grey * (1.0 - bright), 0.0, green * smoothstep(-0.02, 0.02, c.b - c.r) * 0.5);
+    float tot = dot(wa, vec3(1.0)) + dot(wb, vec3(1.0)) + dot(wc, vec3(1.0));
+    float det = tot > 0.01 ? (dot(wa, A) + dot(wb, B) + dot(wc, C)) / tot : 1.0;
+    float k = (1.0 - smoothstep(1500.0, 7000.0, vDist)) * (1.0 - water) * 0.4;
+    c *= mix(1.0, clamp(det, 0.72, 1.35), k);
+  }
+  vec3 lit = c * uLight;
+  if (uNlK > 0.0) {
+    // Night city lights (Fold 281: a plain glow flooded Chennai yellow, like day). Black Marble radiance (~1 km/px,
+    // cores saturate) only sets how many street lights a 45 m cell holds: sparse points on dark ground, plus a faint
+    // haze. Far away a point is smaller than a pixel: its light is spread over the pixel instead (no shimmer).
+    vec2 u = (vXz - uNlRect.xy) * uNlRect.zw;
+    float px = max(fwidth(vXz.x), fwidth(vXz.y));   // metres per pixel (derivatives before the branch)
+    float L = texture(uNl, u).r;
+    if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) {
+      vec2 g = vXz / 45.0; vec2 cell = floor(g);
+      float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      vec2 c0 = vec2(fract(h * 7.13), fract(h * 3.71)) * 0.6 + 0.2;
+      float r = length(fract(g) - c0) * 45.0;
+      float rad = max(2.5, px * 0.7);
+      float on = step(h, L * L * 0.5);
+      float pt = on * (1.0 - smoothstep(rad * 0.4, rad, r)) * min(1.0, 6.25 / (rad * rad) + 0.15);
+      pt = mix(pt, L * L * 0.12, smoothstep(15.0, 45.0, px));
+      lit += (vec3(1.0, 0.78, 0.48) * pt * 1.2 + vec3(0.9, 0.55, 0.25) * L * L * 0.05) * uNlK;
+    }
+  }
   float f = 1.0 - exp(-vDist / uFog);
-  o = vec4(mix(c * uLight, uFogCol, clamp(f, 0.0, 1.0)), 1.0);
+  o = vec4(mix(lit, uFogCol, clamp(f, 0.0, 1.0) * (1.0 - 0.3 * uNlK)), 1.0);
 }"""
         private const val PLANE_VS = """#version 300 es
 in vec3 aPos; in vec3 aCol; in vec3 aNrm;
@@ -1094,6 +1610,7 @@ void main() {
 precision highp float;
 in vec2 vNdc;
 uniform mat4 uInv; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uSun;
+uniform float uStarK; uniform sampler2D uStars; uniform mat3 uEq;
 out vec4 o;
 void main() {
   vec4 a = uInv * vec4(vNdc, -1.0, 1.0); vec4 b = uInv * vec4(vNdc, 1.0, 1.0);
@@ -1105,7 +1622,16 @@ void main() {
   c = mix(c, uHor * 1.06 + vec3(0.06, 0.04, 0.0) * sunSide * step(-0.1, uSun.y), exp(-abs(e) * 18.0) * 0.55);
   float s = max(dot(d, normalize(uSun)), 0.0);
   c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 1.5 + pow(s, 12.0) * 0.18) * step(-0.05, uSun.y);
+  if (uStarK > 0.0 && d.y > 0.0) {
+    // Stars (J2000 equirect, u = RA / 360, v = (90 - Dec) / 180), turned to the local sky by sidereal time.
+    vec3 q = uEq * d;
+    vec2 su = vec2(fract(atan(q.y, q.x) / 6.2831853), acos(clamp(q.z, -1.0, 1.0)) / 3.1415927);
+    c += texture(uStars, su).rgb * uStarK * smoothstep(0.0, 0.12, d.y);
+  }
   o = vec4(c, 1.0);
 }"""
     }
 }
+
+/** Scale of the aircraft's own light glows (size and brightness); 1 = the 2.19.0 look. */
+const val AIRCRAFT_LIGHT_K = 0.5f

@@ -4,7 +4,10 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.PI
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -52,11 +55,22 @@ object AirportMesh {
      * the point. A PAPI unit has its setting angle [papiDeg] (> 0) and faces the approach along [fx]/[fz].
      */
     class Prop(val id: String, val x: Double, val y: Double, val z: Double, val yawDeg: Double,
-               val papiDeg: Double = 0.0, val fx: Double = 0.0, val fz: Double = 0.0)
+               val papiDeg: Double = 0.0, val fx: Double = 0.0, val fz: Double = 0.0,
+               /** Uniform scale (landmarks sized to their OSM footprint) and spin (wind turbine rotors). */
+               val scale: Double = 1.0, val spinRpm: Double = 0.0)
 
     /** Built scene: [verts] with pavement first ([flatVerts] of them, painter's order), then buildings. */
+    /**
+     * Text on a sign face, centred at [x],[y],[z] facing [yawDeg] (front, the back carries the same text), [w] x [h]
+     * metres. Scheme: "mandatory" (white on red), "location" (yellow on black), "direction" (black on yellow).
+     */
+    class SignFace(val x: Double, val y: Double, val z: Double, val yawDeg: Double, val w: Double, val h: Double,
+                   val scheme: String, val text: String, val inset: Double = 0.165)
+
     class Built(val verts: FloatArray, val flatVerts: Int, val lights: FloatArray, val runways: Int, val buildings: Int,
-                val props: List<Prop> = emptyList()) {
+                val props: List<Prop> = emptyList(), val signs: List<SignFace> = emptyList(),
+                /** Kit trees, drawn instanced (thousands, one draw call per species). */
+                val trees: List<Prop> = emptyList()) {
         val vertexCount get() = verts.size / STRIDE
     }
 
@@ -65,7 +79,29 @@ object AirportMesh {
     private const val LIFT_TAXI = 0.45f
     private const val LIFT_RWY = 0.55f
 
-    fun build(parts: List<AirportPart>, lat0: Double, lon0: Double, ground: (Double, Double) -> Double?): Built {
+    /**
+     * One approach-light layout (Grok assets2 data/approach_lights): per light x along the extended centre line
+     * from the threshold (negative = in the approach), y right of an aircraft on final, z up (metres),
+     * colour 0 white / 1 red / 2 green, and [flash] true for sequenced flashers ("rabbit").
+     */
+    class AlsLight(val x: Double, val y: Double, val z: Double, val colour: Int, val flash: Boolean)
+
+    /**
+     * The approach-light system drawn for a runway end. No worldwide per-runway ALS data exists, so it is the
+     * typical one for the runway's size and region (FAA systems in the Americas, ICAO elsewhere).
+     */
+    fun alsFor(lengthM: Double, americas: Boolean): String? = when {
+        americas && lengthM >= 2700 -> "alsf_2"
+        americas && lengthM >= 1800 -> "malsr"
+        americas && lengthM >= 1200 -> "odals"
+        lengthM >= 3000 -> "icao_cat_2_3"
+        lengthM >= 1800 -> "icao_cat_1"
+        lengthM >= 1200 -> "icao_simple"
+        else -> null
+    }
+
+    fun build(parts: List<AirportPart>, lat0: Double, lon0: Double, als: Map<String, List<AlsLight>> = emptyMap(),
+              ground: (Double, Double) -> Double?): Built {
         val mx = 111_320.0 * cos(Math.toRadians(lat0))
         fun x(lon: Double) = (lon - lon0) * mx
         fun z(lat: Double) = -(lat - lat0) * M_PER_DEG_LAT
@@ -79,6 +115,7 @@ object AirportMesh {
         val aprons = FloatList(); val taxis = FloatList(); val rwys = FloatList(); val bldg = FloatList(); val lights = FloatList()
         var nRwy = 0; var nBldg = 0
         val props = ArrayList<Prop>()
+        val trees = ArrayList<Prop>(); val woods = ArrayList<List<Pair<Double, Double>>>()
         // Runways first: towers face them, windsocks and PAPIs need them.
         class Rwy(val xz: List<Pair<Double, Double>>, val w: Double, val bearing: Double) {
             val len = hypot(xz.last().first - xz.first().first, xz.last().second - xz.first().second)
@@ -98,6 +135,7 @@ object AirportMesh {
                     val code = designatorCode(p.ref, bearingDeg(p.pts.first(), p.pts.last()))
                     ribbon(rwys, xz, w, K_RUNWAY, code, LIFT_RWY, ::gy, joints = false)
                     runwayLights(lights, xz, w, ::gy)
+                    approachLights(lights, xz, w, ::gy, als, lon0 in -170.0..-50.0, props)
                     nRwy++
                 }
                 (k == "taxiway" || k == "taxilane") && !p.closed && xz.size >= 2 -> {
@@ -119,6 +157,19 @@ object AirportMesh {
                     val w = main?.bearing ?: 0.0
                     props += Prop("windsock", xz[0].first, gy(xz[0].first, xz[0].second), xz[0].second, 90.0 - w)
                 }
+                k == "radar" && xz.isNotEmpty() -> {
+                    val ring = if (p.closed && xz.size > 1) xz.dropLast(1) else xz
+                    val cx = ring.sumOf { it.first } / ring.size; val cz = ring.sumOf { it.second } / ring.size
+                    props += Prop("atc_radar_dome", cx, gy(cx, cz), cz, 0.0)
+                }
+                k == "storage_tank" && xz.size == 1 -> props += Prop("fuel_farm_tank", xz[0].first, gy(xz[0].first, xz[0].second), xz[0].second, 0.0, scale = 0.6)
+                k == "tree" && xz.size == 1 -> trees += tree(xz[0].first, xz[0].second, lat0, ::gy)
+                k == "tree_row" && xz.size >= 2 -> for ((a, b) in xz.zipWithNext()) {
+                    val l = hypot(b.first - a.first, b.second - a.second); var t = 4.5
+                    while (t < l) { trees += tree(a.first + (b.first - a.first) * t / l, a.second + (b.second - a.second) * t / l, lat0, ::gy); t += 9.0 }
+                }
+                k == "wood" && p.closed && xz.size >= 4 -> woods += xz.dropLast(1)
+                p.closed && xz.size >= 4 && k in MODEL_KINDS && fitModel(props, k, xz.dropLast(1), rwyList.map { it.xz }, ::gy) -> Unit
                 p.closed && xz.size >= 4 && k in BUILDING_KINDS -> {
                     val cls = when (k) { "terminal" -> B_TERMINAL; "hangar" -> B_HANGAR; "tower", "control_tower" -> B_TOWER; else -> B_OTHER }
                     val h = p.heightM ?: when (cls) { B_TERMINAL -> 18.0; B_HANGAR -> 16.0; B_TOWER -> 40.0; else -> 9.0 }
@@ -126,15 +177,144 @@ object AirportMesh {
                 }
             }
         }
+        val signs = ArrayList<SignFace>()
+        standProps(props, signs, parts, ::x, ::z, ::gy)
+        taxiSigns(props, signs, parts, rwyList.map { it.xz }, ::x, ::z, ::gy)
+        for (r in rwyList) localizer(props, r.xz, ::gy)
+        scatterTrees(trees, woods, rwyList.map { it.xz }, lat0, ::gy)
         val flat = aprons.size + taxis.size + rwys.size
         val all = FloatArray(flat + bldg.size)
         var o = 0
         for (l in listOf(aprons, taxis, rwys, bldg)) { l.copyInto(all, o); o += l.size }
-        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props)
+        return Built(all, flat / STRIDE, lights.toArray(), nRwy, nBldg, props, signs,
+            if (trees.size > MAX_TREES) trees.sortedBy { hypot(it.x, it.z) }.take(MAX_TREES) else trees)
+    }
+
+    /**
+     * Footprints (x width, z depth, metres) of the kit models that stand in for OSM outlines (manifest v1):
+     * hangars, cargo sheds and fuel tanks are drawn as the model when the outline is close to its shape.
+     */
+    private val FOOTPRINT = mapOf(
+        "hangar_large" to (90.8 to 67.3), "hangar_small" to (25.2 to 20.9), "cargo_shed" to (70.4 to 41.5),
+        "fuel_farm_tank" to (28.0 to 29.5),
+    )
+    private val MODEL_KINDS = setOf("hangar", "cargo", "storage_tank")
+    const val MAX_TREES = 12_000
+
+    /**
+     * Oriented bounding box of a ring (rotating calipers over its edge directions): centre x/z, long-axis angle
+     * (radians, in x/z), long and short extent, and how much of the box the ring fills.
+     */
+    fun obb(ring: List<Pair<Double, Double>>): DoubleArray? {
+        if (ring.size < 3) return null
+        var best: DoubleArray? = null
+        for (i in ring.indices) {
+            val a = ring[i]; val b = ring[(i + 1) % ring.size]
+            val t = atan2(b.second - a.second, b.first - a.first)
+            val c = cos(t); val s = sin(t)
+            var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE; var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
+            for (p in ring) {
+                val u = p.first * c + p.second * s; val v = -p.first * s + p.second * c
+                u0 = min(u0, u); u1 = max(u1, u); v0 = min(v0, v); v1 = max(v1, v)
+            }
+            val area = (u1 - u0) * (v1 - v0)
+            if (best == null || area < best[6]) {
+                val um = (u0 + u1) / 2; val vm = (v0 + v1) / 2
+                val long = u1 - u0 >= v1 - v0
+                best = doubleArrayOf(um * c - vm * s, um * s + vm * c, if (long) t else t + PI / 2,
+                    max(u1 - u0, v1 - v0), min(u1 - u0, v1 - v0), 0.0, area)
+            }
+        }
+        val bb = best ?: return null
+        if (bb[6] <= 1.0) return null
+        bb[5] = abs(signedArea(ring)) / bb[6]
+        return bb
+    }
+
+    /** A hangar / cargo shed / tank kit model in place of an outline that it fits; false to extrude the outline. */
+    private fun fitModel(out: MutableList<Prop>, kind: String, ring: List<Pair<Double, Double>>, rwys: List<List<Pair<Double, Double>>>,
+                         gy: (Double, Double) -> Double): Boolean {
+        val b = obb(ring) ?: return false
+        val cx = b[0]; val cz = b[1]; val t = b[2]; val len = b[3]; val wid = b[4]; val fill = b[5]
+        val id = when (kind) {
+            "storage_tank" -> "fuel_farm_tank"
+            "cargo" -> "cargo_shed"
+            else -> if (len * wid > 3000) "hangar_large" else "hangar_small"
+        }
+        val (fw, fd) = FOOTPRINT.getValue(id)
+        val round = id == "fuel_farm_tank"
+        if (fill < (if (round) 0.65 else 0.78)) return false
+        if (round && len > wid * 1.4) return false
+        val sc = if (round) wid / fd else min(len / fw, wid / fd)
+        if (sc !in 0.35..2.6) return false
+        // Model +X along the long side; the door (+Z) toward the nearest runway.
+        var yaw = Math.toDegrees(-t)
+        val near = rwys.flatten().minByOrNull { hypot(it.first - cx, it.second - cz) }
+        if (near != null) {
+            val fz = cos(Math.toRadians(yaw)); val fx = sin(Math.toRadians(yaw))
+            if (fx * (near.first - cx) + fz * (near.second - cz) < 0) yaw += 180.0
+        }
+        out += Prop(id, cx, ring.minOf { gy(it.first, it.second) }, cz, yaw, scale = sc)
+        return true
+    }
+
+    private fun hash01(a: Double, b: Double, salt: Int): Double {
+        var h = (a * 73856093.0).toLong() xor (b * 19349663.0).toLong() xor (salt * 83492791L)
+        h = (h xor (h ushr 33)) * -0xae502812aa7333L; h = h xor (h ushr 33)
+        return ((h ushr 11).toDouble() / (1L shl 53).toDouble())
+    }
+
+    /** A tree of the species mix for the latitude (palms in the tropics, conifers in the north), size jittered. */
+    fun tree(x: Double, z: Double, lat: Double, gy: (Double, Double) -> Double): Prop {
+        val r = hash01(x, z, 1); val al = abs(lat)
+        val id = when {
+            al < 24 -> if (r < 0.4) "tree_palm" else if (r < 0.85) "tree_broadleaf" else "tree_shrub"
+            al < 50 -> if (r < 0.55) "tree_broadleaf" else if (r < 0.85) "tree_conifer" else "tree_shrub"
+            else -> if (r < 0.7) "tree_conifer" else if (r < 0.9) "tree_broadleaf" else "tree_shrub"
+        }
+        return Prop(id, x, gy(x, z), z, hash01(x, z, 2) * 360.0, scale = 0.8 + 0.45 * hash01(x, z, 3))
+    }
+
+    /** Trees on a jittered 14 m grid inside OSM woods, never within 120 m of a runway; capped at [MAX_TREES]. */
+    private fun scatterTrees(out: MutableList<Prop>, woods: List<List<Pair<Double, Double>>>, rwys: List<List<Pair<Double, Double>>>,
+                             lat: Double, gy: (Double, Double) -> Double) {
+        val step = 14.0
+        fun inside(r: List<Pair<Double, Double>>, px: Double, pz: Double): Boolean {
+            var c = false; var j = r.size - 1
+            for (i in r.indices) {
+                val (xi, zi) = r[i]; val (xj, zj) = r[j]
+                if ((zi > pz) != (zj > pz) && px < (xj - xi) * (pz - zi) / (zj - zi) + xi) c = !c
+                j = i
+            }
+            return c
+        }
+        fun nearRunway(px: Double, pz: Double) = rwys.any { l -> l.zipWithNext().any { (a, b) -> segDist(px, pz, a, b) < 120.0 } }
+        // Smallest woods first, so a huge forest polygon cannot use up the cap before the airport's tree rows.
+        for (r in woods.sortedBy { abs(signedArea(it)) }) {
+            if (out.size >= MAX_TREES) return
+            val x0 = r.minOf { it.first }; val x1 = r.maxOf { it.first }; val z0 = r.minOf { it.second }; val z1 = r.maxOf { it.second }
+            var gx = floor(x0 / step) * step
+            while (gx <= x1 && out.size < MAX_TREES) {
+                var gz = floor(z0 / step) * step
+                while (gz <= z1 && out.size < MAX_TREES) {
+                    val px = gx + (hash01(gx, gz, 4) - 0.5) * step * 0.8; val pz = gz + (hash01(gx, gz, 5) - 0.5) * step * 0.8
+                    if (inside(r, px, pz) && !nearRunway(px, pz)) out += tree(px, pz, lat, gy)
+                    gz += step
+                }
+                gx += step
+            }
+        }
+    }
+
+    private fun segDist(px: Double, pz: Double, a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
+        val dx = b.first - a.first; val dz = b.second - a.second
+        val l2 = dx * dx + dz * dz
+        val t = if (l2 == 0.0) 0.0 else (((px - a.first) * dx + (pz - a.second) * dz) / l2).coerceIn(0.0, 1.0)
+        return hypot(px - a.first - t * dx, pz - a.second - t * dz)
     }
 
     private val AREA_KINDS = setOf("apron", "helipad", "taxiway", "taxilane", "runway", "stopway", "blast_pad")
-    private val BUILDING_KINDS = setOf("terminal", "hangar", "building")
+    private val BUILDING_KINDS = setOf("terminal", "hangar", "building", "cargo", "storage_tank")
     private val TOWER_KINDS = setOf("tower", "control_tower")
 
     /** Initial great-circle-ish bearing (deg true) from a to b; fine over a runway's length. */
@@ -344,6 +524,182 @@ object AirportMesh {
             run { val (x, y, z) = at(-1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             run { val (x, y, z) = at(len + 1.0, s); out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f) }
             s += 3.0
+        }
+    }
+
+    /**
+     * Stands (OSM parking positions; gates where an airport maps none), each with the aircraft's nose at the node
+     * facing the nearest terminal within 150 m. Contact stands get a jet bridge to the front left door, a stop board
+     * and a stand number sign; remote stands get stairs and a bus. Every stand gets the turnaround: GPU, tug,
+     * chocks, belt loader with a baggage train (cart, dolly with an LD3), catering truck, fuel truck and cones.
+     * Positions are for an A320-sized aircraft. Stands beyond the first 120 keep only the stop board and cones.
+     */
+    private fun standProps(out: MutableList<Prop>, signs: MutableList<SignFace>, parts: List<AirportPart>,
+                           x: (Double) -> Double, z: (Double) -> Double, gy: (Double, Double) -> Double) {
+        val terms = parts.filter { it.closed && it.pts.size >= 4 && it.kind in BUILDING_KINDS }.map { p ->
+            val r = p.pts.dropLast(1); r.sumOf { x(it.second) } / r.size to r.sumOf { z(it.first) } / r.size
+        }
+        val pp = parts.filter { it.kind == "parking_position" && it.pts.size == 1 }
+        val stands = pp.ifEmpty { parts.filter { it.kind == "gate" && it.pts.size == 1 } }.take(200)
+        stands.forEachIndexed { idx, st ->
+            val sx = x(st.pts[0].second); val sz = z(st.pts[0].first)
+            val t = terms.minByOrNull { hypot(it.first - sx, it.second - sz) }?.takeIf { hypot(it.first - sx, it.second - sz) < 150 }
+            var fx = 0.0; var fz = -1.0
+            if (t != null) { val d = hypot(t.first - sx, t.second - sz); if (d > 1) { fx = (t.first - sx) / d; fz = (t.second - sz) / d } }
+            val rx = -fz; val rz = fx
+            fun yawOf(dx: Double, dz: Double) = Math.toDegrees(atan2(dx, dz))
+            val yawF = yawOf(fx, fz)
+            fun at(f: Double, r: Double) = (sx + fx * f + rx * r) to (sz + fz * f + rz * r)
+            fun put(id: String, f: Double, r: Double, yawDeg: Double, lift: Double = 0.0) {
+                val (px, pz) = at(f, r); out += Prop(id, px, gy(px, pz) + lift, pz, yawDeg)
+            }
+            if (t != null) {
+                put("stand_stop_board", 12.0, 0.0, yawF + 180)
+                st.ref?.takeIf { it.isNotBlank() }?.let { ref ->
+                    val (px, pz) = at(12.0, 5.0); val y = gy(px, pz)
+                    out += Prop("stand_number_sign", px, y, pz, yawF + 180)
+                    // face_front_centre (0, 3.1, 0.125) of the 1.2 m box, facing the aircraft.
+                    signs += SignFace(px, y + 3.1, pz, yawF + 180, 1.1, 1.1, "location", ref.take(4).uppercase(), inset = 0.13)
+                }
+                jetBridge(out, sx, sz, fx, fz, gy)
+            } else {
+                put("stairs_truck", -5.0, -5.5, yawOf(rx, rz))
+                put("bus", -14.0, -24.0, yawF)
+            }
+            put("cone", 2.0, 0.0, yawF); put("cone", -14.0, 18.0, yawF); put("cone", -14.0, -18.0, yawF)
+            if (idx >= 120) return@forEachIndexed
+            put("gpu", -3.0, 4.0, yawF + 180)
+            put("tug", 6.0, 0.0, yawF + 180)
+            put("chocks", -5.0, 0.0, yawF)
+            put("belt_loader", -24.0, 4.5, yawOf(-rx, -rz))
+            put("baggage_cart", -24.0, 13.0, yawF + 90)
+            put("uld_dolly", -29.0, 13.0, yawF + 90)
+            put("uld_ld3", -29.0, 13.0, yawF + 90, lift = 0.52)
+            put("catering_truck", -30.0, 7.0, yawOf(-rx, -rz))
+            put("fuel_truck", -15.0, 11.0, yawF)
+        }
+    }
+
+    /**
+     * A jet bridge (assets2 jet_bridge_2 assembly, all parts level) from the terminal side to the aircraft's front
+     * left door: the cab faces the fuselage with its door sill at the door, the tunnels run back towards the
+     * terminal, telescoped 6 m, with the drive bogie and lift column under the inner tunnel.
+     */
+    private fun jetBridge(out: MutableList<Prop>, sx: Double, sz: Double, fx: Double, fz: Double, gy: (Double, Double) -> Double) {
+        val rx = -fz; val rz = fx
+        // Front left door of an A320-sized aircraft: 5 m aft of the nose, 2 m left of the centre line.
+        val dx = sx - fx * 5 - rx * 2; val dz = sz - fz * 5 - rz * 2
+        // Cab faces the fuselage (+r); its door sill is 4.2 m ahead of the joint.
+        val jx = dx - rx * 4.2; val jz = dz - rz * 4.2
+        // The bridge runs from the rotunda (forward-left, towards the terminal) to the cab joint.
+        var ux = fx * 0.6 - rx * 0.8; var uz = fz * 0.6 - rz * 0.8
+        val ul = hypot(ux, uz); ux /= ul; uz /= ul
+        val ext = 6.0
+        val px = jx + ux * (ext + 12); val pz = jz + uz * (ext + 12)        // outer tunnel pivot
+        val yaw = Math.toDegrees(atan2(-ux, -uz))
+        val rox = px + ux * 2.3; val roz = pz + uz * 2.3                      // rotunda origin (pivot is 2.3 m ahead)
+        val g = gy(rox, roz)
+        val py = g + 3.85
+        out += Prop("jb2_rotunda", rox, g, roz, yaw)
+        out += Prop("jb2_tunnel_outer", px, py, pz, yaw)
+        val ix = px - ux * ext; val iz = pz - uz * ext
+        out += Prop("jb2_tunnel_inner", ix, py + 0.12, iz, yaw)
+        out += Prop("jb2_cab", jx, py + 0.12, jz, Math.toDegrees(atan2(rx, rz)))
+        val bx = ix - ux * 10.6; val bz = iz - uz * 10.6
+        out += Prop("jb2_bogie", bx, gy(bx, bz), bz, yaw)
+        out += Prop("jb2_column_sleeve", bx, py + 0.12 - 2.52, bz, yaw)
+    }
+
+    /**
+     * Taxiway signs: a mandatory runway-holding sign (white on red, the runway pair) left of every OSM holding
+     * position, and a location sign (yellow on black, the taxiway's ref) beside the middle of every named taxiway.
+     */
+    private fun taxiSigns(out: MutableList<Prop>, signs: MutableList<SignFace>, parts: List<AirportPart>,
+                          rwys: List<List<Pair<Double, Double>>>, x: (Double) -> Double, z: (Double) -> Double,
+                          gy: (Double, Double) -> Double) {
+        val twys = parts.filter { (it.kind == "taxiway") && !it.closed && it.pts.size >= 2 }.map { p -> p to p.pts.map { x(it.second) to z(it.first) } }
+        fun nearestDir(px: Double, pz: Double): Pair<Double, Double>? {
+            var best = Double.MAX_VALUE; var dir: Pair<Double, Double>? = null
+            for ((_, xz) in twys) for (i in 1 until xz.size) {
+                val (ax, az) = xz[i - 1]; val (bx, bz) = xz[i]
+                val l = hypot(bx - ax, bz - az); if (l < 1) continue
+                val t = (((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / (l * l)).coerceIn(0.0, 1.0)
+                val d = hypot(ax + (bx - ax) * t - px, az + (bz - az) * t - pz)
+                if (d < best) { best = d; dir = (bx - ax) / l to (bz - az) / l }
+            }
+            return dir?.takeIf { best < 40 }
+        }
+        fun sign(px: Double, pz: Double, yaw: Double, scheme: String, text: String) {
+            val n = when { text.length <= 2 -> 1; text.length <= 4 -> 2; text.length <= 6 -> 3; else -> 4 }
+            val y = gy(px, pz)
+            out += Prop("twy_sign_$n", px, y, pz, yaw)
+            signs += SignFace(px, y + 0.8, pz, yaw, 1.2 * n - 0.06, 0.86, scheme, text.take(8))
+        }
+        // Runway designator pair nearest a point, e.g. "09-27".
+        val rwyRefs = parts.filter { it.kind == "runway" && !it.closed && it.pts.size >= 2 }
+        for (h in parts.filter { it.kind == "holding_position" && it.pts.size == 1 }.take(150)) {
+            val hx = x(h.pts[0].second); val hz = z(h.pts[0].first)
+            val d = nearestDir(hx, hz) ?: continue
+            val ref = rwyRefs.minByOrNull { r -> r.pts.minOf { hypot(x(it.second) - hx, z(it.first) - hz) } }?.ref ?: continue
+            // Left of the taxiway, 20 m out, facing an aircraft coming along +d or -d: pick the side towards the runway.
+            val rx = -d.second; val rz = d.first
+            val px = hx - rx * 20; val pz = hz - rz * 20
+            sign(px, pz, Math.toDegrees(atan2(-d.first, -d.second)), "mandatory", ref.replace('/', '-').uppercase())
+        }
+        for ((p, xz) in twys.filter { !it.first.ref.isNullOrBlank() }.distinctBy { it.first.ref }.take(150)) {
+            val mid = xz.size / 2
+            val (ax, az) = xz[(mid - 1).coerceAtLeast(0)]; val (bx, bz) = xz[mid.coerceAtMost(xz.size - 1)]
+            val l = hypot(bx - ax, bz - az).takeIf { it > 1 } ?: continue
+            val dx = (bx - ax) / l; val dz = (bz - az) / l
+            val w = (p.widthM ?: 18.0) / 2 + 12
+            sign(ax - dz * w, az + dx * w, Math.toDegrees(atan2(-dx, -dz)), "location", p.ref!!.uppercase())
+        }
+    }
+
+    /** ILS localizer antenna array 300 m beyond the stop end, for each direction of runways of 1,800 m or more. */
+    private fun localizer(out: MutableList<Prop>, xz: List<Pair<Double, Double>>, gy: (Double, Double) -> Double) {
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        if (len < 1800) return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len
+        for (end in 0..1) {
+            val ox = if (end == 0) bx + dx * 300 else ax - dx * 300; val oz = if (end == 0) bz + dz * 300 else az - dz * 300
+            val yaw = if (end == 0) Math.toDegrees(atan2(-dx, -dz)) else Math.toDegrees(atan2(dx, dz))
+            out += Prop("ils_localizer_array", ox, gy(ox, oz), oz, yaw)
+        }
+    }
+
+    /** Approach lights before both thresholds, from the layout [alsFor] picks; size and colour as runway lights. */
+    private fun approachLights(out: FloatList, xz: List<Pair<Double, Double>>, w: Double, gy: (Double, Double) -> Double,
+                               als: Map<String, List<AlsLight>>, americas: Boolean, alsProps: MutableList<Prop>? = null) {
+        if (als.isEmpty()) return
+        val (ax, az) = xz.first(); val (bx, bz) = xz.last()
+        val len = hypot(bx - ax, bz - az)
+        val sysId = alsFor(len, americas) ?: return
+        val sys = als[sysId] ?: return
+        val dx = (bx - ax) / len; val dz = (bz - az) / len
+        for (end in 0..1) {
+            // End 0: threshold at the first point, landing along +d; end 1: at the last point, landing along -d.
+            val tx = if (end == 0) ax else bx; val tz = if (end == 0) az else bz
+            val fx = if (end == 0) dx else -dx; val fz = if (end == 0) dz else -dz
+            val rx = -fz; val rz = fx
+            // One light-bar mast per centre-line station before the threshold (the lamps themselves are sprites).
+            if (alsProps != null) for (xs in sys.filter { it.x < -20 && abs(it.y) < 3 }.map { it.x }.distinct()) {
+                val x = tx + fx * xs; val z = tz + fz * xs
+                alsProps += Prop("als_light_bar", x, gy(x, z), z, Math.toDegrees(atan2(-fx, -fz)))
+            }
+            for (l in sys) {
+                // The runway's own threshold row is drawn already: skip the layout's green lights across the runway.
+                if (l.colour == 2 && abs(l.y) <= w / 2 + 1) continue
+                val x = tx + fx * l.x + rx * l.y; val z = tz + fz * l.x + rz * l.y
+                val y = gy(x, z) + 1.0 + l.z
+                when {
+                    l.flash -> out.light(x, y, z, 0.85f, 0.9f, 1f, 3.2f)
+                    l.colour == 1 -> out.light(x, y, z, 1f, 0.15f, 0.1f, 2.2f)
+                    l.colour == 2 -> out.light(x, y, z, 0.3f, 1f, 0.45f, 2.2f)
+                    else -> out.light(x, y, z, 1f, 0.95f, 0.8f, 2.2f)
+                }
+            }
         }
     }
 

@@ -25,8 +25,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Play has versionCode 2 (1.1). Every upload must be higher.
-        versionCode = 68
-        versionName = "2.19.0"
+        versionCode = 69
+        versionName = "2.20.0"
         buildConfigField("boolean", "SIDE_BY_SIDE", "false")
     }
 
@@ -99,6 +99,8 @@ ksp {
 dependencies {
     // FORGE: JVM tests for the procedural aircraft mesh and OBJ loader.
     testImplementation(libs.junit)
+    // Real org.json for JVM tests (android.jar only has stubs): GearRig parses the aircraft manifest.
+    testImplementation("org.json:json:20240303")
     implementation(project(":core:flightdata"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

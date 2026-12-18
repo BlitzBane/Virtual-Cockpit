@@ -62,4 +62,30 @@ class DeckStateTest {
         c.selectRightDeck(DeckMode.TAXI)
         assertEquals(DeckMode.HUD, c.state.deck); assertEquals(DeckMode.TAXI, c.state.rightDeck)
     }
+
+    @Test fun quadPanesNeverShowAViewTwice() {
+        val c = DeckController(DeckUiState(deck = DeckMode.HUD, rightDeck = DeckMode.MAP, pane3 = DeckMode.CHARTS, pane4 = DeckMode.PFD))
+        c.selectPane(3, DeckMode.MAP) // MAP moves to bottom-right, PFD takes its old place
+        assertEquals(listOf(DeckMode.HUD, DeckMode.PFD, DeckMode.CHARTS, DeckMode.MAP), c.panes())
+        c.selectPane(2, DeckMode.FMS)
+        assertEquals(listOf(DeckMode.HUD, DeckMode.PFD, DeckMode.FMS, DeckMode.MAP), c.panes())
+        c.lock(); c.selectPane(0, DeckMode.TAXI)
+        assertEquals(DeckMode.HUD, c.state.deck)
+    }
+
+    @Test fun newest3dPickWinsAndTheOtherPaneFallsBackTo2d() {
+        val is3d = { d: DeckMode -> d == DeckMode.SPOT || d == DeckMode.HUD }
+        val c = DeckController(DeckUiState(deck = DeckMode.SPOT, rightDeck = DeckMode.MAP))
+        // SPOT left, then HUD picked for the right pane (Fold test build 271 showed MAP under "SPOT | HUD").
+        c.selectRightDeck(DeckMode.HUD); c.keepOneGl(1, listOf(0, 1), is3d, DeckMode.MAP)
+        assertEquals(DeckMode.HUD, c.state.rightDeck)
+        assertEquals(DeckMode.MAP, c.state.deck)
+        // A hidden pane is left alone.
+        val q = DeckController(DeckUiState(deck = DeckMode.MAP, rightDeck = DeckMode.PFD, pane3 = DeckMode.CHARTS, pane4 = DeckMode.SPOT))
+        q.selectDeck(DeckMode.HUD); q.keepOneGl(0, listOf(0, 1), is3d, DeckMode.MAP)
+        assertEquals(DeckMode.SPOT, q.state.pane4)
+        // In the quad the old 3D pane takes a free 2D view.
+        q.keepOneGl(0, listOf(0, 1, 2, 3), is3d, DeckMode.MAP)
+        assertEquals(listOf(DeckMode.HUD, DeckMode.PFD, DeckMode.CHARTS, DeckMode.MAP), q.panes())
+    }
 }

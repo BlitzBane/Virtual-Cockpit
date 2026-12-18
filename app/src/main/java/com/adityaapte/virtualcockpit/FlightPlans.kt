@@ -273,6 +273,7 @@ object FlightPackDownloader {
         "typ" -> AdsbStore.typicalSummary(ctx, listOf(p.from.ident, p.to.ident))
         "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlownInfo ?: "On this phone"
         "nat" -> NatStore.summary(ctx) ?: "On this phone"
+        "orbits" -> SkyStore.ageText(ctx)?.let { "On this phone · $it" } ?: "On this phone"
         "terrain" -> TerrainStore.load(ctx, p.id)?.summary?.takeIf { it.isNotBlank() }?.let { "On this phone · $it" } ?: "On this phone"
         else -> "On this phone"
     }
@@ -323,7 +324,7 @@ object FlightPackDownloader {
             // Overpass taxi query held the pack at 4/10 for minutes, Fold test build 227); then the rest in order.
             val parallelKeys = initial.filter { s ->
                 s.st != St.DONE && (only == null || s.key in only) &&
-                    (s.key.startsWith("ad2:") || s.key.startsWith("taxi:") || s.key in setOf("typ", "cifp", "nat", "wx"))
+                    (s.key.startsWith("ad2:") || s.key.startsWith("taxi:") || s.key in setOf("typ", "cifp", "nat", "wx", "orbits", "terrain3d"))
             }.map { it.key }
             val gate = kotlinx.coroutines.sync.Semaphore(3)
             // The per-airport group runs alongside the ordered steps (airways, route, weather, terrain), so a slow
@@ -394,7 +395,13 @@ object FlightPackDownloader {
         add(Step("terrain", "Terrain profile, MORA, terrain colours"))
         if (Features.isOn(AppFeature.SPOT_VIEW) && Features.isOn(AppFeature.SATELLITE))
             add(Step("sat", "Satellite imagery for the 3D view (Sentinel-2)"))
+        if (Features.isOn(AppFeature.SPOT_VIEW) && Features.isOn(AppFeature.TERRAIN_3D))
+            add(Step("terrain3d", "Detailed 3D terrain round ${p.from.ident} and ${p.to.ident} (Copernicus GLO-30)"))
+        if (Features.isOn(AppFeature.SAT_PASSES))
+            add(Step("orbits", "Satellite orbits for ISS and Starlink passes (CelesTrak, refresh near departure)"))
     }
+
+    private fun ends(p: FlightPlan) = listOf(p.from, p.to).map { Triple(it.ident, it.lat, it.lon) }
 
     private fun routePts(ctx: Context, p: FlightPlan) = (FlightPlanStore.get(ctx, p.id) ?: p).let { q ->
         (listOf(q.from) + q.activeVia + q.to).map { it.lat to it.lon }
@@ -413,10 +420,12 @@ object FlightPackDownloader {
             key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
             key == "sat" -> SatStore.hasRoute(ctx, routePts(ctx, p))
+            key == "terrain3d" -> TerrainDetail.saved(ctx, ends(p))
             key == "awy" -> AirwayStore.has(ctx) && FlightPlanStore.get(ctx, p.id)?.airwaysChecked == true
             // Complete only with the message's last part (the TMI is in it): files saved before 2.17.1 kept
             // part one only (tracks V, W), so they are fetched again.
             key == "nat" -> NatStore.load(ctx)?.let { m -> m.tmi != null && (m.validToUtcMs ?: 0L) > System.currentTimeMillis() } == true
+            key == "orbits" -> SkyStore.fresh(ctx)
             key == "typ" -> AdsbStore.typicalFresh(ctx, listOf(p.from.ident, p.to.ident))
             key == "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlown?.isNotEmpty() == true
             else -> false
@@ -455,6 +464,7 @@ object FlightPackDownloader {
                 else St.DONE to "${via.size} fixes · ${upd.routeText}"
             }
             key == "nat" -> { progress("Fetching the NAT message…"); St.DONE to NatStore.fetch(ctx) }
+            key == "orbits" -> { progress("Fetching orbits from CelesTrak…"); St.DONE to SkyStore.fetch(ctx) }
             key == "typ" -> { progress("Downloading typical tracks…"); St.DONE to AdsbStore.fetchTypical(ctx, listOf(p.from.ident, p.to.ident)) }
             key == "flown" -> {
                 progress("Looking up ${p.flight}…")
@@ -478,6 +488,7 @@ object FlightPackDownloader {
                 St.DONE to TerrainStore.fetch(ctx, FlightPlanStore.get(ctx, p.id) ?: p, progress)
             }
             key == "sat" -> St.DONE to SatStore.fetchRoute(ctx, routePts(ctx, p), progress)
+            key == "terrain3d" -> { progress("Fetching 30 m terrain round the airports…"); St.DONE to TerrainDetail.fetchFor(ctx, ends(p)) }
             key == "wx" -> {
                 progress("Fetching METAR, TAF and winds aloft…")
                 St.DONE to WeatherStore.fetch(ctx, p)

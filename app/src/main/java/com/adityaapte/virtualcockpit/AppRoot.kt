@@ -114,6 +114,7 @@ fun AppRoot(
     }
 
     val navUi = route.navUi(nav)
+    MetarQnhEffect(ctx, flight, navUi)
     val activateGps: () -> Unit = { route.activateGps(nav) }
     val clearPlan: () -> Unit = { route.clearPlan() }
 

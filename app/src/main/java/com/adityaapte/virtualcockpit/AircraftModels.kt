@@ -35,6 +35,17 @@ object AircraftModels {
         return PlaneMesh.build(s, gearDown) to "procedural"
     }
 
+    /** The hinged-gear narrowbody: manifest rig, body mesh and one mesh per gear/door part (hinge-local). */
+    class HingedModel(val rig: com.adityaapte.virtualcockpit.navmath.GearRig.Rig, val body: FloatArray, val parts: List<FloatArray>)
+
+    /** Loads `models/aircraft_manifest.json` and its OBJ parts; null if anything is missing (the caller falls back). */
+    fun loadHinged(ctx: Context, id: String = "narrow"): HingedModel? = runCatching {
+        fun obj(path: String) = ctx.assets.open("models/$path").bufferedReader().use { parseObj(it.readText()) }
+        val rig = com.adityaapte.virtualcockpit.navmath.GearRig.parse(ctx.assets.open("models/aircraft_manifest.json").bufferedReader().use { it.readText() }, id)
+            ?: return null
+        HingedModel(rig, obj(rig.body), rig.parts.map { obj(it.file) }).takeIf { h -> h.body.isNotEmpty() && h.parts.all { it.isNotEmpty() } }
+    }.getOrNull()
+
     /** Anchors from a studio model's metadata: lights, contrail emitters, wheel height and length (metres). */
     class StudioMeta(val lights: PlaneMesh.Lights, val gearDepthM: Double?, val lengthM: Double)
 

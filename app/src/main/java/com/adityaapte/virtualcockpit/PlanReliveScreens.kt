@@ -75,8 +75,6 @@ fun PlanScreen(
     val packs by FlightPackDownloader.state.collectAsState()
     var fetching by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var scanMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    var scanning by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
 
     // A route set before saved flights existed (or picked on the map) becomes a saved flight.
@@ -103,46 +101,7 @@ fun PlanScreen(
     // A new flight becomes current only when nothing is being flown; otherwise it is just saved.
     val adopt: (FlightPlan) -> Unit = { p -> if (!navActive) select(p) }
 
-    fun handleScan(uri: android.net.Uri?) {
-        uri ?: return
-        scanning = true; scanMsg = null
-        scope.launch {
-            when (val r = BoardingPassImport.fromUri(ctx, uri)) {
-                is BoardingPassImport.Result.Ok -> {
-                    adopt(r.plans.first())
-                    scanMsg = true to ("Added " + r.plans.joinToString(", ") { listOfNotNull(it.flight, it.title).joinToString(" ") } +
-                        (if (r.notes.isNotEmpty()) ". " + r.notes.joinToString(" ") else ""))
-                }
-                is BoardingPassImport.Result.Error -> scanMsg = false to r.message
-            }
-            scanning = false
-        }
-    }
-    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { handleScan(it) }
-    val photoUri = remember {
-        val dir = java.io.File(ctx.cacheDir, "scan").apply { mkdirs() }
-        androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(dir, "boarding_pass.jpg"))
-    }
-    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
-    ) { ok ->
-        if (ok) handleScan(photoUri)
-        else scanMsg = false to "Couldn't read the pass: no photo was taken. Fill the frame with the barcode, hold steady, and confirm the photo."
-    }
-    // The app declares CAMERA (camera horizon), so Android requires it to be granted before the camera intent too.
-    val camPerm = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { ok ->
-        if (ok) runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." }
-        else scanMsg = false to "Camera permission is needed to scan. PASS FROM FILE works without it."
-    }
-    fun scanPass() {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-            runCatching { takePhoto.launch(photoUri) }.onFailure { scanMsg = false to "No camera app available." }
-        else camPerm.launch(android.Manifest.permission.CAMERA)
-    }
+    val scanner = rememberPassScanner { adopt(it) }
 
     fetching?.let { icao ->
         ChartFetchScreen(icao = icao, onClose = { fetching = null; refresh++ }, modifier = modifier)
@@ -171,12 +130,12 @@ fun PlanScreen(
                     })
             } }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AvButton("SCAN PASS", enabled = !scanning) { scanPass() }
-                AvButton("PASS FROM FILE", enabled = !scanning) { pickFile.launch(arrayOf("image/*", "application/pdf")) }
+                AvButton("SCAN PASS", enabled = !scanner.scanning) { scanner.scan() }
+                AvButton("PASS FROM FILE", enabled = !scanner.scanning) { scanner.fromFile() }
                 AvButton(if (adding) "CANCEL" else "+ ADD", color = Av.green) { adding = !adding }
             }
-            if (scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = AvType.base)
-            scanMsg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = AvType.base) }
+            if (scanner.scanning) Text("Reading the barcode…", color = Av.cyan, fontSize = AvType.base)
+            scanner.msg?.let { (ok, m) -> Text(m, color = if (ok) Av.green else Av.amber, fontSize = AvType.base) }
             if (adding) NewFlight(onSave = { p -> FlightPlanStore.add(ctx, p).also(adopt); adding = false })
             Text("Boarding passes are read on the phone. The image and your name are not kept. ETE badges are estimates at $PLAN_TAS_KT kt with no wind.", color = Av.dim, fontSize = AvType.md)
         }
@@ -195,22 +154,84 @@ fun PlanScreen(
     }
 }
 
+
+/** Boarding pass import (camera or an image/PDF file), shared by the Plan screen and the Glass Deck Brief. */
+internal class PassScanner(val scan: () -> Unit, val fromFile: () -> Unit) {
+    var scanning by mutableStateOf(false)
+    var msg by mutableStateOf<Pair<Boolean, String>?>(null)
+}
+
+/** [onAdded] gets the first flight read from the pass (already saved). */
+@Composable
+internal fun rememberPassScanner(onAdded: (FlightPlan) -> Unit): PassScanner {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val holder = remember { arrayOfNulls<PassScanner>(1) }
+    val added by androidx.compose.runtime.rememberUpdatedState(onAdded)
+    fun handleScan(uri: android.net.Uri?) {
+        val sc = holder[0] ?: return
+        uri ?: return
+        sc.scanning = true; sc.msg = null
+        scope.launch {
+            when (val r = BoardingPassImport.fromUri(ctx, uri)) {
+                is BoardingPassImport.Result.Ok -> {
+                    added(r.plans.first())
+                    sc.msg = true to ("Added " + r.plans.joinToString(", ") { listOfNotNull(it.flight, it.title).joinToString(" ") } +
+                        (if (r.notes.isNotEmpty()) ". " + r.notes.joinToString(" ") else ""))
+                }
+                is BoardingPassImport.Result.Error -> sc.msg = false to r.message
+            }
+            sc.scanning = false
+        }
+    }
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { handleScan(it) }
+    val photoUri = remember {
+        val dir = java.io.File(ctx.cacheDir, "scan").apply { mkdirs() }
+        androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", java.io.File(dir, "boarding_pass.jpg"))
+    }
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok ->
+        if (ok) handleScan(photoUri)
+        else holder[0]?.msg = false to "Couldn't read the pass: no photo was taken. Fill the frame with the barcode, hold steady, and confirm the photo."
+    }
+    // The app declares CAMERA (camera horizon), so Android requires it to be granted before the camera intent too.
+    val camPerm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) runCatching { takePhoto.launch(photoUri) }.onFailure { holder[0]?.msg = false to "No camera app available." }
+        else holder[0]?.msg = false to "Camera permission is needed to scan. A pass from a file works without it."
+    }
+    return remember {
+        PassScanner(
+            scan = {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    runCatching { takePhoto.launch(photoUri) }.onFailure { holder[0]?.msg = false to "No camera app available." }
+                else camPerm.launch(android.Manifest.permission.CAMERA)
+            },
+            fromFile = { pickFile.launch(arrayOf("image/*", "application/pdf")) },
+        ).also { holder[0] = it }
+    }
+}
+
 /** Planning cruise speed for the ETE badges (a typical jet block speed). Shown on screen as an estimate. */
 internal const val PLAN_TAS_KT = 450
 
 /** Route length along the active routing (airways / as flown / direct), NM. */
-private fun routeNm(p: FlightPlan): Double {
+internal fun routeNm(p: FlightPlan): Double {
     val pts = listOf(p.from) + p.activeVia + p.to
     return (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
 }
 
-private fun eteText(nm: Double): String {
+internal fun eteText(nm: Double): String {
     val min = (nm / PLAN_TAS_KT * 60).roundToInt()
     return "~%d:%02d".format(min / 60, min % 60)
 }
 
 @Composable
-private fun packPill(pack: FlightPackDownloader.PackState) = when {
+internal fun packPill(pack: FlightPackDownloader.PackState) = when {
     pack.running -> AvPill("PACK ${pack.done}/${pack.steps.size}", Av.cyan)
     pack.failed > 0 -> AvPill("PACK · ${pack.failed} FAILED", Av.amber)
     pack.done == pack.steps.size -> AvPill("PACK READY", Av.green)
@@ -220,7 +241,7 @@ private fun packPill(pack: FlightPackDownloader.PackState) = when {
 /** Saved flight card: ICAO pair, airport names, tabular distance/ETE badges, pack pill, 48 dp delete. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: FlightPackDownloader.PackState, onClick: () -> Unit, onDelete: () -> Unit) {
+internal fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: FlightPackDownloader.PackState, onClick: () -> Unit, onDelete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(AvRadius.md)
     val accent = if (selected) Av.magenta else Av.cyan
@@ -272,7 +293,7 @@ private fun FlightRow(p: FlightPlan, selected: Boolean, active: Boolean, pack: F
 }
 
 @Composable
-private fun NewFlight(onSave: (FlightPlan) -> Unit) {
+internal fun NewFlight(saveLabel: String = "SAVE FLIGHT", onSave: (FlightPlan) -> Unit) {
     val ctx = LocalContext.current
     var from by remember { mutableStateOf<Waypoint?>(null) }
     var to by remember { mutableStateOf<Waypoint?>(null) }
@@ -317,7 +338,7 @@ private fun NewFlight(onSave: (FlightPlan) -> Unit) {
         }
         AirportSearchField("FROM", from) { from = it }
         AirportSearchField("TO", to) { to = it }
-        AvButton("SAVE FLIGHT", color = Av.green, enabled = from != null && to != null && from?.ident != to?.ident) {
+        AvButton(saveLabel, color = Av.green, enabled = from != null && to != null && from?.ident != to?.ident) {
             onSave(FlightPlan(FlightPlanStore.newId(), from!!, to!!, flight = flight.trim().ifBlank { null }))
         }
     }
@@ -399,47 +420,14 @@ private fun SelectedFlight(
                 Text(p.to.name, color = Av.dim, style = AvType.caption, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
-        if (p.via.isNotEmpty() || p.asFlown.isNotEmpty()) {
-            val mode = p.mode
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (p.via.isNotEmpty()) AvChip("AIRWAYS", selected = mode == "AWY") { FlightPlanStore.update(ctx, p.copy(routeMode = "AWY", useAirways = true)) }
-                if (p.asFlown.isNotEmpty()) AvChip("AS FLOWN", selected = mode == "FLOWN") { FlightPlanStore.update(ctx, p.copy(routeMode = "FLOWN")) }
-                AvChip("DIRECT", selected = mode == "DCT") { FlightPlanStore.update(ctx, p.copy(routeMode = "DCT", useAirways = false)) }
-                val len = remember(p.activeVia) {
-                    val pts = listOf(p.from) + p.activeVia + p.to
-                    (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
-                }
-                Text(when (mode) { "AWY" -> "${len.roundToInt()} NM by airways"; "FLOWN" -> "${len.roundToInt()} NM as flown"; else -> "straight line" },
-                    color = Av.dim, fontSize = AvType.md)
-            }
-            if (mode == "AWY") Accordion("ROUTE  ·  ${p.via.size} fixes") {
-                Column {
-                    Text(p.routeText ?: "", color = Av.magenta, fontSize = AvType.base, fontFamily = Av.mono)
-                    Text("Airways from AAI ENR 4.4 (route order rebuilt from the point list); a typical routing, not the filed plan. Not for navigation.",
-                        color = Av.dim, fontSize = AvType.sm)
-                }
-            }
-            if (mode == "FLOWN") Accordion("ROUTE  ·  as flown ${p.asFlownInfo ?: ""}") {
-                Text("The path ${p.asFlownInfo ?: "this flight"} actually flew, from adsb.lol (ODbL 1.0), simplified to ${p.asFlown.size} points. " +
-                    "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = AvType.sm)
-            }
-        }
+        RouteModeSection(p)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             AvBadge("DIST", "${"%,d".format(dist.roundToInt())} NM", color = Av.magenta)
             AvBadge("COURSE", "${crs.roundToInt().toString().padStart(3, '0')}°M", color = Av.magenta)
             AvBadge("EST ETE", eteText(routeNm(p)))
             p.seat?.let { s -> AvBadge("SEAT", s + (seatSideHint(s)?.let { " · $it" } ?: "")) }
         }
-        // Aircraft type: picks the 3D model in the spot view (the selected flight's type is the app's type).
-        LaunchedEffect(p.id, p.aircraft) { AircraftType.set(ctx, p.aircraft) }
-        Label("AIRCRAFT")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val cur = p.aircraft?.let { SpotView.shapeFor(it) }
-            AircraftType.CHOICES.forEach { (code, label) ->
-                val on = cur == SpotView.shapeFor(code)
-                AvChip(label, selected = on) { FlightPlanStore.update(ctx, p.copy(aircraft = if (on) null else code)) }
-            }
-        }
+        AircraftSection(p)
         val loaded = p.to.ident == dt.to?.ident && (p.from.ident == dt.from?.ident || dt.from?.ident == "POS")
         val navOn = dt.isActive && nav.navSource == NavSource.GPS
         val active = navOn && loaded
@@ -455,33 +443,8 @@ private fun SelectedFlight(
         }, color = if (navOn) Av.amber else Av.dim, fontSize = AvType.base)
 
         Label("FLIGHT PACK  ·  FOR AIRPLANE MODE")
-        // A new plan used to sit at "PACK 1/11" until the button was tapped (Fold test, build 225): start it by
-        // itself once, on an unmetered network (Wi-Fi) only, when nothing of the pack is on the phone yet.
-        // Keyed on the airports, not only the plan id: a plan made in steps (From first, To later) started its
-        // pack for the first airport only and then sat at 4/10 (Fold test, build 233).
-        val packKey = FlightPackDownloader.packKey(p)
-        LaunchedEffect(packKey, pack.running) {
-            // Wi-Fi is checked before the one-time key is used up (off Wi-Fi it used to be spent for good).
-            if (pack.done < pack.steps.size && pack.failed == 0 && !pack.running && unmeteredNetwork(ctx) &&
-                FlightPackDownloader.autoStartOnce(packKey))
-                FlightPackDownloader.start(ctx, p)
-        }
-        pack.steps.forEach { s ->
-            val (mark, col) = when (s.st) {
-                FlightPackDownloader.St.DONE -> "✓" to Av.green
-                FlightPackDownloader.St.SKIPPED -> "✓" to Av.green
-                FlightPackDownloader.St.RUNNING -> "…" to Av.cyan
-                FlightPackDownloader.St.FAILED -> "✕" to Av.red
-                FlightPackDownloader.St.WAITING -> "○" to Av.dim
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(mark, color = col, fontSize = AvType.xl, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(s.title, color = if (s.st == FlightPackDownloader.St.WAITING) Av.dim else Av.text, fontSize = AvType.lg)
-                    s.detail?.let { Text(it, color = if (s.st == FlightPackDownloader.St.FAILED) Av.red else Av.dim, fontSize = AvType.md, maxLines = 2) }
-                }
-            }
-        }
+        PackAutoStart(p, pack)
+        PackSteps(pack)
         val allDone = pack.done == pack.steps.size
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AvButton(
@@ -491,28 +454,121 @@ private fun SelectedFlight(
         }
         Text("Keep the app open on Wi-Fi until every line is ✓. Failed steps retry by themselves (3 times), then RETRY FAILED.",
             color = Av.dim, fontSize = AvType.md)
-        // Official charts the user saves by hand (USA: FAA plates). India has no public AAI plates.
-        listOf(p.from, p.to).filter { ChartStore.sourceFor(it.ident) != null && !ChartStore.isIndian(it.ident) }.forEach { w ->
-            val n = remember(w.ident, pack) { ChartStore.list(ctx, w.ident).size }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${w.ident} plates: ${if (n > 0) "$n saved" else "none saved"}", color = if (n > 0) Av.green else Av.dim, fontSize = AvType.base, modifier = Modifier.weight(1f))
-                AvButton("BROWSE") { onBrowse(w.ident) }
+        ChartsAtcSection(p, pack, onBrowse)
+        WeatherSection(p, pack)
+    }
+}
+
+
+/** Airways / as flown / direct switch with the route text. */
+@Composable
+internal fun RouteModeSection(p: FlightPlan) {
+    val ctx = LocalContext.current
+    if (p.via.isNotEmpty() || p.asFlown.isNotEmpty()) {
+        val mode = p.mode
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (p.via.isNotEmpty()) AvChip("AIRWAYS", selected = mode == "AWY") { FlightPlanStore.update(ctx, p.copy(routeMode = "AWY", useAirways = true)) }
+            if (p.asFlown.isNotEmpty()) AvChip("AS FLOWN", selected = mode == "FLOWN") { FlightPlanStore.update(ctx, p.copy(routeMode = "FLOWN")) }
+            AvChip("DIRECT", selected = mode == "DCT") { FlightPlanStore.update(ctx, p.copy(routeMode = "DCT", useAirways = false)) }
+            val len = remember(p.activeVia) {
+                val pts = listOf(p.from) + p.activeVia + p.to
+                (0 until pts.size - 1).sumOf { distanceNm(pts[it].lat, pts[it].lon, pts[it + 1].lat, pts[it + 1].lon) }
+            }
+            Text(when (mode) { "AWY" -> "${len.roundToInt()} NM by airways"; "FLOWN" -> "${len.roundToInt()} NM as flown"; else -> "straight line" },
+                color = Av.dim, fontSize = AvType.md)
+        }
+        if (mode == "AWY") Accordion("ROUTE  ·  ${p.via.size} fixes") {
+            Column {
+                Text(p.routeText ?: "", color = Av.magenta, fontSize = AvType.base, fontFamily = Av.mono)
+                Text("Airways from AAI ENR 4.4 (route order rebuilt from the point list); a typical routing, not the filed plan. Not for navigation.",
+                    color = Av.dim, fontSize = AvType.sm)
             }
         }
-        // LiveATC: opens the airport's page on liveatc.net (their player, their terms). India has no feeds.
-        val atc = listOf(p.from, p.to).filter { !ChartStore.isIndian(it.ident) }.distinctBy { it.ident }
-        if (atc.isNotEmpty() && featureOn(AppFeature.LIVEATC)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            atc.forEach { w ->
-                AvChip("🎧 ${w.ident} ATC") {
-                    runCatching {
-                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://www.liveatc.net/search/?icao=${w.ident}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
+        if (mode == "FLOWN") Accordion("ROUTE  ·  as flown ${p.asFlownInfo ?: ""}") {
+            Text("The path ${p.asFlownInfo ?: "this flight"} actually flew, from adsb.lol (ODbL 1.0), simplified to ${p.asFlown.size} points. " +
+                "Today's routing may differ (weather, ATC). Not for navigation.", color = Av.dim, fontSize = AvType.sm)
+        }
+    }
+}
+
+/** Aircraft type chips: pick the 3D model in the spot view (the selected flight's type is the app's type). */
+@Composable
+internal fun AircraftSection(p: FlightPlan, showLabel: Boolean = true) {
+    val ctx = LocalContext.current
+    // Aircraft type: picks the 3D model in the spot view (the selected flight's type is the app's type).
+    LaunchedEffect(p.id, p.aircraft) { AircraftType.set(ctx, p.aircraft) }
+    if (showLabel) Label("AIRCRAFT")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cur = AircraftType.family(p.aircraft)
+        AircraftType.CHOICES.forEach { (code, label) ->
+            val on = cur == code
+            AvChip(label, selected = on) { FlightPlanStore.update(ctx, p.copy(aircraft = if (on) null else code)) }
+        }
+    }
+}
+
+/** Starts the Flight Pack by itself once per plan, on Wi-Fi only. */
+@Composable
+internal fun PackAutoStart(p: FlightPlan, pack: FlightPackDownloader.PackState) {
+    val ctx = LocalContext.current
+    // A new plan used to sit at "PACK 1/11" until the button was tapped (Fold test, build 225): start it by
+    // itself once, on an unmetered network (Wi-Fi) only, when nothing of the pack is on the phone yet.
+    // Keyed on the airports, not only the plan id: a plan made in steps (From first, To later) started its
+    // pack for the first airport only and then sat at 4/10 (Fold test, build 233).
+    val packKey = FlightPackDownloader.packKey(p)
+    LaunchedEffect(packKey, pack.running) {
+        // Wi-Fi is checked before the one-time key is used up (off Wi-Fi it used to be spent for good).
+        if (pack.done < pack.steps.size && pack.failed == 0 && !pack.running && unmeteredNetwork(ctx) &&
+            FlightPackDownloader.autoStartOnce(packKey))
+            FlightPackDownloader.start(ctx, p)
+    }
+}
+
+/** One line per pack step: ✓ done, … running, ✕ failed, ○ waiting. */
+@Composable
+internal fun PackSteps(pack: FlightPackDownloader.PackState) {
+    pack.steps.forEach { s ->
+        val (mark, col) = when (s.st) {
+            FlightPackDownloader.St.DONE -> "✓" to Av.green
+            FlightPackDownloader.St.SKIPPED -> "✓" to Av.green
+            FlightPackDownloader.St.RUNNING -> "…" to Av.cyan
+            FlightPackDownloader.St.FAILED -> "✕" to Av.red
+            FlightPackDownloader.St.WAITING -> "○" to Av.dim
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(mark, color = col, fontSize = AvType.xl, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.title, color = if (s.st == FlightPackDownloader.St.WAITING) Av.dim else Av.text, fontSize = AvType.lg)
+                s.detail?.let { Text(it, color = if (s.st == FlightPackDownloader.St.FAILED) Av.red else Av.dim, fontSize = AvType.md, maxLines = 2) }
+            }
+        }
+    }
+}
+
+/** Saved official plates (FAA) and LiveATC links for the flight's airports. */
+@Composable
+internal fun ChartsAtcSection(p: FlightPlan, pack: FlightPackDownloader.PackState, onBrowse: (String) -> Unit) {
+    val ctx = LocalContext.current
+    // Official charts the user saves by hand (USA: FAA plates). India has no public AAI plates.
+    listOf(p.from, p.to).filter { ChartStore.sourceFor(it.ident) != null && !ChartStore.isIndian(it.ident) }.forEach { w ->
+        val n = remember(w.ident, pack) { ChartStore.list(ctx, w.ident).size }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${w.ident} plates: ${if (n > 0) "$n saved" else "none saved"}", color = if (n > 0) Av.green else Av.dim, fontSize = AvType.base, modifier = Modifier.weight(1f))
+            AvButton("BROWSE") { onBrowse(w.ident) }
+        }
+    }
+    // LiveATC: opens the airport's page on liveatc.net (their player, their terms). India has no feeds.
+    val atc = listOf(p.from, p.to).filter { !ChartStore.isIndian(it.ident) }.distinctBy { it.ident }
+    if (atc.isNotEmpty() && featureOn(AppFeature.LIVEATC)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        atc.forEach { w ->
+            AvChip("🎧 ${w.ident} ATC") {
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://www.liveatc.net/search/?icao=${w.ident}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-            Text("Live audio on LiveATC.net (needs internet)", color = Av.dim, fontSize = AvType.sm)
         }
-        WeatherSection(p, pack)
+        Text("Live audio on LiveATC.net (needs internet)", color = Av.dim, fontSize = AvType.sm)
     }
 }
 

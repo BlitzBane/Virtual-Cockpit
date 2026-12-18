@@ -186,7 +186,10 @@ data class NavData(
     val magZ: Double? = null,
 
     // ---- Demo mode marker ----
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    /** Trajectory demos only: on the ground per the demo path, and height above the demo runway (m). */
+    val demoOnGround: Boolean? = null,
+    val demoAglM: Double? = null
 ) {
     /** Ground speed in knots, only while the GPS fix is current. */
     val groundSpeedKt: Double?

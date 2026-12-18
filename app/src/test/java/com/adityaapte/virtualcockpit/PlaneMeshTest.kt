@@ -82,21 +82,33 @@ class PlaneMeshTest {
             check(m, f.name)                                   // non-empty, finite, unit normals, +volume, winding agrees
             assertTrue("${f.name} triangle budget", m.size / 27 in 500..20_000)
         }
-        // Every SpotView class (six airliner/bizjet classes + ga_single) ships a studio model in both gear states (14 OBJ + 7 metadata).
-        SpotView.Shape.entries.forEach { sh ->
-            val n = sh.name.lowercase()
-            listOf("$n.obj", "${n}_gear.obj", "${n}_metadata.json").forEach { f -> assertTrue("missing models/$f", java.io.File(modelsDir, f).isFile) }
-        }
-        // Every class that ships a model ships both gear states, and names map to a SpotView shape.
+        // Only the narrowbody (A320 / 737) ships a studio model now (Aditya 16 Dec), in both gear states.
+        listOf("narrow.obj", "narrow_gear.obj", "narrow_metadata.json").forEach { f -> assertTrue("missing models/$f", java.io.File(modelsDir, f).isFile) }
         val names = objs.map { it.name.removeSuffix(".obj") }
-        names.filter { !it.endsWith("_gear") }.forEach { n ->
-            assertTrue("$n has no _gear twin", "${n}_gear" in names)
-            assertTrue("$n is not a SpotView.Shape", SpotView.Shape.entries.any { it.name.lowercase() == n })
+        names.filter { !it.endsWith("_gear") }.forEach { n -> assertTrue("$n has no _gear twin", "${n}_gear" in names) }
+    }
+
+    @Test fun hingedGearRigLoadsEveryPart() {
+        val rig = com.adityaapte.virtualcockpit.navmath.GearRig.parse(java.io.File(modelsDir, "aircraft_manifest.json").readText())
+        assertTrue("narrow rig", rig != null)
+        val body = AircraftModels.parseObj(java.io.File(modelsDir, rig!!.body).readText())
+        check(body, "rig body")
+        assertTrue("parts", rig.parts.size >= 3)
+        rig.parts.forEach { pt ->
+            val m = AircraftModels.parseObj(java.io.File(modelsDir, pt.file).readText())
+            assertTrue("${pt.id} empty", m.size >= 27 && m.all { it.isFinite() })
         }
+        // Gear down: the lowest wheel point sits on the manifest ground plane.
+        var minY = 1e9f
+        rig.parts.filter { it.kind == "gear" }.forEach { pt ->
+            val m = AircraftModels.parseObj(java.io.File(modelsDir, pt.file).readText())
+            for (i in m.indices step 9) minY = minOf(minY, com.adityaapte.virtualcockpit.navmath.GearRig.apply(pt, 0.0, floatArrayOf(m[i], m[i + 1], m[i + 2]))[1])
+        }
+        assertEquals(rig.groundY, minY.toDouble(), 0.05)
     }
 
     @Test fun studioMetadataAnchorsSitOnTheModel() {
-        for (s in SpotView.Shape.entries) {
+        for (s in listOf(SpotView.Shape.NARROW)) {
             val metaFile = java.io.File(modelsDir, "${s.name.lowercase()}_metadata.json")
             if (!metaFile.isFile) continue
             val meta = AircraftModels.parseMeta(metaFile.readText())
@@ -129,16 +141,10 @@ class PlaneMeshTest {
 }
 
 class FleetV2Test {
-    @Test fun gaTypesMapToGaSingleWithoutStealingExistingClasses() {
-        for (t in listOf("C172", "C182", "SR22", "PA28", "DA40", "C72R")) assertEquals(t, SpotView.Shape.GA_SINGLE, SpotView.shapeFor(t))
-        assertEquals(SpotView.Shape.TURBOPROP, SpotView.shapeFor("C208"))
-        assertEquals(SpotView.Shape.BIZJET, SpotView.shapeFor("C700")); assertEquals(SpotView.Shape.BIZJET, SpotView.shapeFor("C25B"))
-        assertEquals(SpotView.Shape.NARROW, SpotView.shapeFor("A20N")); assertEquals(SpotView.Shape.NARROW, SpotView.shapeFor(null))
-    }
-
-    @Test fun fleetManifestListsEveryBundledClass() {
-        val dir = listOf(java.io.File("src/main/assets/models"), java.io.File("app/src/main/assets/models")).first { it.isDirectory }
-        val manifest = java.io.File(dir, "fleet_manifest.json").readText()
-        SpotView.Shape.entries.forEach { s -> assertTrue("manifest lacks ${s.name}", manifest.contains("${s.name.lowercase()}.obj")) }
+    @Test fun everyTypeDrawsTheNarrowbodyAndChipsPickA320Or737() {
+        for (t in listOf("C172", "B77W", "A20N", "B738", null)) assertEquals(SpotView.Shape.NARROW, SpotView.shapeFor(t))
+        assertEquals("B738", AircraftType.family("B38M")); assertEquals("B738", AircraftType.family("B737"))
+        assertEquals("A20N", AircraftType.family("A321"))
+        assertEquals(null, AircraftType.family(null))
     }
 }

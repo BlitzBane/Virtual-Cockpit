@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -119,11 +120,31 @@ fun SpotPane(
     var dumpMsg by remember { mutableStateOf<String?>(null) }
     // 1 Hz GPS moved the 3D aircraft and scenery in steps (Aditya, 15 Dec): dead-reckoned between fixes.
     val smoother = remember { NavSmoother() }
+    // Clouds from the nearest route airport's saved METAR (within 150 NM, under 6 h old); fair weather otherwise.
+    LaunchedEffect(renderer) {
+        while (true) {
+            val n = navNow
+            renderer.clouds.layers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val la = n.lat; val lo = n.lon
+                if (la == null || lo == null) CloudWx.FAIR else listOfNotNull(n.directTo.from, n.directTo.to).filter { it.ident != "POS" }
+                    .sortedBy { com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, it.lat, it.lon) }
+                    .firstNotNullOfOrNull { w ->
+                        if (com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, w.lat, w.lon) > 150) return@firstNotNullOfOrNull null
+                        val wx = WeatherStore.airport(ctx, w.ident) ?: return@firstNotNullOfOrNull null
+                        if (System.currentTimeMillis() - wx.fetchedMs > 6 * 3_600_000L) return@firstNotNullOfOrNull null
+                        wx.metar?.let { CloudWx.parse(it) }
+                    } ?: CloudWx.FAIR
+            }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    var labelFrame by remember { mutableStateOf<List<SpotLabel>>(emptyList()) }
     LaunchedEffect(renderer) {
         var tick = 0
         while (true) {
             val n = navNow.let { if (it.gpsValid) smoother.sample(it) else it }
             renderer.pose = poseOf(n, acType)
+            renderer.labels.let { if (it !== labelFrame) labelFrame = it }
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
@@ -136,7 +157,54 @@ fun SpotPane(
         }
     }
 
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    // City names (worldwide GeoNames list, offline) and the window planetarium, both refreshed off the frame loop.
+    val textPx = with(androidx.compose.ui.platform.LocalDensity.current) { 13.sp.toPx() }
+    LaunchedEffect(textPx) { renderer.labelTextPx = textPx }
+    val cityOn = featureOn(AppFeature.CITY_LABELS)
+    val terrain3d = featureOn(AppFeature.TERRAIN_3D)
+    LaunchedEffect(renderer, cityOn) {
+        if (!cityOn) { renderer.cityMarks = emptyList(); return@LaunchedEffect }
+        val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CityIndex.get(ctx) }
+        var lastLat = 999.0; var lastLon = 999.0; var lastAlt = -1e9
+        while (true) {
+            val n = navNow
+            val lat = n.lat; val lon = n.lon
+            if (lat != null && lon != null) {
+                val altM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
+                val moved = kotlin.math.abs(lat - lastLat) > 0.03 || kotlin.math.abs(lon - lastLon) > 0.03 || kotlin.math.abs(altM - lastAlt) > 300
+                if (moved) {
+                    renderer.cityMarks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        SpotLabels.cityCandidates(all, lat, lon, altM)
+                    }
+                    lastLat = lat; lastLon = lon; lastAlt = altM
+                }
+            }
+            delay(1000)
+        }
+    }
+    val skyOn = featureOn(AppFeature.SKY)
+    val satOn = featureOn(AppFeature.SAT_PASSES)
+    LaunchedEffect(renderer, skyOn, satOn) {
+        if (!skyOn) { renderer.skyMarks = emptyList(); return@LaunchedEffect }
+        while (true) {
+            val n = navNow
+            val lat = n.lat; val lon = n.lon
+            if (lat != null && lon != null) {
+                val hM = n.indicatedAltitudeFt?.let { it / M_TO_FT } ?: n.mslAltitudeM ?: 0.0
+                renderer.skyMarks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching {
+                        val sc = SkyStore.scene(ctx, System.currentTimeMillis(), lat, lon, hM, null, null, withSats = satOn, withPasses = false)
+                        sc.bodies.map { SkyMark.of(it) } + sc.satNow.filter { it.sunlit }.map { SkyMark.ofSat(it) }
+                    }.getOrDefault(emptyList())
+                }
+            }
+            delay(5000)
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
+        // A quad or tabletop pane: 132 dp up put the credit over the HUD speed box (Fold test build 271).
+        val smallPane = !showChrome && maxHeight < 480.dp
         AndroidView(
             factory = { c ->
                 GLSurfaceView(c).apply {
@@ -149,6 +217,10 @@ fun SpotPane(
             },
             modifier = Modifier.fillMaxSize()
         )
+        // Names over the 3D view (cities, bright sky objects); reads the state in the draw phase only.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            with(SpotLabels) { drawSpotLabels(labelFrame, textPx) }
+        }
         // Gesture layer (one finger sideways = change pane, handled by SwipePanes): two-finger drag orbits,
         // pinch zooms, a one-finger vertical drag (left to this pane) tilts the camera.
         // Release carries on with exponential friction (SpotInertia); any new touch stops it at once.
@@ -296,17 +368,31 @@ fun SpotPane(
             if (status.isNotEmpty()) Text(status, color = Av.amber, style = AvType.caption,
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-        Text((if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
+        val credit = (if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             (if (airports3d) "Airports: © OpenStreetMap contributors (ODbL) · " else "") +
-            "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation",
-            color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm,
-            maxLines = 2,
-            // Bottom left, clear of the ☰ pane pill (standard) or above the command pill (Glass Deck). Top right
-            // covered the HUD heading tape in Glass Deck (Fold test, build 225); above the HUD source strip (96 dp, build 237).
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (showChrome) 36.dp else 132.dp)
-                .widthIn(max = if (showChrome) 520.dp else 280.dp).clip(RoundedCornerShape(AvRadius.xs))
+            (if (terrain3d) "Terrain: Copernicus GLO-30/GLO-90, ETOPO 2022" else "Terrain: Copernicus GLO-90, ETOPO 2022") +
+            " · generic aircraft model · not for navigation"
+        if (showChrome) Text(credit,
+            color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm, maxLines = 2,
+            // Bottom left, clear of the ☰ pane pill (standard).
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 36.dp)
+                .widthIn(max = 520.dp).clip(RoundedCornerShape(AvRadius.xs))
                 .background(AvViz.glass60).padding(horizontal = 8.dp, vertical = 3.dp))
+        else {
+            // Glass Deck: a small (i) that opens the credit for 8 s, as MapLibre does. The always-open box sat over
+            // the HUD pitch ladder and speed box (Fold tests, builds 237 and 271).
+            var open by remember { mutableStateOf(false) }
+            LaunchedEffect(open) { if (open) { delay(8000); open = false } }
+            Row(Modifier.align(Alignment.BottomStart)
+                .padding(start = 6.dp, end = 6.dp, bottom = if (smallPane) 4.dp else 96.dp)
+                .widthIn(max = if (open) maxOf(220.dp, maxWidth * 0.7f) else 40.dp)
+                .clip(RoundedCornerShape(AvRadius.sm)).background(if (open) AvViz.glass80 else AvViz.glass60)
+                .clickable { open = !open }
+                .semantics { contentDescription = "Data credits" }
+                .padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Text(if (open) credit else "ⓘ", color = Av.dim, fontSize = if (open) AvType.sm else AvType.md, maxLines = 4)
+            }
+        }
     }
 }
 
@@ -336,8 +422,10 @@ private fun poseOf(n: NavData, typeCode: String?): SpotView.Pose? {
     return SpotView.Pose(
         lat = lat, lon = lon, altM = altM, headingDeg = ((hdgTrue % 360) + 360) % 360,
         pitchDeg = n.pitchDeg ?: 0.0, rollDeg = n.rollDeg ?: 0.0,
-        onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(typeCode),
+        onGround = (n.groundSpeedKt ?: 0.0) < 40, shape = SpotView.shapeFor(typeCode), type = typeCode,
         sunAzDeg = Fms.sunAzimuthDeg(now, lat, lon), sunElDeg = Fms.sunElevationDeg(now, lat, lon),
+        vsFpm = n.vsiFpm ?: 0.0, gsKt = n.groundSpeedKt ?: 0.0,
+        approach = n.phase == com.adityaapte.virtualcockpit.navmath.Phase.APPROACH,
     )
 }
 

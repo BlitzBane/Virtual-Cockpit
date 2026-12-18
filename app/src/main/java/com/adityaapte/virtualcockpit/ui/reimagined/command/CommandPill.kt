@@ -59,6 +59,12 @@ fun CommandPill(
     /** Unfolded dual deck: the right half's pane, picked from the same ☰ menu. Null = one deck. */
     rightDeck: DeckMode? = null,
     onRightDeck: (DeckMode) -> Unit = {},
+    /** Quad and tabletop layouts: every pane by name, picked from the same menu (replaces left/right). */
+    panes: List<Pair<String, DeckMode>>? = null,
+    onPane: (Int, DeckMode) -> Unit = { _, _ -> },
+    /** Unfolded: the 2-pane / quad switch (null = not offered). */
+    quad: Boolean? = null,
+    onQuad: (Boolean) -> Unit = {},
 ) {
     val t = G.t
     var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -110,17 +116,32 @@ fun CommandPill(
         // One pane menu in every layout, like the standard shell's ☰ pill (Aditya's item 8: menu navigation,
         // no swipes). Unfolded it lists both halves.
         if (lens == Lens.FLY) Box {
-            val label = "☰ " + deck.label + (rightDeck?.let { " | " + it.label } ?: "") + " ▾"
-            Seg(label, true, Modifier.widthIn(min = 72.dp)) { touch(); deckMenu = true }
-            DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false }) {
-                if (rightDeck != null) DropdownMenuItem(text = { Text("LEFT PANE", style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
-                DeckMode.entries.forEach { d ->
-                    DropdownMenuItem(text = { Text((if (d == deck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onDeck(d) })
-                }
-                if (rightDeck != null) {
-                    DropdownMenuItem(text = { Text("RIGHT PANE", style = GlassType.capsule, color = t.inkDim) }, onClick = {}, enabled = false)
+            val label = "☰ " + when {
+                quad == true -> "QUAD"
+                panes != null -> panes.joinToString(" | ") { it.second.label }
+                else -> deck.label + (rightDeck?.let { " | " + it.label } ?: "")
+            } + " ▾"
+            // Two steps when there are several panes: pick the pane, then its view. One long list of every pane's
+            // views scrolled the TABLE section off the tabletop screen (Fold test, build 271).
+            val paneList = panes ?: if (rightDeck != null) listOf("LEFT PANE" to deck, "RIGHT PANE" to rightDeck) else listOf("PANE" to deck)
+            var menuPane by remember { mutableStateOf(-1) }
+            val shownPane = if (paneList.size == 1) 0 else menuPane
+            val pick: (Int, DeckMode) -> Unit = { i, d ->
+                deckMenu = false; menuPane = -1
+                when { panes != null -> onPane(i, d); i == 0 -> onDeck(d); else -> onRightDeck(d) }
+            }
+            Seg(label, true, Modifier.widthIn(min = 72.dp)) { touch(); menuPane = -1; deckMenu = true }
+            DropdownMenu(deckMenu, onDismissRequest = { deckMenu = false; menuPane = -1 }) {
+                if (shownPane < 0) {
+                    if (quad != null) DropdownMenuItem(text = { Text(if (quad) "◫  Two panes" else "▦  Quad split") }, onClick = { deckMenu = false; onQuad(!quad) })
+                    paneList.forEachIndexed { i, (name, cur) ->
+                        DropdownMenuItem(text = { Text("$name  ·  ${cur.label}  ▸") }, onClick = { menuPane = i })
+                    }
+                } else {
+                    val (name, cur) = paneList[shownPane]
+                    if (paneList.size > 1) DropdownMenuItem(text = { Text("◂  $name", style = GlassType.capsule, color = t.inkDim) }, onClick = { menuPane = -1 })
                     DeckMode.entries.forEach { d ->
-                        DropdownMenuItem(text = { Text((if (d == rightDeck) "● " else "   ") + d.label) }, onClick = { deckMenu = false; onRightDeck(d) })
+                        DropdownMenuItem(text = { Text((if (d == cur) "● " else "   ") + d.label) }, onClick = { pick(shownPane, d) })
                     }
                 }
             }

@@ -1,0 +1,36 @@
+osm_date 2026-12-07
+extras: 12674 tiles, 2862612 features, 143.3 MB of .json.gz
+  atc_radar_dome: 4188
+  bridge_cable_stay_span: 1047
+  bridge_truss_span: 3245
+  chimney: 119404
+  container_crane: 5395
+  container_stack: 327
+  cooling_tower: 4197
+  dam_wall_segment: 274936
+  fuel_farm_tank: 826367
+  hangar_large: 34410
+  hangar_small: 91463
+  lighthouse: 15138
+  monument_tower: 221554
+  oil_tank: 77478
+  power_plant_hall: 41388
+  stadium_large: 7742
+  stadium_small: 56528
+  water_tower: 170561
+  wind_turbine_tower_nacelle: 476558
+  worship_dome: 168
+  worship_spire: 419647
+  worship_tiered_roof: 10871
+woods: 5490 airport files of 6357 airports, 13016511 features, 333.6 MB
+  forest: 482837
+  tree: 11100218
+  tree_row: 371360
+  wood: 1062096
+zips: 52, total 479.1 MB, largest ('woods_e.zip', 82064907)
+spot check (woods = woods/<KEY>.json.gz; extras = extras features whose anchor is within 10 km of the airport):
+  VOMM: woods 656 {"forest": 5, "tree": 525, "tree_row": 46, "wood": 80}; extras 183 {"chimney": 1, "dam_wall_segment": 6, "fuel_farm_tank": 43, "hangar_large": 13, "hangar_small": 2, "monument_tower": 10, "stadium_small": 4, "water_tower": 87, "worship_spire": 9, "worship_tiered_roof": 8}
+  KJFK: woods 10858 {"tree": 10422, "tree_row": 23, "wood": 413}; extras 201 {"chimney": 7, "dam_wall_segment": 1, "fuel_farm_tank": 117, "hangar_large": 21, "hangar_small": 1, "monument_tower": 6, "power_plant_hall": 4, "stadium_large": 1, "stadium_small": 3, "water_tower": 4, "worship_spire": 35, "worship_tiered_roof": 1}
+  EGLL: woods 23282 {"forest": 96, "tree": 19855, "tree_row": 599, "wood": 2732}; extras 366 {"atc_radar_dome": 1, "chimney": 9, "container_crane": 1, "dam_wall_segment": 5, "fuel_farm_tank": 105, "hangar_large": 7, "hangar_small": 2, "monument_tower": 19, "oil_tank": 53, "power_plant_hall": 6, "stadium_large": 3, "stadium_small": 14, "water_tower": 4, "wind_turbine_tower_nacelle": 11, "worship_spire": 125, "worship_tiered_roof": 1}
+checks: 20442853 (35 kinds), failures: 0
+RESULT: PASS

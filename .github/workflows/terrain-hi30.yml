@@ -1,0 +1,44 @@
+name: Terrain detail around airports (GLO-30)
+
+# 30 m (near) and 90 m (mid) average-height patches around every large airport for the 3D spot view,
+# from Copernicus GLO-30 (GLO-90 where no GLO-30 tile), into the "terrain-hi30" release.
+# The terrain-dem60 maxima (MORA, TAWS) are not touched. Fixed source data: runs on script changes or by hand.
+on:
+  push:
+    paths:
+      - "tools/terrain/build_hi30.py"
+      - ".github/workflows/terrain-hi30.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: terrain-hi30
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: terrain-hi30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build patches
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet rasterio numpy
+          curl -sfL --retry 5 -o t30.txt https://copernicus-dem-30m.s3.amazonaws.com/tileList.txt
+          curl -sfL --retry 5 -o t90.txt https://copernicus-dem-90m.s3.amazonaws.com/tileList.txt
+          /tmp/venv/bin/python tools/terrain/build_hi30.py app/src/main/assets/airports.csv t30.txt t90.txt out
+      - name: Publish
+        run: |
+          if ! gh release view "$REL" >/dev/null 2>&1; then
+            gh release create "$REL" --prerelease --target "$GITHUB_SHA" --title "Terrain detail around airports (30 m)" \
+              --notes "Average-height terrain patches around every large airport for the 3D view: 1 arc-second (~30 m) near the field, 3 arc-second (~90 m) out to about 14 km. Produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. GLO-90 (WorldDEM-90, same terms) where no GLO-30 tile exists. Not for navigation."
+          fi
+          for F in out/hi30-*.bin; do
+            for i in 1 2 3 4 5; do gh release upload "$REL" "$F" --clobber && break; sleep $((i * 20)); done
+          done
+          # Index last, so a phone never sees offsets into blocks that are not uploaded yet.
+          for i in 1 2 3 4 5; do gh release upload "$REL" out/hi30-index.json --clobber && break; sleep $((i * 20)); done

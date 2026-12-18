@@ -36,6 +36,8 @@ class AirportLayer(private val ctx: Context) {
     /** The bundled CC0 scenery kit: facade textures for walls, models for towers, windsocks and PAPIs. */
     private val kit = SceneryKit(ctx)
     @Volatile private var kitDecoded: SceneryKit.Decoded? = null
+    @Volatile private var readySigns: SceneryKit.Signs? = null
+    @Volatile private var stale = false
     private var kitRequested = false
     private var props: List<AirportMesh.Prop> = emptyList()
     /** Light sprites (x y z r g b a size), alpha scaled by the renderer at night. */
@@ -44,7 +46,23 @@ class AirportLayer(private val ctx: Context) {
     /** Airports drawn (for the attribution / DIAG line). */
     @Volatile var airports: List<String> = emptyList()
         private set
-    val hasGeometry get() = total > 0
+    // Landmarks and trees count too: the scenic flight (no airport in the window) drew nothing (Fold test build 285).
+    val hasGeometry get() = total > 0 || props.isNotEmpty() || kit.hasTrees
+
+    /** Approach-light layouts (assets/scenery/approach_lights.json, from Grok's assets2), read once on the worker. */
+    private val als: Map<String, List<AirportMesh.AlsLight>> by lazy {
+        runCatching {
+            val sys = org.json.JSONObject(ctx.assets.open("scenery/approach_lights.json").bufferedReader().use { it.readText() }).getJSONObject("systems")
+            sys.keys().asSequence().associateWith { id ->
+                val a = sys.getJSONArray(id)
+                (0 until a.length()).map { i ->
+                    val l = a.getJSONArray(i)
+                    AirportMesh.AlsLight(l.getDouble(0), l.getDouble(1), l.getDouble(2),
+                        when (l.getString(3)) { "red" -> 1; "green" -> 2; else -> 0 }, l.getInt(4) >= 0)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
 
     /** GL context (re)created: all GL names are gone. */
     fun glInit() {
@@ -60,6 +78,8 @@ class AirportLayer(private val ctx: Context) {
     fun update(key: Any, lat0: Double, lon0: Double, spanDeg: Double, ground: (Double, Double) -> Double?) {
         kitDecoded?.let { kit.upload(it); kitDecoded = null }
         ready?.let { (k, b) -> if (k === key) { upload(b); builtFor = k }; ready = null }
+        // New landmark tiles arrived: build this window again so they appear.
+        if (stale && !building.get() && ready == null) { stale = false; builtFor = null; requestedFor = null }
         if (key === builtFor || key === requestedFor || !building.compareAndSet(false, true)) return
         requestedFor = key
         val needKit = !kitRequested
@@ -72,10 +92,28 @@ class AirportLayer(private val ctx: Context) {
                 val parts = ArrayList<AirportPart>()
                 for (id in ids) {
                     val g = GroundStore.load(ctx, id) ?: continue
-                    for (f in g.features) if (f.pts.size >= 2) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
+                    // Single nodes too: stands, holding positions and windsocks are OSM nodes.
+                    for (f in g.features) if (f.pts.isNotEmpty()) parts += AirportPart(f.kind, f.pts, f.closed, f.widthM, f.heightM, f.ref)
                 }
                 airports = ids.sorted()
-                val built = AirportMesh.build(parts, lat0, lon0, ground)
+                // Trees, radar domes and tanks around airports saved before they were fetched: add them, then rebuild.
+                GroundStore.ensureExtras(ctx, ids) { stale = true }
+                val apt = AirportMesh.build(parts, lat0, lon0, als, ground)
+                // OSM landmarks around the window (Grok's assets2 landmark kit), fetched in the background.
+                LandmarkStore.prefetch(ctx, lat0, lon0, 30.0) { stale = true }
+                // Landmarks that the airport data already placed (fuel tanks, radar domes) are kept once.
+                val lm = runCatching { LandmarkStore.props(ctx, lat0, lon0, radiusKm.coerceAtMost(60.0), ground) }.getOrDefault(emptyList())
+                    .filter { l -> apt.props.none { it.id == l.id && kotlin.math.hypot(it.x - l.x, it.z - l.z) < 40.0 } }
+                // Trees from the imagery on the phone add to the OSM ones (live Overpass often fails).
+                val satTrees = runCatching {
+                    SatTrees.scatter(ctx, lat0, lon0, 4000.0, parts.filter { it.kind == "runway" && !it.closed }.map { it.pts }, ground,
+                        AirportMesh.MAX_TREES - apt.trees.size)
+                }.getOrDefault(emptyList())
+                val built = AirportMesh.Built(apt.verts, apt.flatVerts, apt.lights + LandmarkStore.lights(lm), apt.runways, apt.buildings, apt.props + lm, apt.signs, apt.trees + satTrees)
+                readySigns = runCatching { kit.buildSigns(built.signs) }.getOrNull()
+                if (BuildConfig.DEBUG) android.util.Log.i("VCSmoke", "scenery ${ids.joinToString(",")}: props ${apt.props.size} " +
+                    apt.props.groupingBy { it.id }.eachCount().entries.joinToString(" ") { "${it.key}=${it.value}" } +
+                    " | landmarks ${lm.size} | signs ${built.signs.size} atlas=${readySigns != null} | trees ${apt.trees.size} osm + ${satTrees.size} imagery")
                 val papis = built.props.filter { it.papiDeg > 0 }
                 AirportGlide.ref = if (papis.isEmpty()) null else { la, lo ->
                     val (x, z) = AirportMesh.localXZ(lat0, lon0, la, lo)
@@ -98,6 +136,8 @@ class AirportLayer(private val ctx: Context) {
         }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         flat = b.flatVerts; total = b.vertexCount; lights = b.lights; props = b.props
+        kit.uploadSigns(readySigns); readySigns = null
+        kit.uploadTrees(b.trees)
     }
 
     /**
@@ -106,7 +146,8 @@ class AirportLayer(private val ctx: Context) {
      */
     fun draw(vp: FloatArray, eye: DoubleArray, fogM: Float, fogCol: FloatArray, light: Float, sun: FloatArray,
              sunCol: FloatArray, nightK: Float) {
-        if (total == 0 || prog == 0) return
+        if (prog == 0) return
+        if (total == 0) { kit.drawProps(props, vp, eye, fogM, fogCol, light, sun, sunCol, nightK); return }
         GLES30.glUseProgram(prog)
         fun u(n: String) = GLES30.glGetUniformLocation(prog, n)
         GLES30.glUniformMatrix4fv(u("uVP"), 1, false, vp, 0)

@@ -190,8 +190,18 @@ fun SettingsScreen(
                         "FIR boundaries: VAT-Spy data project (CC BY-SA 4.0). Airways: AAI eAIP ENR 4.4 (parsed on the phone).\n" +
                         "Traffic replay, typical tracks and as-flown routes: adsb.lol globe history, ODbL 1.0 (adsb.lol). These are paths actually flown, not published procedures or filed flight plans.\n" +
                         "In-flight Wi-Fi flight data: read only from what each airline portal shows passengers for free.\n" +
-                        "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
+                        "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90. Gaps: ETOPO 2022, NOAA NCEI (public domain). Fallback: Open-Meteo elevation API.\n" +
                         "Towns and cities: GeoNames (geonames.org), CC BY 4.0, via all-the-cities (MIT).\n" +
+                        "Airport layouts, taxi routes and 3D airport scenery: contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL). © OpenStreetMap contributors.\n" +
+                        "3D aircraft (generic A320 / 737 class with hinged landing gear): original generic models, CC0 1.0. No airline liveries or brands.\n" +
+                        "Night city lights: NASA Earth Observatory / Black Marble (Suomi NPP VIIRS), 2016 (public domain).\n" +
+                        "Stars: Hoffleit, D. and Warren, W. H. Jr., 1991, The Bright Star Catalogue, 5th Revised Ed. (preliminary); data via NASA HEASARC.\n" +
+                        "Approach-light layouts: typical FAA (Order 6850.2C) and ICAO (Annex 14) systems, drawn per runway size, not surveyed per airport.\n" +
+                        "3D scenery kit (airport props, jet bridges, signs, vehicles, landmarks, clouds, moon, star map, terrain detail textures): original work, CC0 1.0.\n" +
+                        "Sign lettering: Barlow SemiBold, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1.\n" +
+                        "Landmarks, trees and woods (OSM scenery extras, OSM data of 7 Dec 2026), airport ground files and corrected runway data: contains information from OpenStreetMap, which is made available here under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. © OpenStreetMap contributors. The extras database and the tools that build it are in the app's GitHub repository (release osm-extras). Runway table: OurAirports (public domain) corrected with OpenStreetMap data (ODbL).\n" +
+                        "Runway threshold elevations (marked ~ where the AIP gives none): produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.\n" +
+                        "Terrain detail classes follow the ESA WorldCover 2021 legend (Product User Manual v2.0, CC BY 4.0); no WorldCover data is used.\n" +
                         "Map rendering: MapLibre Native (BSD 2-Clause).\n" +
                         "Offline basemap: Protomaps (BSD), map data © OpenStreetMap contributors (ODbL).\n" +
                         "Map labels: Noto Sans (SIL Open Font License).\n" +
@@ -205,7 +215,7 @@ fun SettingsScreen(
                 AvButton(if (oflOpen) "HIDE FONT LICENCES" else "FONT LICENCES (OFL 1.1)") { oflOpen = !oflOpen }
                 if (oflOpen) {
                     val text = androidx.compose.runtime.remember {
-                        listOf("OFL-B612Mono.txt", "OFL-Inter.txt", "OFL-Sora.txt").joinToString("\n\n────────\n\n") { f ->
+                        listOf("OFL-B612Mono.txt", "OFL-Inter.txt", "OFL-Sora.txt", "OFL-Barlow.txt").joinToString("\n\n────────\n\n") { f ->
                             runCatching { ctxLic.assets.open("licences/$f").bufferedReader().use { it.readText() } }.getOrDefault("$f missing")
                         }
                     }

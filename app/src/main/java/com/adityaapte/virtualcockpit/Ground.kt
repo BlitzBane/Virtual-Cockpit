@@ -81,8 +81,161 @@ object GroundStore {
     fun has(ctx: Context, icao: String) = file(ctx, icao).isFile
     fun sizeBytes(ctx: Context, icao: String) = file(ctx, icao).takeIf { it.isFile }?.length() ?: 0L
 
-    /** Downloads the aeroway data within about 4 km of the airport reference point. */
+    /**
+     * Grok's assets2 airport ground files (OSM planet 7 Dec 2026, clipped to the aerodrome, 6,338 airports) from the
+     * release assets2-data: ground_<first char>.zip holds ground/<c>/<KEY>.geojson.gz. The zip is cached; the
+     * airport's GeoJSON is converted to the Overpass layout [load] reads. False when the airport is not in it.
+     */
+    private fun fetchPack(ctx: Context, icao: String, lat: Double, lon: Double): Boolean = runCatching {
+        val key = icao.uppercase(); val c = key.first()   // release assets are ground_V.zip, entries ground/V/…
+        val zip = File(ctx.filesDir, "assets2/ground_$c.zip")
+        if (!zip.isFile) {
+            zip.parentFile?.mkdirs()
+            val conn = URL("https://github.com/BlitzBane/Virtual-Cockpit/releases/download/assets2-data/ground_$c.zip").openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000; conn.readTimeout = 30_000
+            try {
+                if (conn.responseCode != 200) return false
+                val tmp = File(zip.path + ".part")
+                conn.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                tmp.renameTo(zip)
+            } finally { conn.disconnect() }
+        }
+        val gj = java.util.zip.ZipFile(zip).use { z ->
+            val e = z.getEntry("ground/$c/$key.geojson.gz") ?: return false
+            java.util.zip.GZIPInputStream(z.getInputStream(e)).bufferedReader().use { it.readText() }
+        }
+        val feats = JSONObject(gj).getJSONArray("features")
+        val els = JSONArray()
+        fun pts(a: JSONArray) = JSONArray().also { g -> for (i in 0 until a.length()) a.getJSONArray(i).let { p -> g.put(JSONObject().put("lon", p.getDouble(0)).put("lat", p.getDouble(1))) } }
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i)
+            val tags = JSONObject(f.getJSONObject("properties").toString()).apply { remove("id") }
+            val g = f.optJSONObject("geometry") ?: continue
+            val co = g.getJSONArray("coordinates")
+            when (g.getString("type")) {
+                "Point" -> els.put(JSONObject().put("type", "node").put("lon", co.getDouble(0)).put("lat", co.getDouble(1)).put("tags", tags))
+                "LineString" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co)).put("tags", tags))
+                "Polygon" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(0))).put("tags", tags))
+                "MultiPolygon" -> for (k in 0 until co.length()) els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(k).getJSONArray(0))).put("tags", tags))
+            }
+        }
+        if (els.length() == 0) return false
+        val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("src", "assets2")
+            .put("osm", JSONObject().put("elements", els))
+        file(ctx, icao).writeText(wrapped.toString())
+        true
+    }.getOrElse { android.util.Log.w("GroundStore", "assets2 ground $icao", it); false }
+
+    /** Downloads the aeroway data: Grok's prepared OSM file first, else Overpass within about 4 km of the airport. */
     fun fetch(ctx: Context, icao: String, lat: Double, lon: Double) {
+        if (!fetchPack(ctx, icao, lat, lon)) fetchOverpass(ctx, icao, lat, lon)
+        runCatching { android.util.Log.i("VCSmoke", "ground extras $icao: " + fetchExtras(ctx, icao)) }
+        // The airport's landmark tile (osm-extras) goes in the Flight Pack too, for offline use.
+        runCatching { OsmExtras.tile(ctx, OsmExtras.tileKey(lat, lon)) }
+    }
+
+    /** True once [fetchExtras] has run for this airport (trees, radar domes, tanks merged into its file). */
+    fun hasExtras(ctx: Context, icao: String) = runCatching {
+        file(ctx, icao).bufferedReader().use { r -> CharArray(512).let { b -> String(b, 0, maxOf(0, r.read(b))) } }.contains("\"extras2\":true")   // 2: woods from osm-extras
+    }.getOrDefault(true)
+
+    /**
+     * Scenery extras around a saved airport (trees, woods, radar domes, storage tanks) from Overpass, merged into
+     * its file; the prepared ground files hold only aeroways and buildings. One short try per server, best effort:
+     * the file is marked done either way unless every server failed.
+     */
+    fun fetchExtras(ctx: Context, icao: String): String {
+        val f = file(ctx, icao); if (!f.isFile) return "no file"
+        val root = JSONObject(f.readText())
+        val lat = root.getDouble("lat"); val lon = root.getDouble("lon")
+        fun save() {
+            // "extras" up front, where hasExtras reads the header.
+            val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras2", true)
+            for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras", "extras2")) out.put(k, root.get(k))
+            f.writeText(out.toString())
+        }
+        // Grok's prebuilt woods (release osm-extras) first; live Overpass only when the release cannot be reached.
+        val pre = runCatching { OsmExtras.woods(ctx, icao) }
+        if (pre.isSuccess) {
+            val els = root.getJSONObject("osm").getJSONArray("elements")
+            val n = pre.getOrNull()?.let { woodsToElements(JSONObject(it), els) } ?: 0
+            save()
+            return "+$n woods (osm-extras)"
+        }
+        val d = 0.04
+        val bb = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
+        val q = "[out:json][timeout:25];(node[\"natural\"=\"tree\"]($bb);way[\"natural\"=\"wood\"]($bb);" +
+            "way[\"landuse\"~\"^(forest|orchard)$\"]($bb);nwr[\"man_made\"~\"^(radar|storage_tank)$\"]($bb);" +
+            "nwr[\"tower:type\"=\"radar\"]($bb););out geom;"
+        var why = ""
+        for (server in SERVERS) {
+            val conn = (URL(server).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 15_000; readTimeout = 60_000
+                setRequestProperty("User-Agent", "VirtualCockpit/2 (Android flight companion)")
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            val kill = DEADLINE.schedule({ conn.disconnect() }, 70L, java.util.concurrent.TimeUnit.SECONDS)
+            try {
+                conn.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
+                val code = conn.responseCode
+                if (code !in 200..299) { why += " ${URL(server).host}:$code"; continue }
+                val add = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("elements")
+                val els = root.getJSONObject("osm").getJSONArray("elements")
+                for (i in 0 until add.length()) {
+                    // Way geometry stays inline (out geom); relations (rare for woods) are skipped.
+                    val e = add.getJSONObject(i)
+                    if (e.optString("type") != "relation") els.put(e)
+                }
+                save()
+                return "+${add.length()} elements (Overpass)"
+            } catch (e: Exception) { why += " ${URL(server).host}:${e.javaClass.simpleName}"
+            } finally { kill.cancel(false); conn.disconnect() }
+        }
+        return "failed (${pre.exceptionOrNull()?.javaClass?.simpleName})$why"
+    }
+
+    /** Woods GeoJSON (kind wood|forest|tree_row|tree) as Overpass-style elements that [load] reads. */
+    private fun woodsToElements(gj: JSONObject, els: JSONArray): Int {
+        val feats = gj.optJSONArray("features") ?: return 0
+        fun pts(a: JSONArray) = JSONArray().also { g -> for (i in 0 until a.length()) a.getJSONArray(i).let { p -> g.put(JSONObject().put("lon", p.getDouble(0)).put("lat", p.getDouble(1))) } }
+        var n = 0
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i)
+            val kind = f.optJSONObject("properties")?.optString("kind") ?: continue
+            val g = f.optJSONObject("geometry") ?: continue
+            val co = g.getJSONArray("coordinates")
+            val tags = JSONObject().put("natural", if (kind == "forest") "wood" else kind)
+            when (g.getString("type")) {
+                "Point" -> els.put(JSONObject().put("type", "node").put("lon", co.getDouble(0)).put("lat", co.getDouble(1)).put("tags", tags))
+                "LineString" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co)).put("tags", tags))
+                "Polygon" -> els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(0))).put("tags", tags))
+                "MultiPolygon" -> for (k in 0 until co.length()) els.put(JSONObject().put("type", "way").put("geometry", pts(co.getJSONArray(k).getJSONArray(0))).put("tags", tags))
+                else -> continue
+            }
+            n++
+        }
+        return n
+    }
+
+    private val extrasBusy = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Background [fetchExtras] for saved airports that lack them (files saved before build 285); [onDone] after each. */
+    fun ensureExtras(ctx: Context, ids: List<String>, onDone: () -> Unit) {
+        val todo = ids.filter { !hasExtras(ctx, it) && extrasBusy.add(it) }
+        if (todo.isEmpty()) return
+        Thread {
+            for (id in todo) {
+                val r = runCatching { fetchExtras(ctx, id) }.getOrElse { "error ${it.javaClass.simpleName}" }
+                android.util.Log.i("VCSmoke", "ground extras $id: $r")
+                // A failed fetch may try again in 3 minutes (servers busy), not only after a restart.
+                if (r.startsWith("failed") || r.startsWith("error")) Thread.sleep(180_000)
+                extrasBusy.remove(id)
+                onDone()
+            }
+        }.apply { isDaemon = true; name = "ground-extras" }.start()
+    }
+
+    private fun fetchOverpass(ctx: Context, icao: String, lat: Double, lon: Double) {
         val d = 0.04
         val bbox = "${lat - d},${lon - d * 1.2},${lat + d},${lon + d * 1.2}"
         val base = "[out:json][timeout:30];(way[\"aeroway\"]($bbox);relation[\"aeroway\"]($bbox);way[\"building\"=\"terminal\"]($bbox);" +
@@ -161,7 +314,15 @@ object GroundStore {
             val kind = tags.optString("aeroway").ifBlank { when {
                 bld == "terminal" -> "terminal"
                 bld == "control_tower" || (tags.optString("man_made") == "tower" && tags.optString("service") == "aircraft_control") -> "tower"
+                // Kit models for the 3D airport: radar domes, fuel tanks, hangars, cargo sheds, trees.
+                tags.optString("man_made") == "radar" || tags.optString("tower:type") == "radar" -> "radar"
+                bld == "storage_tank" || tags.optString("man_made") == "storage_tank" -> "storage_tank"
+                bld == "hangar" -> "hangar"
+                bld == "warehouse" || (bld.isNotBlank() && tags.optString("name").contains("cargo", true)) -> "cargo"
                 bld.isNotBlank() && bld != "no" -> "building"
+                tags.optString("natural") == "tree" -> "tree"
+                tags.optString("natural") == "tree_row" -> "tree_row"
+                tags.optString("natural") == "wood" || tags.optString("landuse") in setOf("forest", "orchard") -> "wood"
                 else -> ""
             } }
             if (kind.isBlank()) continue
@@ -221,7 +382,7 @@ fun GroundPane(nav: NavData, airports: List<Pair<String, Pair<Double, Double>>>,
     val id = loaded
     if (id == null || (data == null && aip == null)) {
         Text(
-            if (airports.isEmpty()) "Select a flight in Plan and download its flight pack."
+            if (airports.isEmpty()) "No flight set up yet. Set up a flight and download its Flight Pack."
             else "Nothing saved for ${airports.joinToString { it.first }}. Download the flight pack in Plan.",
             color = Av.dim, fontSize = AvType.lg, modifier = modifier.background(Av.bg).padding(14.dp)
         )

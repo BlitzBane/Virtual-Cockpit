@@ -9,7 +9,8 @@ import java.io.File
  * The aircraft trail drawn on the map. It is fed from the app root for every GPS fix, so it keeps
  * growing while another pane is shown and survives a pane switch or a process restart (Aditya, 15 Dec:
  * "if we switch tabs and return to the map the trail is lost"). A trail older than [MAX_GAP_MS]
- * (a new flight) starts fresh.
+ * (a new flight) starts fresh, and so does a different flight plan ([onRoute]), taxiing out again after parking
+ * at a stand (RouteController) and "Clear trail" in the map ⋯ menu.
  */
 object TrailStore {
     private const val MAX_POINTS = 3000
@@ -59,4 +60,17 @@ object TrailStore {
     }
 
     fun clear(ctx: Context) { _points.value = emptyList(); runCatching { file(ctx).delete() } }
+
+    /**
+     * Activating a different flight plan (other departure or destination) starts a fresh trail. The plan key is
+     * kept on disk, so reopening the app on the same plan keeps the trail (Aditya 16 Dec: when does it reset?).
+     */
+    fun onRoute(ctx: Context, key: String?) {
+        if (key == null) return
+        val prefs = ctx.getSharedPreferences("trail", Context.MODE_PRIVATE)
+        val old = prefs.getString("route", null)
+        if (old == key) return
+        if (old != null) clear(ctx)
+        prefs.edit().putString("route", key).apply()
+    }
 }

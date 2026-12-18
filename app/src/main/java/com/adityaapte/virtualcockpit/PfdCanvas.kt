@@ -204,8 +204,9 @@ private fun three(d: Double): String = (((d.roundToInt() % 360) + 360) % 360).le
 private fun DrawScope.drawPfd(nav: NavData, route: RouteInfo?, paint: Paint, hits: PfdHits, inset: HsiInset?) {
     drawRect(Dark, Offset.Zero, size)
     // Keep the instrument's proportions: a wide tabletop pane gets a centred PFD instead of a
-    // stretched one, and a very tall pane does not spread the tapes and arc apart.
-    val W = min(size.width, size.height * 1.3f)
+    // stretched one, and a very tall pane does not spread the tapes and arc apart. Up to 1.6:1 fills the pane
+    // (1.3 letterboxed a quad pane on the unfolded Fold, build 271); the sizes follow the height (u) anyway.
+    val W = min(size.width, size.height * 1.6f)
     val H = min(size.height, W * 1.8f)
     val ox = (size.width - W) / 2f
     val oy = 0f // top-aligned: the top strip sits right under the annunciators
@@ -290,7 +291,10 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
             }
         }
         // Bank scale.
-        val br = min(W * 0.34f, H * 0.27f)
+        // Keep the 60 deg ticks clear of the altitude tape (the right end ran into it, Fold test build 267):
+        // the tape's left edge, as laid out below, minus a 6 u gap; the tick reaches (br + 14 u) * sin 60.
+        val tapeLeft = W - 6 * u - max(22 * u, W * 0.06f) - max(62 * u, W * 0.17f) - 2 * u
+        val br = min(min(W * 0.34f, H * 0.27f), (tapeLeft - 6 * u - cx) / 0.866f - 14 * u).coerceAtLeast(40 * u)
         for (a in intArrayOf(-60, -45, -30, -20, -10, 10, 20, 30, 45, 60)) {
             val l1 = if (abs(a) % 30 == 0) 14 * u else 8 * u
             val ra = Math.toRadians((a - 90).toDouble())
@@ -305,7 +309,9 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         drawPath(Path().apply {
             moveTo(cx, cy - br); lineTo(cx - 7 * u, cy - br - 11 * u); lineTo(cx + 7 * u, cy - br - 11 * u); close()
         }, Ink)
-        rotate(-r, Offset(cx, cy)) {
+        // Sky pointer (737 and A320): fixed scale, the pointer turns with the horizon, so it sits
+        // left of the zero index in a right bank.
+        rotate(com.adityaapte.virtualcockpit.navmath.PfdGeometry.bankPointerRotationDeg(r.toDouble()).toFloat(), Offset(cx, cy)) {
             val ptr = Path().apply {
                 moveTo(cx, cy - br + 2 * u); lineTo(cx - 8 * u, cy - br + 14 * u); lineTo(cx + 8 * u, cy - br + 14 * u); close()
             }
@@ -334,8 +340,16 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     drawRect(Dark, Offset.Zero, Size(W, top))
     val gs = nav.groundSpeedKt
     val vs = nav.vsiFpm
+    // Same phase as the Glass Deck and the recorder (navmath PhaseMachine, with hysteresis); the local
+    // rules below are only a fallback before the machine has a value.
+    val machine = nav.phase
     val phase = when {
         gs == null -> "NO FIX"
+        machine != null -> when (machine) {
+            com.adityaapte.virtualcockpit.navmath.Phase.PREFLIGHT, com.adityaapte.virtualcockpit.navmath.Phase.TAXI,
+            com.adityaapte.virtualcockpit.navmath.Phase.LANDED, com.adityaapte.virtualcockpit.navmath.Phase.PARKED -> if (nav.landingRoll) "LANDING" else "GROUND"
+            else -> machine.name
+        }
         gs < 40.0 -> "GROUND"
         nav.takeoffRoll -> "TAKEOFF"
         nav.landingRoll -> "LANDING"
@@ -441,14 +455,15 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     if (alt != null && src != AltitudeSource.NONE) {
         val ppf = th / 800f
         clipRect(ax, ty, ax + aw, ty + th) {
-            var k = (floor((alt - 500) / 20) * 20).toInt()
+            // 737: a tick every 100 ft, a number every 200 ft.
+            var k = (floor((alt - 500) / 100) * 100).toInt()
             while (k <= alt + 500) {
                 val y = cy - ((k - alt) * ppf).toFloat()
-                val maj = k % 100 == 0
-                drawLine(Ink, Offset(ax, y), Offset(ax + (if (maj) 12 else 6) * u, y), 1.4f * u)
-                if (maj) text(paint, fmtThousands(k), ax + 15 * u, y + 5 * u, fs * (if (k % 500 == 0) 1.02f else 0.9f),
+                val maj = k % 200 == 0
+                drawLine(Ink, Offset(ax, y), Offset(ax + (if (maj) 12 else 8) * u, y), 1.4f * u)
+                if (maj) text(paint, fmtThousands(k), ax + 15 * u, y + 5 * u, fs * (if (k % 1000 == 0) 1.02f else 0.9f),
                     Ink, Anchor.START)
-                k += 20
+                k += 100
             }
         }
         val bh = 32 * u
@@ -492,21 +507,17 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
     val vsOk = vs != null && src != AltitudeSource.NONE
     drawRoundRect(TapeBg, Offset(vx, ty + th * 0.1f), Size(vw, th * 0.8f), androidx.compose.ui.geometry.CornerRadius(4 * u))
     drawRoundRect(TapeLine, Offset(vx, ty + th * 0.1f), Size(vw, th * 0.8f), androidx.compose.ui.geometry.CornerRadius(4 * u), style = Stroke(u))
-    fun vy(v: Double): Float {
-        val a = min(abs(v), 2000.0)
-        val h = th * 0.38f
-        val k = if (a <= 1000) a / 1000 * 0.6 else 0.6 + (a - 1000) / 1000 * 0.4
-        return (sign(v) * k * h).toFloat()
-    }
-    for (m in intArrayOf(-2000, -1000, -500, 500, 1000, 2000)) {
+    // 737/A320 scale: marks 1, 2 and 6 thousand fpm (was capped at 2,000, so every airliner climb pegged).
+    fun vy(v: Double): Float = (com.adityaapte.virtualcockpit.navmath.PfdGeometry.vsiFraction(v) * th * 0.38f).toFloat()
+    for (m in intArrayOf(-6000, -2000, -1500, -1000, -500, 500, 1000, 1500, 2000, 6000)) {
         val y = cy - vy(m.toDouble())
         drawLine(Ink, Offset(vx, y), Offset(vx + 6 * u, y), 1.2f * u)
-        if (abs(m) >= 1000) text(paint, (abs(m) / 1000).toString(), vx + vw - 3 * u, y + 4 * u, fs * 0.8f,
+        if (abs(m) % 1000 == 0) text(paint, (abs(m) / 1000).toString(), vx + vw - 3 * u, y + 4 * u, fs * 0.8f,
             P.scaleLabel, Anchor.END)
     }
     if (vsOk) {
         drawLine(Green, Offset(vx + vw, cy), Offset(vx + 3 * u, cy - vy(vs!!)), 3 * u)
-        if (abs(vs) > 150) {
+        if (abs(vs) >= com.adityaapte.virtualcockpit.navmath.PfdGeometry.VSI_DIGITS_MIN_FPM) {
             val yy = if (vs > 0) ty + th * 0.1f - 6 * u else ty + th * 0.9f + 15 * u
             text(paint, (((vs / 50).roundToInt()) * 50).toString(), vx + vw / 2, yy, fs * 0.8f, Green)
         }

@@ -368,7 +368,7 @@ fun ChartsPane(airports: List<String>, autoChart: String? = null, nav: com.adity
         if (items.isEmpty()) {
             Text(
                 when {
-                    airports.isEmpty() -> "Select a flight in Plan to see its charts here."
+                    airports.isEmpty() -> "No flight set up yet. Set up a flight to see its charts here."
                     loading -> "Reading saved data for ${apt ?: ""}…"
                     else -> "Nothing saved for ${apt ?: "this airport"}. Download the flight pack in Plan while you have internet."
                 },

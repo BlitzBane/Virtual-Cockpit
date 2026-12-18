@@ -1,0 +1,13 @@
+# osmium tags-filter expressions for OUTPUT 1 (extras). Final kind assignment is in common.py.
+nwr/leisure=stadium
+nwr/building=stadium
+w/bridge:structure=cable-stayed,truss
+nwr/waterway=dam
+nwr/amenity=place_of_worship
+nwr/man_made=tower,chimney,water_tower,storage_tank,lighthouse,crane,radar
+nwr/tower:type=radar
+nwr/power=plant
+nwr/generator:source=wind
+nwr/industrial=port
+nwr/building=hangar
+nwr/aeroway=hangar

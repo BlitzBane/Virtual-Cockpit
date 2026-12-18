@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.adityaapte.virtualcockpit.flightdata.AttitudeMode
 import com.adityaapte.virtualcockpit.flightdata.FlightDataSource
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -51,8 +52,8 @@ fun TabletopControls(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Readouts
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Readouts (a little taller than the key rows: three lines of text)
+        Row(Modifier.fillMaxWidth().weight(1.25f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Readout("GS", nav.groundSpeedKt?.let { "${it.roundToInt()}" }, "KT", Modifier.weight(1f))
             val altUnit = when (nav.altitudeSource) {
                 AltitudeSource.BARO -> "FT BARO"
@@ -115,22 +116,32 @@ fun TabletopControls(
 
 @Composable
 private fun Readout(title: String, value: String?, unit: String, modifier: Modifier, color: Color = Av.green) {
-    Column(
+    // Sized to the tile: in a quad or tabletop pane the fixed display size wrapped "248°" (the ° showed as a stray
+    // glyph under the 2) and pushed the unit line out of the tile (Fold test, build 274).
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier
             .fillMaxHeight()
             .background(Av.panel, RoundedCornerShape(8.dp))
             .border(1.dp, Av.line, RoundedCornerShape(8.dp))
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(title, color = Av.dim, fontSize = AvType.base, fontFamily = Av.mono, maxLines = 1)
-        Text(
-            value ?: "---",
-            color = if (value == null) Av.red else color,
-            fontSize = AvType.displayS, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1
-        )
-        Text(unit, color = Av.dim, fontSize = AvType.md, fontFamily = Av.mono, maxLines = 1)
+        val v = value ?: "---"
+        // Sizes in sp grow with the system font scale: divide it out so three lines always fit the tile height
+        // (the unit line was still cut in the shorter tabletop tiles, Fold test build 275).
+        val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val byWidth = maxWidth.value / (v.length.coerceAtLeast(2) * 0.62f) / fs
+        val byHeight = maxHeight.value * 0.34f / fs
+        val big = minOf(AvType.displayS.value, byWidth, byHeight).coerceAtLeast(9f)
+        val small = minOf(AvType.base.value, maxHeight.value * 0.16f / fs).coerceAtLeast(7f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(title, color = Av.dim, fontSize = small.sp, lineHeight = (small * 1.15f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(v, color = if (value == null) Av.red else color,
+                fontSize = big.sp, lineHeight = (big * 1.1f).sp, fontFamily = Av.mono, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Text(unit, color = Av.dim, fontSize = (small * 0.9f).sp, lineHeight = (small * 1.05f).sp, fontFamily = Av.mono, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }
 
