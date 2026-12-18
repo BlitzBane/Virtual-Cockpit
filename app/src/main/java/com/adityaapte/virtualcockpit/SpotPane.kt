@@ -161,6 +161,7 @@ fun SpotPane(
     val textPx = with(androidx.compose.ui.platform.LocalDensity.current) { 13.sp.toPx() }
     LaunchedEffect(textPx) { renderer.labelTextPx = textPx }
     val cityOn = featureOn(AppFeature.CITY_LABELS)
+    val terrain3d = featureOn(AppFeature.TERRAIN_3D)
     LaunchedEffect(renderer, cityOn) {
         if (!cityOn) { renderer.cityMarks = emptyList(); return@LaunchedEffect }
         val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CityIndex.get(ctx) }
@@ -369,7 +370,8 @@ fun SpotPane(
         }
         val credit = (if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             (if (airports3d) "Airports: © OpenStreetMap contributors (ODbL) · " else "") +
-            "Terrain: Copernicus GLO-90, ETOPO 2022 · generic aircraft model · not for navigation"
+            (if (terrain3d) "Terrain: Copernicus GLO-30/GLO-90, ETOPO 2022" else "Terrain: Copernicus GLO-90, ETOPO 2022") +
+            " · generic aircraft model · not for navigation"
         if (showChrome) Text(credit,
             color = Av.dim.copy(alpha = 0.85f), fontSize = AvType.sm, maxLines = 2,
             // Bottom left, clear of the ☰ pane pill (standard).

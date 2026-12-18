@@ -109,12 +109,20 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     val zoomLevel: Double get() = zoom
 
     // ---------- terrain (built on a worker, uploaded on the GL thread) ----------
-    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, val idx: IntArray,
+    private class TerrainMesh(val lat0: Double, val lon0: Double, val verts: FloatArray, var idx: IntArray,
                               val north: Double, val west: Double, val spanDeg: Double,
                               val h: FloatArray, val n: Int, val step: Double) {
-        /** Ground (metres, sea = 0) under a point; null outside the grid. */
+        /** Detailed patch round an airport (TerrainDetail), drawn over a hole in this mesh: mid (90 m) then near (30 m). */
+        var patchId: String? = null
+        var mid: com.adityaapte.virtualcockpit.navmath.HeightGrid? = null
+        var near: com.adityaapte.virtualcockpit.navmath.HeightGrid? = null
+        /** Vertex and index arrays of the patch meshes (mid first), same layout as [verts]. */
+        var patchMeshes: List<Pair<FloatArray, IntArray>> = emptyList()
+        /** Ground (metres, sea = 0) under a point, from the finest surface drawn there; null outside the grid. */
         fun groundM(lat: Double, lon: Double): Double? =
-            com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
+            near?.takeIf { it.contains(lat, lon) }?.meshHeight(lat, lon)?.let { max(0.0, it) }
+                ?: mid?.takeIf { it.contains(lat, lon) }?.meshHeight(lat, lon)?.let { max(0.0, it) }
+                ?: com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(h, n, north, west, step, lat, lon)
         fun bilinearM(lat: Double, lon: Double): Double? =
             com.adityaapte.virtualcockpit.navmath.SpotGround.sample(h, n, north, west, step, lat, lon)
     }
@@ -155,6 +163,17 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile private var ready: TerrainMesh? = null
     private var mesh: TerrainMesh? = null
     private var tVbo = 0; private var tIbo = 0; private var tCount = 0
+    /** Patch meshes on the GPU (mid, near): vertex buffer, index buffer, index count. */
+    private var pVbo = IntArray(0); private var pIbo = IntArray(0); private var pCount = IntArray(0)
+    /** Detail patch the latest check wants (null = none) and whether a rebuild is due for it. */
+    @Volatile private var wantPatch: String? = null
+    @Volatile private var patchCheckBusy = false
+    private var patchCheckAt = 0L
+    @Volatile private var builtPatch: String? = null
+    private val patchWorker = Executors.newSingleThreadExecutor()
+    /** Detail is on and was tried for the last mesh; for the diagnostics line. */
+    @Volatile var terrainDetail: String? = null
+        private set
     private var gridCenter: Pair<Double, Double>? = null
     private var gridSpan = 0.0
     @Volatile private var atlasRetryAt = Long.MAX_VALUE
@@ -168,8 +187,23 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val c = gridCenter
         // Imagery cells that were missing (still downloading, pack fetched later) are retried every 30 s.
         val retrySat = System.currentTimeMillis() > atlasRetryAt
-        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat) return
+        // Every 3 s (off the GL thread): which airport's detailed terrain, if any, covers the aircraft.
+        val nowMs = System.currentTimeMillis()
+        val detailOn = Features.isOn(AppFeature.TERRAIN_3D)
+        if (nowMs - patchCheckAt > 3_000 && !patchCheckBusy) {
+            patchCheckAt = nowMs; patchCheckBusy = true
+            patchWorker.execute {
+                try {
+                    val id = if (detailOn) TerrainDetail.nearest(ctx, lat, lon) else null
+                    wantPatch = id?.takeIf { TerrainDetail.has(ctx, it) || TerrainDetail.fetch(ctx, it) }
+                } catch (_: Throwable) { } finally { patchCheckBusy = false }
+            }
+        }
+        val patchDue = wantPatch != builtPatch
+        if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat && !patchDue) return
         if (!building.compareAndSet(false, true)) return
+        val patchId = wantPatch
+        val prevWindow = mesh?.let { it.north to it.west }
         val sunAz = pose?.sunAzDeg ?: 315.0; val sunEl = pose?.sunElDeg ?: 45.0
         worker.execute {
             try {
@@ -182,19 +216,81 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val h = raw?.let { com.adityaapte.virtualcockpit.navmath.SpotGround.despike(it, n) }
                 if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
                 val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
+                terrainDetail = runCatching { addPatch(m, patchId, sunAz, sunEl) }.getOrElse { "detail failed: ${it.javaClass.simpleName}" }
+                builtPatch = patchId
                 ready = m
                 gridCenter = lat to lon; gridSpan = span
                 status = ""
-                atlasRetryAt = Long.MAX_VALUE
-                if (Features.isOn(AppFeature.SATELLITE)) readyAtlas = buildAtlas(m)
+                // A rebuild for the detail patch alone keeps the window, so the imagery already on the GPU still fits.
+                val sameWindow = prevWindow != null && abs(prevWindow.first - north) < 1e-9 && abs(prevWindow.second - west) < 1e-9
+                if (Features.isOn(AppFeature.SATELLITE) && (!sameWindow || retrySat || !hasSat)) {
+                    atlasRetryAt = Long.MAX_VALUE
+                    readyAtlas = buildAtlas(m)
+                }
             } catch (e: Throwable) {
                 status = "Terrain failed: ${e.javaClass.simpleName}"
             } finally { building.set(false) }
         }
     }
 
+    /**
+     * Lays the airport's detailed terrain into [m]: GLO-30 heights copied, runways, taxiways and aprons
+     * flattened onto a plane fitted to the ground under them, the mid (90 m) border blended into this mesh
+     * and the near (30 m) border into the mid patch; squares covered by a finer patch are left out of the
+     * coarser index buffer. Returns a line for the diagnostics, null with no patch.
+     */
+    private fun addPatch(m: TerrainMesh, id: String?, sunAz: Double, sunEl: Double): String? {
+        if (id == null) return null
+        val tp = com.adityaapte.virtualcockpit.navmath.TerrainPatch
+        val src = TerrainDetail.load(ctx, id) ?: return "$id: detail not saved"
+        fun copy(g: com.adityaapte.virtualcockpit.navmath.HeightGrid) = com.adityaapte.virtualcockpit.navmath.HeightGrid(g.north, g.west, g.step, g.n, g.h.copyOf())
+        val mid = copy(src.mid); val near = copy(src.near)
+        // The patch must lie inside this mesh's window (it always does unless the aircraft is at the window's edge).
+        val south = m.north - m.spanDeg; val east = m.west + m.spanDeg
+        if (mid.north > m.north || mid.south < south || mid.west < m.west || mid.east > east) return "$id: outside the window"
+        // Paved surfaces from the saved OpenStreetMap layouts (Flight Pack taxi step), for the flattening.
+        var flat = "no layout"
+        runCatching {
+            val lines = ArrayList<Pair<List<Pair<Double, Double>>, Double>>(); val areas = ArrayList<List<Pair<Double, Double>>>()
+            for (gid in GroundStore.savedNear(ctx, src.lat, src.lon, 15.0)) {
+                val g = GroundStore.load(ctx, gid) ?: continue
+                // A closed way is a mapped outline (apron, runway area, terminal, hangar); an open one a centreline with a width.
+                for (f in g.features) {
+                    val half = when (f.kind) { "runway" -> 45.0; "taxiway" -> 23.0; "taxilane" -> 15.0; "apron", "terminal", "hangar", "cargo" -> 0.0; else -> continue } / 2
+                    if (f.closed && f.pts.size >= 4) areas += f.pts
+                    else if (half > 0 && f.pts.size >= 2) lines += f.pts to (f.widthM?.div(2) ?: half)
+                }
+            }
+            val paved = tp.Paved(lines, areas)
+            if (!paved.isEmpty) {
+                val field = tp.PavedField(paved, src.lat, src.lon, 300.0)
+                val plane = tp.fitPlane(near, field, src.lat, src.lon) ?: tp.fitPlane(mid, field, src.lat, src.lon)
+                if (plane != null) {
+                    tp.flatten(near, field, plane); tp.flatten(mid, field, plane)
+                    flat = "flat %.1f m (%d posts)".format(java.util.Locale.US, plane.at(src.lat, src.lon), plane.posts)
+                }
+            }
+        }
+        // Holes: a coarser square is dropped when all its posts lie 4 finer posts inside the finer patch; the finer
+        // patch's border ring, wide enough to cover every square still drawn under it, blends into the coarser surface.
+        val inset = 4.0
+        val midRing = (inset + kotlin.math.ceil(m.step / mid.step) + 2).toInt()
+        val nearRing = (inset + kotlin.math.ceil(mid.step / near.step) + 2).toInt()
+        tp.blendEdge(mid, midRing) { la, lo -> com.adityaapte.virtualcockpit.navmath.SpotGround.meshHeight(m.h, m.n, m.north, m.west, m.step, la, lo) }
+        tp.blendEdge(near, nearRing) { la, lo -> mid.meshHeight(la, lo) }
+        m.idx = tp.indices(m.n, m.north, m.west, m.step) { la, lo -> mid.contains(la, lo, inset) }
+        val midIdx = tp.indices(mid.n, mid.north, mid.west, mid.step) { la, lo -> near.contains(la, lo, inset) }
+        val mm = buildMesh(mid.h, mid.n, mid.north, mid.west, mid.step, m.lat0, m.lon0, sunAz, sunEl, m.north, m.west, m.spanDeg, 1.0f, midIdx, true)
+        val nm = buildMesh(near.h, near.n, near.north, near.west, near.step, m.lat0, m.lon0, sunAz, sunEl, m.north, m.west, m.spanDeg, 1.0f, null, true)
+        m.patchMeshes = listOf(mm.verts to mm.idx, nm.verts to nm.idx)
+        m.mid = mid; m.near = near; m.patchId = id
+        return "$id 30/90 m, $flat"
+    }
+
     private fun buildMesh(h: FloatArray, n: Int, north: Double, west: Double, step: Double, lat0: Double, lon0: Double,
-                          sunAz: Double, sunEl: Double): TerrainMesh {
+                          sunAz: Double, sunEl: Double, uvNorth: Double = north, uvWest: Double = west,
+                          uvSpan: Double = (n - 1) * step, relief: Float = 1.5f, holeIdx: IntArray? = null,
+                          seaZeroOnly: Boolean = false): TerrainMesh {
         val mx = mPerDegLon(lat0)
         val v = FloatArray(n * n * VS)
         val spanDeg = (n - 1) * step
@@ -211,21 +307,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             val i = (r * n + c) * VS
             v[i] = ((lon - lon0) * mx).toFloat(); v[i + 1] = y; v[i + 2] = (-(lat - lat0) * mPerDegLat).toFloat()
             // Normal from neighbours (exaggerated x1.5 so gentle relief still shows).
-            val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * 1.5f / (2 * dx)
-            val nz = (hAt(r - 1, c) - hAt(r + 1, c)) * 1.5f / (2 * dz) * -1f
+            val nx = (hAt(r, c - 1) - hAt(r, c + 1)) * relief / (2 * dx)
+            val nz = (hAt(r - 1, c) - hAt(r + 1, c)) * relief / (2 * dz) * -1f
             val len = sqrt(nx * nx + 1f + nz * nz)
             val shade = (0.45f + 0.65f * max(0f, (nx * lx + ly + nz * lz) / len)).coerceIn(0.35f, 1.15f)
-            val (cr, cg, cb) = if (raw <= 0f) Triple(0.10f, 0.22f, 0.36f) else tint(y)
-            val s = if (raw <= 0f) 1f else shade
+            // GLO-30 patches keep land below sea level (polders, Dead Sea) negative and the sea at exactly 0.
+            val sea = if (seaZeroOnly) raw == 0f else raw <= 0f
+            val (cr, cg, cb) = if (sea) Triple(0.10f, 0.22f, 0.36f) else tint(y)
+            val s = if (sea) 1f else shade
             v[i + 3] = cr * s; v[i + 4] = cg * s; v[i + 5] = cb * s
-            v[i + 6] = (c * step / spanDeg).toFloat(); v[i + 7] = (r * step / spanDeg).toFloat(); v[i + 8] = s
+            v[i + 6] = ((lon - uvWest) / uvSpan).toFloat(); v[i + 7] = ((uvNorth - lat) / uvSpan).toFloat(); v[i + 8] = s
         }
-        val idx = IntArray((n - 1) * (n - 1) * 6)
-        var k = 0
-        for (r in 0 until n - 1) for (c in 0 until n - 1) {
-            val a = r * n + c; val b = a + 1; val d = a + n; val e = d + 1
-            idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e
-        }
+        val idx = holeIdx ?: com.adityaapte.virtualcockpit.navmath.TerrainPatch.indices(n, north, west, step, null)
         return TerrainMesh(lat0, lon0, v, idx, north, west, spanDeg, h, n, step)
     }
 
@@ -445,6 +538,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         clouds.glInit()
         ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
+        pVbo = IntArray(0); pIbo = IntArray(0); pCount = IntArray(0); builtPatch = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
         detTex = 0; det = null; detailKey = null
         nlTex = 0; nl = null; nightKey = null; starTex = 0; starsAsked = false; detTexIds.fill(0); detailTexAsked = false
@@ -686,6 +780,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            drawPatches(true)
             GLES30.glDisableVertexAttribArray(2); GLES30.glDisableVertexAttribArray(3)
             for (u in 5 downTo 2) { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0) }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -712,6 +807,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             GLES30.glDisableVertexAttribArray(1)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, tIbo)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, tCount, GLES30.GL_UNSIGNED_INT, 0)
+            drawPatches(false)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
             GLES30.glColorMask(true, true, true, true)
             val sElA = Math.toRadians(max(night, 8.0)); val sAzA = Math.toRadians(p.sunAzDeg)
@@ -852,6 +948,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         sb.append("\nTERRAIN under eye: bilinear ${f(gEyeBil)} m, mesh triangle ${f(gEyeTri)} m -> eye AGL ${f(gEyeTri?.let { eye[1] - it })} m")
         sb.append("\nMODEL reported ${f(p0.altM)} m (${f(p0.altM * 3.28084)} ft) drawn ${f(p.altM)} m, terrain under model ${f(gModel)} m (tri ${f(m?.let { triHeight(it, p.lat, p.lon) })}), onGround flag ${p0.onGround}")
         sb.append("\nPLANES near ${"%.2f".format(java.util.Locale.US, near)} m far ${far.toInt()} m fov ${f(fov)} view ${width}x$height")
+        sb.append("\nTERRAIN DETAIL ${terrainDetail ?: "none"} (want ${wantPatch ?: "none"})")
         if (m != null) sb.append("\nMESH north ${m.north} west ${m.west} n ${m.n} step ${"%.5f".format(java.util.Locale.US, m.step)} h min ${f(m.h.minOrNull()?.toDouble())} max ${f(m.h.maxOrNull()?.toDouble())} m centre %.4f,%.4f".format(java.util.Locale.US, m.lat0, m.lon0))
         // Where the ground under the model and a point 1 km straight up land on screen (NDC; y>0 = upper half).
         fun ndc(x: Double, y: Double, z: Double): String {
@@ -948,6 +1045,30 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
+    /**
+     * The detail patches over the coarse terrain (program and uniforms already set). Each finer level is pulled
+     * towards the camera with a polygon offset, so it wins where it overlaps the coarser mesh round its hole.
+     */
+    private fun drawPatches(colour: Boolean) {
+        if (pVbo.isEmpty() || !Features.isOn(AppFeature.TERRAIN_3D)) return
+        val st = VS * 4
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        for (i in pVbo.indices) {
+            GLES30.glPolygonOffset(-1f * (i + 1), -4f * (i + 1))
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pVbo[i])
+            GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, st, 0)
+            if (colour) {
+                GLES30.glEnableVertexAttribArray(1); GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, st, 12)
+                GLES30.glEnableVertexAttribArray(2); GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, st, 24)
+                GLES30.glEnableVertexAttribArray(3); GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, st, 32)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pIbo[i])
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, pCount[i], GLES30.GL_UNSIGNED_INT, 0)
+        }
+        GLES30.glPolygonOffset(0f, 0f)
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+    }
+
     private fun uploadTerrain(m: TerrainMesh) {
         if (tVbo == 0) { val b = IntArray(2); GLES30.glGenBuffers(2, b, 0); tVbo = b[0]; tIbo = b[1] }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, tVbo)
@@ -956,6 +1077,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, m.idx.size * 4, ib(m.idx), GLES30.GL_STATIC_DRAW)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         tCount = m.idx.size
+        if (pVbo.isNotEmpty()) { GLES30.glDeleteBuffers(pVbo.size, pVbo, 0); GLES30.glDeleteBuffers(pIbo.size, pIbo, 0) }
+        val pm = m.patchMeshes
+        pVbo = IntArray(pm.size).also { if (it.isNotEmpty()) GLES30.glGenBuffers(it.size, it, 0) }
+        pIbo = IntArray(pm.size).also { if (it.isNotEmpty()) GLES30.glGenBuffers(it.size, it, 0) }
+        pCount = IntArray(pm.size) { pm[it].second.size }
+        for (i in pm.indices) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, pVbo[i])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, pm[i].first.size * 4, fb(pm[i].first), GLES30.GL_STATIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, pIbo[i])
+            GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, pm[i].second.size * 4, ib(pm[i].second), GLES30.GL_STATIC_DRAW)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0); GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         // A new window: the old imagery no longer lines up until its atlas arrives.
         if (mesh == null || abs(mesh!!.north - m.north) > 1e-9 || abs(mesh!!.west - m.west) > 1e-9) hasSat = false
         mesh = m

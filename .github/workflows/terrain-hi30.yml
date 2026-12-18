@@ -27,10 +27,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build patches
         run: |
-          pip install --quiet rasterio numpy
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet rasterio numpy
           curl -sfL --retry 5 -o t30.txt https://copernicus-dem-30m.s3.amazonaws.com/tileList.txt
           curl -sfL --retry 5 -o t90.txt https://copernicus-dem-90m.s3.amazonaws.com/tileList.txt
-          python3 -I tools/terrain/build_hi30.py app/src/main/assets/airports.csv t30.txt t90.txt out
+          /tmp/venv/bin/python tools/terrain/build_hi30.py app/src/main/assets/airports.csv t30.txt t90.txt out
       - name: Publish
         run: |
           if ! gh release view "$REL" >/dev/null 2>&1; then

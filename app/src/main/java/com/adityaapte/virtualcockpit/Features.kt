@@ -66,6 +66,7 @@ enum class AppFeature(val label: String, val channel: String, val fallback: Stri
     SPOT_VIEW("3D spot view of the aircraft over terrain", "Display", "Not shown"),
     AIRPORT_3D("3D airports in the 3D view (runway markings, taxiways, buildings, lights) from saved OpenStreetMap layouts", "Flight Pack", "Terrain only"),
     SATELLITE("Satellite imagery in the 3D view and Flight Pack (Sentinel-2, about 0.3 MB per degree square)", "Flight Pack", "Terrain colours"),
+    TERRAIN_3D("Detailed 3D terrain round large airports in the 3D view (Copernicus GLO-30, about 0.2 MB per airport)", "Flight Pack", "1.85 km terrain"),
     CITY_LABELS("City names in the 3D view and HUD (GeoNames, worldwide, offline)", "Display", "No city names"),
     SKY("Window planetarium: stars, planets and the Moon in the 3D view at night, and a Window sky list in Around", "Display", "Not shown"),
     SAT_PASSES("ISS, bright satellite and Starlink passes (orbits saved with the Flight Pack from CelesTrak)", "Flight Pack", "Not shown"),
