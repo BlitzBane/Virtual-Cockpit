@@ -16,16 +16,18 @@ claude/ branch if you change code; main stays untouched unless I say merge.
 
 ## Where things stand
 
-- Repo: github.com/BlitzBane/Virtual-Cockpit. `main` is at merge commit `9db9314`
-  (PR #9), version 2.20.0, versionCode 69. CI on main is green.
+- Repo: github.com/BlitzBane/Virtual-Cockpit. The release commit on `main` is `5442ddf`
+  (PR #11, the airport-list fix, on top of PR #9), version 2.20.0, versionCode 69. CI on
+  main is green. Later commits on main (such as this note) don't change the app.
 - Play Console shows 2.19.0 (68) live. An internal testing release draft named
   "69 (2.20.0)", with release notes, is open in Aditya's Chrome at the upload step.
-- CI already built the unsigned bundle for this exact commit: GitHub pre-release
-  "Debug build 307 (main)", asset `virtual-cockpit-release-unsigned.aab`
-  (107,159,789 bytes, package `com.adityaapte.virtualcockpit`, versionName 2.20.0,
+- The bundle to sign: GitHub pre-release "Debug build 312 (main)", built from `5442ddf`,
+  asset `virtual-cockpit-release-unsigned.aab` (107,160,419 bytes, SHA-256 starting
+  `de73829951f2b928`, package `com.adityaapte.virtualcockpit`, versionName 2.20.0,
   versionCode 69, unsigned). The same release has `virtual-cockpit-debug.apk`.
+- Do NOT sign the older bundle from "Debug build 307 (main)": it lacks the airport-list fix.
 - Nothing has been tested on the Fold yet. Every check so far was CI (build, navmath tests,
-  emulator launch-and-crash smoke) and Aditya's own installs of debug builds 299 to 304.
+  emulator launch-and-crash smoke) and Aditya's own installs of debug builds 299 to 304 and 310.
 
 ## Branch history
 
@@ -39,6 +41,7 @@ claude/ branch if you change code; main stays untouched unless I say merge.
   now holds everything from td062r.
 - `claude/planetarium-fo-citylabels` (`30dd06e`) is an older, superseded cut of the same
   features taken from the old main. Ignore it.
+- `claude/airport-list-fix` (`ea80477`) merged into main via PR #11 (`5442ddf`).
 - All branches were kept. Other branches (grok/*, forge/*, other claude/project-thread-*)
   belong to other work; leave them alone.
 
@@ -75,6 +78,14 @@ claude/ branch if you change code; main stays untouched unless I say merge.
   applies only in the colour pass (`SpotView.kt`, `drawPatches(colour)`). Aditya confirmed
   runways show over the terrain at VOMM in build 304.
 - FO callouts in demos (`ae13774`).
+- Airport list fix (`ea80477`, PR #11): Brief found no airports ("VOMM: No match", "airport
+  MAA is not in the airport list") on Aditya's debug app. That install went 290 (schema 4)
+  -> 298 (old main, schema 3) -> 299 and later (schema 4). Room's destructive migration
+  emptied the tables, but the "seed_complete_v4" marker from build 290 survived, so the app
+  never reloaded the bundled CSVs. `AirportRepository.ensureSeededFromAssets` now checks the
+  marker against the airport and runway counts and reseeds if they are empty. Aditya
+  confirmed build 310 fixed it. Store users coming from 2.19.0 (68, schema 3) were never
+  affected. If Brief ever finds no airports again, check this first.
 
 ## Known risks
 
@@ -96,8 +107,8 @@ signed with the committed debug key.
 
 Toolchain: JDK 17, Android SDK 36, Gradle wrapper (8.14.3), AGP 8.13.0, Kotlin 2.2.21.
 
-Option A, quickest: download `virtual-cockpit-debug.apk` from the "Debug build 307 (main)"
-pre-release. It was built from `9db9314`.
+Option A, quickest: download `virtual-cockpit-debug.apk` from the "Debug build 312 (main)"
+pre-release. It was built from `5442ddf`.
 
 Option B, local build:
 
@@ -164,6 +175,9 @@ environment variables, or a `.jks` / `.keystore` file Aditya names. Ignore
 `keystore/debug.keystore`; that is the debug key.
 
 Way 1, sign the CI bundle (matches CI exactly):
+
+First check it is the build 312 bundle: `certutil -hashfile virtual-cockpit-release-unsigned.aab SHA256`
+must start with `de73829951f2b928`.
 
 ```
 jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 ^
