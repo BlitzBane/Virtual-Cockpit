@@ -35,7 +35,10 @@ class AirportRepository private constructor(
     private val prefs = context.getSharedPreferences("airport_db", Context.MODE_PRIVATE)
     /** Marker written only after every table is fully seeded; tied to the DB schema version. */
     private val seedKey = "seed_complete_v${AirportDatabase.VERSION}"
-    @Volatile private var seeded = prefs.getBoolean(seedKey, false)
+    // Checked against the tables once per process: the marker alone can outlive the tables. A debug
+    // build with an older schema in between (4 -> 3 -> 4) leaves seed_complete_v4 set while Room's
+    // destructive migration empties every table, and search then finds no airport at all.
+    @Volatile private var seeded = false
 
     /**
      * Builds the airport database from the bundled CSVs. A seed cut short (app killed, phone call)
@@ -46,6 +49,11 @@ class AirportRepository private constructor(
         if (seeded) return@withContext
         seedLock.withLock {
             if (seeded) return@withLock
+            if (prefs.getBoolean(seedKey, false) && dao.countAirports() > 0 && dao.countRunways() > 0) {
+                seeded = true
+                return@withLock
+            }
+            prefs.edit().clear().commit()
             AirportDatabase.get(context).clearAllTables()
             seedAirportsIfNeeded()
             seedRunwaysIfNeeded()
