@@ -102,6 +102,20 @@ object WeatherStore {
         return true
     }
 
+    /**
+     * Fetches the latest METAR of one airport (after landing, for the arrival QNH), keeping its saved TAF.
+     * Call off the main thread; false when offline or no report.
+     */
+    fun fetchMetar(ctx: Context, icao: String): Boolean = runCatching {
+        val id = icao.uppercase()
+        val metar = Weather.latestByStation(get("$AWC/metar?ids=${URLEncoder.encode(id, "UTF-8")}&format=raw&hours=3"), listOf(id))[id]
+            ?: return@runCatching false
+        val old = airport(ctx, id)
+        airportFile(ctx, id).writeText(JSONObject().put("icao", id).put("metar", metar).put("taf", old?.taf)
+            .put("fetchedMs", System.currentTimeMillis()).toString())
+        true
+    }.getOrDefault(false)
+
     fun airport(ctx: Context, icao: String): AirportWx? = runCatching {
         val o = JSONObject(airportFile(ctx, icao).readText())
         AirportWx(o.getString("icao"), o.optString("metar").ifBlank { null }?.takeIf { it != "null" },

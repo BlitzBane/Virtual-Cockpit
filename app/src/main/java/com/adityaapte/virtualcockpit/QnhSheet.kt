@@ -82,6 +82,7 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                     "GPS" -> "auto from GPS"
                     "MANUAL" -> "set by hand"
                     "METAR" -> "from the airport METAR"
+                    "FIELD" -> "from the field elevation"
                     else -> "from last session"
                 } + (nav.qnhSetAtMs?.let { t ->
                     val min = ((android.os.SystemClock.elapsedRealtime() - t) / 60000).toInt()
@@ -89,6 +90,20 @@ fun QnhSheet(nav: NavData, flight: FlightDataSource, onDismiss: () -> Unit) {
                 } ?: ""),
                 color = Av.dim, fontSize = AvType.lg, fontFamily = Av.mono
             )
+
+            // After landing: the QNH is still the departure's. Automatic ones reset by themselves (arrival METAR, field
+            // elevation, GPS); one set by hand waits for this tap.
+            if (nav.qnhStale) {
+                Text(
+                    if (nav.qnhSource == "MANUAL") "Landed: this QNH was set by hand at the departure."
+                    else "Landed: this QNH is the departure's. Waiting for the arrival METAR or a steady barometer at the gate.",
+                    color = Av.amber, fontSize = AvType.base, fontFamily = Av.mono
+                )
+                if (nav.qnhSource == "MANUAL") AvButton("RESET FOR ARRIVAL", color = Av.amber) {
+                    flight.resetQnhForArrival()
+                    message = "QNH will be set from the arrival METAR or the field elevation."
+                }
+            }
 
             Row(
                 Modifier.fillMaxWidth(),

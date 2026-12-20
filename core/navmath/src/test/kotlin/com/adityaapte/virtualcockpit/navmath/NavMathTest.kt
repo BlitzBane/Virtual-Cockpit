@@ -174,14 +174,23 @@ class SelectorTest {
         assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.GPS, null, null))
     }
 
-    @Test fun autoHeadingUsesTrackWhenMoving() {
+    @Test fun headingUsesOnlyTheChosenReference() {
         val s = HeadingSelector()
-        assertEquals(HeadingSource.MAG, s.select(HeadingMode.AUTO, true, true, 5.0))
-        assertEquals(HeadingSource.TRACK, s.select(HeadingMode.AUTO, true, true, 140.0))
-        assertEquals(HeadingSource.TRACK, s.select(HeadingMode.AUTO, true, true, 25.0)) // hysteresis
-        assertEquals(HeadingSource.MAG, s.select(HeadingMode.AUTO, true, true, 15.0))
-        assertEquals(HeadingSource.TRACK, s.select(HeadingMode.AUTO, false, true, 0.0))
-        assertEquals(HeadingSource.NONE, s.select(HeadingMode.MAG, false, true, 0.0))
+        assertEquals(HeadingSource.TRACK, s.select(HeadingMode.TRACK, true, true))
+        assertEquals(HeadingSource.NONE, s.select(HeadingMode.TRACK, true, false)) // never falls back to the compass
+        assertEquals(HeadingSource.MAG, s.select(HeadingMode.MAG, true, true))
+        assertEquals(HeadingSource.NONE, s.select(HeadingMode.MAG, false, true))
+    }
+
+    @Test fun trackHoldKeepsTheLastTaxiTrackWhenStopped() {
+        val h = TrackHold()
+        assertEquals(null, h.update(null, 0.0, null)) // nothing yet at a cold start
+        assertEquals(null, h.update(120.0, 1.5, 2.0)) // too slow
+        assertEquals(287.0, h.update(287.0, 12.0, 1.0))
+        assertEquals(287.0, h.update(40.0, 0.5, 30.0)) // stopped: the noisy track is ignored
+        assertEquals(287.0, h.update(95.0, 8.0, 45.0)) // poor bearing accuracy
+        assertEquals(300.0, h.update(300.0, 8.0, null))
+        h.reset(); assertEquals(null, h.held)
     }
 
     @Test

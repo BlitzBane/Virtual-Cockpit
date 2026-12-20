@@ -98,6 +98,14 @@ class GpsAttitudeEstimator(
      */
     private val gyroBankCapDeg: Double = 4.0,
     private val gyroLeadFraction: Double = 0.75,
+    /**
+     * Let the phone's gyro carry the turn rate between fixes (BLEND). Off by default: the MAA-BOM recording
+     * (19 Dec, phone in tabletop) showed the gyro added most of the roll jitter, with roll changing faster
+     * than 10 deg/s in 1,797 rows against 217 from GPS track alone (Aditya: "all axes GPS driven").
+     */
+    var useGyro: Boolean = false,
+    /** Largest bank shown (deg). An airliner rarely passes 30; GPS track noise gave 55 deg spikes on approach. */
+    private val maxBankDeg: Double = 35.0,
 ) {
     /** True while fast enough for GPS-derived attitude to mean anything. */
     var fastEnough: Boolean = false
@@ -132,16 +140,21 @@ class GpsAttitudeEstimator(
         turnRateDps = null; gyroInUse = false
     }
 
-    /** A GNSS fix. [trackDeg] null when not moving fast enough for a meaningful track. */
-    fun onFix(tS: Double, gsMps: Double, trackDeg: Double?, vsMps: Double?) {
+    /**
+     * A GNSS fix. [trackDeg] null when not moving fast enough for a meaningful track. [trackOk] false when
+     * the fix reports a poor bearing accuracy: the track is skipped (the turn rate keeps its last value).
+     */
+    fun onFix(tS: Double, gsMps: Double, trackDeg: Double?, vsMps: Double?, trackOk: Boolean = true) {
         lastFixS = tS
         speedMps = gsMps
         val wasFast = fastEnough
         fastEnough = if (fastEnough) gsMps >= dropSpeedMps else gsMps >= minSpeedMps
         if (!fastEnough) { pitchLp = null; lastPitchS = null }
         if (fastEnough && !wasFast) trackRate.reset()
-        gpsRateDps = if (trackDeg != null) trackRate.update(trackDeg, tS) else {
-            trackRate.reset(); 0.0
+        gpsRateDps = when {
+            trackDeg == null -> { trackRate.reset(); 0.0 }
+            trackOk -> trackRate.update(trackDeg, tS)
+            else -> gpsRateDps
         }
 
         val gps = gpsRateDps
@@ -150,7 +163,7 @@ class GpsAttitudeEstimator(
             val err = (gps - gyro) - biasDps
             biasDps = (biasDps + biasGain * err).coerceIn(-maxBiasDps, maxBiasDps)
         }
-        if (gyro == null || !gyroAgrees()) turnRateDps = gps
+        if (!useGyro || gyro == null || !gyroAgrees()) { turnRateDps = gps; if (!useGyro) gyroInUse = false }
 
         if (vsMps != null && fastEnough) {
             val target = flightPathAngleDeg(vsMps, gsMps) + bodyAngleDeg
@@ -166,6 +179,7 @@ class GpsAttitudeEstimator(
 
     /** Gyro rotation rate about the world vertical, deg/s, + = right (nose moving clockwise from above). */
     fun onGyro(tS: Double, worldYawRateDps: Double) {
+        if (!useGyro) return
         val prevT = lastGyroS
         val prev = gyroLpDps
         gyroLpDps = if (prev == null || prevT == null || tS - prevT > 1.0) worldYawRateDps else {
@@ -207,7 +221,7 @@ class GpsAttitudeEstimator(
     fun bankDeg(nowS: Double): Double? {
         if (!isValid(nowS)) return null
         val r = turnRateDps ?: return null
-        return coordinatedBankDeg(speedMps, r).coerceIn(-60.0, 60.0)
+        return coordinatedBankDeg(speedMps, r).coerceIn(-maxBankDeg, maxBankDeg)
     }
 
     /** Pitch estimate, degrees, + = nose up. Null when invalid or no vertical speed yet. */

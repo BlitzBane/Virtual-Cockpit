@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -61,7 +62,7 @@ class GpsAttitudeTest {
     }
 
     @Test fun gyroFillsInBetweenFixesAndHandJitterIsRejected() {
-        val e = GpsAttitudeEstimator()
+        val e = GpsAttitudeEstimator(useGyro = true) // BLEND
         val gs = 250 * KT
         val rnd = Random(7)
         var t = 0.0
@@ -103,7 +104,7 @@ class GpsAttitudeTest {
     @Test fun rollInIsFollowedWithinAboutTwoSeconds() {
         // Turn rate ramps 0 -> 2 deg/s over 3 s starting at t=10 (roll-in). With the gyro, the
         // estimate should reach 80 % of the final bank within ~1 s of the roll-in finishing.
-        val e = GpsAttitudeEstimator()
+        val e = GpsAttitudeEstimator(useGyro = true) // BLEND
         val gs = 250 * KT
         var t = 0.0
         var track = 0.0
@@ -147,7 +148,7 @@ class GpsAttitudeTest {
     @Test fun phoneMotionInSteadyCruiseGivesNoFalseBank() {
         // 15 Dec flight: steady cruise at 450 kt, phone moving in the hand (yaw wobble up to ~2.5 deg/s,
         // within the old 3 deg/s agreement window). The old code showed 35-53 deg of bank.
-        val e = GpsAttitudeEstimator()
+        val e = GpsAttitudeEstimator(useGyro = true) // BLEND
         val gs = 450 * KT
         val rnd = Random(3)
         var t = 0.0
@@ -160,5 +161,38 @@ class GpsAttitudeTest {
             t += 0.02
         }
         assertTrue(worst < 8.0, "false bank in steady cruise reached $worst deg")
+    }
+
+    @Test fun phoneMotionIsIgnoredByDefault() {
+        // GPS (default): the gyro never touches the turn rate, so the phone moving gives no bank at all.
+        val e = GpsAttitudeEstimator()
+        val gs = 450 * KT
+        var t = 0.0
+        var worst = 0.0
+        while (t <= 30.0) {
+            if (abs(t - Math.round(t)) < 1e-9) e.onFix(t, gs, 300.0, 0.0)
+            e.onGyro(t, 3.0 * sin(t * 2.0))
+            if (t > 4.0) e.bankDeg(t)?.let { worst = maxOf(worst, abs(it)) }
+            t += 0.02
+        }
+        assertTrue(worst < 0.01, "bank from phone motion: $worst deg")
+        assertFalse(e.gyroInUse)
+    }
+
+    @Test fun bankIsLimitedTo35Degrees() {
+        // A GPS track swinging 6 deg/s at 270 kt is 41 deg of coordinated bank: shown as 35.
+        val e = GpsAttitudeEstimator()
+        val gs = 270 * KT
+        for (i in 0..6) e.onFix(i.toDouble(), gs, wrap360(340.0 + 6.0 * i), 0.0)
+        assertEquals(35.0, e.bankDeg(6.0)!!, 1e-9)
+    }
+
+    @Test fun poorBearingAccuracyFixesAreSkipped() {
+        val e = GpsAttitudeEstimator()
+        val gs = 250 * KT
+        for (i in 0..5) e.onFix(i.toDouble(), gs, 90.0, 0.0)
+        // A wild track with a poor bearing accuracy must not make a turn.
+        e.onFix(6.0, gs, 130.0, 0.0, trackOk = false)
+        assertEquals(0.0, e.bankDeg(6.0)!!, 1e-6)
     }
 }

@@ -2,7 +2,12 @@ package com.adityaapte.virtualcockpit.navmath
 
 enum class AltitudeMode { AUTO, BARO, GPS }
 enum class AltitudeSource { BARO, GPS, NONE }
-enum class HeadingMode { AUTO, MAG, TRACK }
+/**
+ * Heading reference. TRACK (GPS track, the default) or MAG (the phone's compass, only when picked).
+ * AUTO (compass below 30 kt) was removed: the compass in a cabin was 5-14 deg off the track while taxiing at
+ * BOM and jumped 6 deg at the switch (MAA-BOM recording, 19 Dec). A stored AUTO reads as TRACK.
+ */
+enum class HeadingMode { MAG, TRACK }
 enum class HeadingSource { MAG, TRACK, NONE }
 
 /**
@@ -75,35 +80,36 @@ class AltitudeSelector(
     }
 }
 
-/**
- * Picks the direction shown on the HSI.
- *
- * AUTO uses the compass on the ground and at low speed, and GPS track once moving faster than
- * [toTrackKt] (an airliner cabin disturbs the magnetometer, while GPS track is reliable).
- * Drops back to the compass below [toMagKt].
- */
-class HeadingSelector(
-    private val toTrackKt: Double = 30.0,
-    private val toMagKt: Double = 20.0
-) {
+/** Picks the direction shown on the HSI: the chosen reference, or NONE when it is not available. */
+class HeadingSelector {
     var current: HeadingSource = HeadingSource.NONE
         private set
 
-    fun select(mode: HeadingMode, magAvailable: Boolean, trackAvailable: Boolean, gsKt: Double?): HeadingSource {
+    fun select(mode: HeadingMode, magAvailable: Boolean, trackAvailable: Boolean): HeadingSource {
         current = when (mode) {
             HeadingMode.MAG -> if (magAvailable) HeadingSource.MAG else HeadingSource.NONE
             HeadingMode.TRACK -> if (trackAvailable) HeadingSource.TRACK else HeadingSource.NONE
-            HeadingMode.AUTO -> {
-                val speed = gsKt ?: 0.0
-                val wantTrack = if (current == HeadingSource.TRACK) speed >= toMagKt else speed >= toTrackKt
-                when {
-                    wantTrack && trackAvailable -> HeadingSource.TRACK
-                    magAvailable -> HeadingSource.MAG
-                    trackAvailable -> HeadingSource.TRACK
-                    else -> HeadingSource.NONE
-                }
-            }
         }
         return current
+    }
+}
+
+/**
+ * GPS track for the heading display, held when the aircraft is too slow for the track to mean anything
+ * (below [minKt], or a poor bearing accuracy): parked at the gate the last taxi track stays up. Before the
+ * first usable track there is none (TRK ---). [reset] drops it (demo start and stop).
+ */
+class TrackHold(private val minKt: Double = 3.0, private val maxBearingAccDeg: Double = 10.0) {
+    var held: Double? = null
+        private set
+
+    fun reset() { held = null }
+
+    /** [trackDeg] TRUE; returns the track to show (TRUE), or null when none has been usable yet. */
+    fun update(trackDeg: Double?, gsKt: Double?, bearingAccDeg: Double?): Double? {
+        if (trackDeg != null && gsKt != null && gsKt >= minKt && (bearingAccDeg == null || bearingAccDeg <= maxBearingAccDeg)) {
+            held = trackDeg
+        }
+        return held
     }
 }

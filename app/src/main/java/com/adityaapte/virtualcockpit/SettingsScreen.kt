@@ -111,16 +111,16 @@ fun SettingsScreen(
             }
 
             AvCard(title = "INSTRUMENT SOURCES", subtitle = "Where attitude, altitude and heading come from.") {
-                Field("Attitude source", "GPS works out bank and pitch from the flight path (turn rate and climb angle), so it does not matter how you hold the phone: use it as an airline passenger. SENSORS uses the phone's tilt and needs a fixed mount. AUTO uses GPS above 40 kt.") {
-                    AvSegmented(listOf(AttitudeMode.AUTO to "AUTO", AttitudeMode.GPS to "GPS", AttitudeMode.SENSORS to "SENSORS"), nav.attitudeMode) { flight.setAttitudeMode(it) }
+                Field("Attitude source", "GPS works out bank and pitch from the flight path (turn rate and climb angle) only, so it does not matter how you hold or rest the phone: use it as an airline passenger. BLEND adds the phone's gyro between GPS fixes for a quicker roll-in, and needs a fixed mount. SENSORS uses the phone's own tilt and needs a fixed mount.") {
+                    AvSegmented(listOf(AttitudeMode.GPS to "GPS", AttitudeMode.BLEND to "BLEND", AttitudeMode.SENSORS to "SENSORS"), nav.attitudeMode) { chooseAttitude(ctx, flight, it) }
                 }
                 AvDivider()
                 Field("Altitude source", "AUTO uses the barometer while it agrees with GPS, and switches to GPS altitude in a pressurised cabin, where the barometer reads cabin altitude.") {
                     AvSegmented(listOf(AltitudeMode.AUTO to "AUTO", AltitudeMode.BARO to "BARO", AltitudeMode.GPS to "GPS"), nav.altitudeMode) { flight.setAltitudeMode(it) }
                 }
                 AvDivider()
-                Field("Heading reference", "AUTO uses the phone's compass when slow and GPS track above 30 kt. In an airliner the compass is disturbed by the airframe, so GPS track is more reliable in flight.") {
-                    AvSegmented(listOf(HeadingMode.AUTO to "AUTO", HeadingMode.MAG to "COMPASS", HeadingMode.TRACK to "GPS TRK"), nav.headingMode) { flight.setHeadingMode(it) }
+                Field("Heading reference", "GPS TRK shows the GPS track, also while taxiing, and keeps the last track when you stop. COMPASS uses the phone's compass, which an airframe disturbs: use it only with the phone away from metal.") {
+                    AvSegmented(listOf(HeadingMode.TRACK to "GPS TRK", HeadingMode.MAG to "COMPASS"), nav.headingMode) { flight.setHeadingMode(it) }
                 }
                 AvDivider()
                 AvSettingRow("Altimeter (QNH)", subtitle = "${"%.0f".format(nav.qnhHpa)} hPa") {

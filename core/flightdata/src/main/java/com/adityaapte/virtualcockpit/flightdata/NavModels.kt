@@ -11,8 +11,14 @@ enum class MountMode { AUTO, FLAT, UPRIGHT }
 
 enum class NavSource { HDG, GPS }
 
-/** Where the attitude (pitch/bank) comes from. */
-enum class AttitudeMode { AUTO, GPS, SENSORS }
+/**
+ * Where the attitude (pitch/bank) comes from.
+ * GPS (default): turn rate and flight-path angle from GPS only, so how the phone is held never matters.
+ * BLEND: GPS with the phone's gyro filling in between fixes (quicker roll-in; for a phone in a fixed mount).
+ * SENSORS: the phone's own tilt (fixed mount only).
+ * AUTO (GPS above 40 kt, else sensors) was removed; a stored AUTO reads as GPS.
+ */
+enum class AttitudeMode { GPS, BLEND, SENSORS }
 enum class AttitudeSource { GPS, SENSORS, NONE }
 
 data class Waypoint(
@@ -100,8 +106,13 @@ data class NavData(
     val baroAltitudeM: Double? = null,      // altitude for the current QNH
     val qnhHpa: Double = 1013.25,
     val qnhSyncedToGps: Boolean = false,
-    /** Where the QNH came from: "GPS" (auto, from averaged stationary fixes), "MANUAL", or "STORED" (last session). */
+    /**
+     * Where the QNH came from: "GPS" (auto, from averaged stationary fixes), "METAR", "FIELD" (barometer set to
+     * the arrival field elevation), "MANUAL", or "STORED" (last session).
+     */
     val qnhSource: String = "STORED",
+    /** The QNH was set for another airport (the departure) and has not been reset since landing: shown amber. */
+    val qnhStale: Boolean = false,
     /** elapsedRealtime of the last QNH change, ms; null when not set this session. */
     val qnhSetAtMs: Long? = null,
 
@@ -132,13 +143,13 @@ data class NavData(
     val gpsPitchDeg: Double? = null,
     val gpsBankDeg: Double? = null,
     val gpsTurnRateDps: Double? = null,
-    val attitudeMode: AttitudeMode = AttitudeMode.AUTO,
+    val attitudeMode: AttitudeMode = AttitudeMode.GPS,
     val attitudeSource: AttitudeSource = AttitudeSource.NONE,
 
     // ---- Heading ----
     val magHeadingDeg: Double? = null,      // compass, MAGNETIC
     val declinationDeg: Double? = null,     // + east
-    val headingMode: HeadingMode = HeadingMode.AUTO,
+    val headingMode: HeadingMode = HeadingMode.TRACK,
     val headingSource: HeadingSource = HeadingSource.NONE,
     /** Direction shown on the HSI, MAGNETIC (compass heading or GPS track converted). Derived. */
     val displayHeadingMagDeg: Double? = null,

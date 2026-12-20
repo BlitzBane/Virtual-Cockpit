@@ -86,23 +86,10 @@ fun TabletopControls(
                 AltitudeMode.GPS -> AltitudeMode.AUTO
             }
             BigKey("ALT SRC\n${nav.altitudeMode.name}", Modifier.weight(1f), Av.cyan) { flight.setAltitudeMode(nextAlt) }
-            val nextHdg = when (nav.headingMode) {
-                HeadingMode.AUTO -> HeadingMode.MAG
-                HeadingMode.MAG -> HeadingMode.TRACK
-                HeadingMode.TRACK -> HeadingMode.AUTO
-            }
-            val hdgMode = when (nav.headingMode) {
-                HeadingMode.AUTO -> "AUTO"
-                HeadingMode.MAG -> "COMPASS"
-                HeadingMode.TRACK -> "GPS TRK"
-            }
+            val nextHdg = if (nav.headingMode == HeadingMode.TRACK) HeadingMode.MAG else HeadingMode.TRACK
+            val hdgMode = if (nav.headingMode == HeadingMode.MAG) "COMPASS" else "GPS TRK"
             BigKey("HDG REF\n$hdgMode", Modifier.weight(1f), Av.cyan) { flight.setHeadingMode(nextHdg) }
-            val nextAtt = when (nav.attitudeMode) {
-                AttitudeMode.AUTO -> AttitudeMode.GPS
-                AttitudeMode.GPS -> AttitudeMode.SENSORS
-                AttitudeMode.SENSORS -> AttitudeMode.AUTO
-            }
-            BigKey("ATT\n${nav.attitudeMode.name}", Modifier.weight(1f), Av.cyan) { flight.setAttitudeMode(nextAtt) }
+            BigKey("ATT\n${nav.attitudeMode.name}", Modifier.weight(1f), Av.cyan) { chooseAttitude(ctx, flight, nav.attitudeMode.next()) }
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigKey("LEVEL", Modifier.weight(1f), Av.green) { flight.levelNow() }

@@ -74,13 +74,22 @@ class FlightDataSource(context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    // All axes GPS-driven (Aditya, 20 Dec, after MAA-BOM): once per install, attitude goes to GPS and heading to
+    // GPS track, whatever was stored (AUTO no longer exists; a stored compass heading is reset once too).
+    private val axesMigrated = run {
+        if (!prefs.getBoolean(KEY_GPS_AXES, false)) prefs.edit()
+            .putString(KEY_ATT_MODE, AttitudeMode.GPS.name).putString(KEY_HDG_MODE, HeadingMode.TRACK.name)
+            .putBoolean(KEY_GPS_AXES, true).apply()
+        true
+    }
+
     private val _nav = MutableStateFlow(
         NavData(
             qnhHpa = prefs.getFloat(KEY_QNH, STD_PRESSURE_HPA.toFloat()).toDouble(),
             altitudeMode = enumPref(KEY_ALT_MODE, AltitudeMode.AUTO),
-            headingMode = enumPref(KEY_HDG_MODE, HeadingMode.AUTO),
+            headingMode = enumPref(KEY_HDG_MODE, HeadingMode.TRACK),
             mountMode = enumPref(KEY_MOUNT_MODE, MountMode.AUTO),
-            attitudeMode = enumPref(KEY_ATT_MODE, AttitudeMode.AUTO)
+            attitudeMode = enumPref(KEY_ATT_MODE, AttitudeMode.GPS)
         )
     )
     val nav: StateFlow<NavData> = _nav
@@ -118,7 +127,10 @@ class FlightDataSource(context: Context) {
     private val altitudeSelector = AltitudeSelector()
 
     // ---- Airliner (GPS-derived) attitude ----
-    private val gpsAtt = GpsAttitudeEstimator(bodyAngleDeg = prefs.getFloat(KEY_BODY_ANGLE, 2.5f).toDouble())
+    private val gpsAtt = GpsAttitudeEstimator(bodyAngleDeg = prefs.getFloat(KEY_BODY_ANGLE, 2.5f).toDouble()).also {
+        it.useGyro = _nav.value.attitudeMode == AttitudeMode.BLEND
+    }
+    private val trackHold = com.adityaapte.virtualcockpit.navmath.TrackHold()
     private val gnssFixTimes = ArrayDeque<Long>()
 
     // ---- Recorder ----
@@ -271,6 +283,7 @@ class FlightDataSource(context: Context) {
 
     fun setAttitudeMode(mode: AttitudeMode) {
         prefs.edit().putString(KEY_ATT_MODE, mode.name).apply()
+        gpsAtt.useGyro = mode == AttitudeMode.BLEND
         recorder.log("EVT,${FlightRecorder.nowMs()},attitude_mode,${mode.name}")
         publish { it.copy(attitudeMode = mode) }
     }
@@ -411,6 +424,7 @@ class FlightDataSource(context: Context) {
 
     fun setHeadingMode(mode: HeadingMode) {
         prefs.edit().putString(KEY_HDG_MODE, mode.name).apply()
+        recorder.log("EVT,${FlightRecorder.nowMs()},heading_mode,${mode.name}")
         publish { it.copy(headingMode = mode) }
     }
 
@@ -423,7 +437,91 @@ class FlightDataSource(context: Context) {
         baroFilter.reset()
         recorder.log("EVT,${FlightRecorder.nowMs()},qnh,$q")
         qnhSamples.clear()
-        publish { it.copy(qnhHpa = q, qnhSyncedToGps = false, qnhSource = "MANUAL", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
+        markQnhSet()
+        publish { it.copy(qnhHpa = q, qnhSyncedToGps = false, qnhSource = "MANUAL", qnhSetAtMs = android.os.SystemClock.elapsedRealtime(), qnhStale = false) }
+    }
+
+    // ---- QNH after landing (Aditya, MAA-BOM 19 Dec: Chennai's QNH stayed set at BOM, -18 ft on the ground) ----
+    @Volatile private var qnhStaleFlag = false
+    @Volatile private var landedSinceTakeoff = false
+    private var takeoffAtMs: Long? = null
+    private var qnhSetLat: Double? = null
+    private var qnhSetLon: Double? = null
+    private val pressureSteady = com.adityaapte.virtualcockpit.navmath.PressureSteadiness()
+    private var stillSinceMs = 0L
+    private data class Field(val icao: String, val lat: Double, val lon: Double, val elevM: Double, val source: String)
+    @Volatile private var arrivalField: Field? = null
+
+    private fun markQnhSet() {
+        val n = _nav.value
+        qnhSetLat = n.lat; qnhSetLon = n.lon
+        qnhStaleFlag = false
+    }
+
+    /** Phase edges from [derive] (inside the state update: only plain fields change here). */
+    private fun onPhaseChange(prev: com.adityaapte.virtualcockpit.navmath.Phase?, next: com.adityaapte.virtualcockpit.navmath.Phase?, n: NavData) {
+        if (n.isDemo) return
+        val now = SystemClock.elapsedRealtime()
+        when (next) {
+            com.adityaapte.virtualcockpit.navmath.Phase.TAKEOFF -> { takeoffAtMs = now; landedSinceTakeoff = false }
+            com.adityaapte.virtualcockpit.navmath.Phase.LANDED -> {
+                landedSinceTakeoff = true
+                val stale = n.qnhSource == "STORED" || com.adityaapte.virtualcockpit.navmath.ArrivalQnh.fromElsewhere(
+                    n.qnhSetAtMs, takeoffAtMs, qnhSetLat, qnhSetLon, n.lat, n.lon)
+                if (stale && !qnhStaleFlag) {
+                    qnhStaleFlag = true
+                    qnhSamples.clear(); pressureSteady.reset(); stillSinceMs = 0L
+                    recorder.log("EVT,${FlightRecorder.nowMs()},qnh_stale,${n.qnhSource};${"%.2f".format(java.util.Locale.US, n.qnhHpa)}")
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /**
+     * One-tap reset after landing for a QNH set by hand at the departure: it is kept until a new one arrives
+     * (arrival METAR, field elevation or GPS), which may then replace it.
+     */
+    fun resetQnhForArrival() {
+        if (!qnhStaleFlag) return
+        recorder.log("EVT,${FlightRecorder.nowMs()},qnh_reset,arrival")
+        qnhSamples.clear(); pressureSteady.reset(); stillSinceMs = 0L
+        publish { it.copy(qnhSource = "STORED") }
+    }
+
+    /**
+     * The airport the phone is at after landing, with its elevation (AIP or terrain patch), set by the app off the
+     * main thread. Used for the field-elevation QNH while the QNH is stale.
+     */
+    fun setArrivalField(icao: String, lat: Double, lon: Double, elevM: Double, source: String) {
+        val f = Field(icao, lat, lon, elevM, source)
+        if (f != arrivalField) {
+            arrivalField = f
+            recorder.log("EVT,${FlightRecorder.nowMs()},arrival_field,$icao;${"%.1f".format(java.util.Locale.US, elevM)};$source")
+        }
+    }
+
+    /** Once a second: field-elevation QNH while stale, stopped on the ground at the arrival airport, pressure steady. */
+    private fun maybeFieldQnh() {
+        val n = _nav.value
+        if (!qnhStaleFlag || n.isDemo || n.qnhSource == "MANUAL" || DataSources.BARO in disabledSources) return
+        val now = SystemClock.elapsedRealtime()
+        val gs = n.groundSpeedKt
+        val stopped = n.gpsValid && gs != null && gs < 1.0 && n.phase?.airborne != true
+        if (!stopped) { stillSinceMs = 0L; return }
+        if (stillSinceMs == 0L) stillSinceMs = now
+        if (now - stillSinceMs < FIELD_QNH_STILL_MS) return
+        val f = arrivalField ?: return
+        val lat = n.lat ?: return; val lon = n.lon ?: return
+        if (com.adityaapte.virtualcockpit.navmath.distanceNm(lat, lon, f.lat, f.lon) > FIELD_QNH_MAX_NM) return
+        val p = pressureSteady.steadyHpa(SystemClock.elapsedRealtimeNanos() / 1e9) ?: return
+        val q = com.adityaapte.virtualcockpit.navmath.ArrivalQnh.fieldQnhHpa(p, f.elevM)
+        if (!com.adityaapte.virtualcockpit.navmath.ArrivalQnh.acceptable(q, n.qnhHpa, fromMetar = false)) return
+        prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
+        baroFilter.reset()
+        markQnhSet()
+        recorder.log("EVT,${FlightRecorder.nowMs()},qnh_field,${f.icao},${"%.2f".format(java.util.Locale.US, q)},${f.source}")
+        publish { it.copy(qnhHpa = q, qnhSyncedToGps = false, qnhSource = "FIELD", qnhSetAtMs = now, qnhStale = false) }
     }
 
     /**
@@ -440,23 +538,30 @@ class FlightDataSource(context: Context) {
         return true
     }
 
-    /** QNH from the METAR of the airport the phone is at. Never replaces a QNH set by hand or by GPS. */
+    /**
+     * QNH from the METAR of the airport the phone is at. Never replaces a QNH set by hand. Before departure a GPS
+     * QNH wins over it; after landing (QNH stale, set for another airport) it replaces the GPS or field one.
+     */
     fun applyMetarQnh(q: Double, station: String) {
         val n = _nav.value
-        if (n.qnhSource == "MANUAL" || n.qnhSource == "GPS") return
-        if (n.qnhSource == "METAR" && kotlin.math.abs(q - n.qnhHpa) < 0.5) return
+        if (n.qnhSource == "MANUAL") return
+        if (n.qnhSource == "GPS" && !qnhStaleFlag) return
+        if (n.qnhSource == "METAR" && !qnhStaleFlag && kotlin.math.abs(q - n.qnhHpa) < 0.5) return
+        if (!com.adityaapte.virtualcockpit.navmath.ArrivalQnh.acceptable(q, n.qnhHpa, fromMetar = true)) return
         val v = q.coerceIn(900.0, 1100.0)
+        markQnhSet()
         prefs.edit().putFloat(KEY_QNH, v.toFloat()).apply()
         baroFilter.reset()
         recorder.log("EVT,${FlightRecorder.nowMs()},qnh_metar,$station,${"%.1f".format(java.util.Locale.US, v)}")
-        publish { it.copy(qnhHpa = v, qnhSyncedToGps = false, qnhSource = "METAR", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
+        publish { it.copy(qnhHpa = v, qnhSyncedToGps = false, qnhSource = "METAR", qnhSetAtMs = android.os.SystemClock.elapsedRealtime(), qnhStale = false) }
     }
 
     private fun applyGpsQnh(q: Double) {
+        markQnhSet()
         prefs.edit().putFloat(KEY_QNH, q.toFloat()).apply()
         baroFilter.reset()
         recorder.log("EVT,${FlightRecorder.nowMs()},qnh_gps,${"%.2f".format(java.util.Locale.US, q)}")
-        publish { it.copy(qnhHpa = q, qnhSyncedToGps = true, qnhSource = "GPS", qnhSetAtMs = android.os.SystemClock.elapsedRealtime()) }
+        publish { it.copy(qnhHpa = q, qnhSyncedToGps = true, qnhSource = "GPS", qnhSetAtMs = android.os.SystemClock.elapsedRealtime(), qnhStale = false) }
     }
 
     fun calibrateAttitude() {
@@ -496,11 +601,14 @@ class FlightDataSource(context: Context) {
 
     private fun logNav(n: NavData, now: Long) {
         fun f(v: Double?, d: Int = 2) = v?.let { "%.${d}f".format(java.util.Locale.US, it) } ?: ""
+        // What the views draw (smoothed GPS attitude), next to the raw target in pitch/roll.
+        val disp = if (n.attitudeSource == AttitudeSource.GPS) DisplayAttitude.filter.sample(DisplayAttitude.nowS()) else null
         recorder.log(
             "NAV,$now,${n.attitudeSource},${f(n.pitchDeg)},${f(n.rollDeg)},${f(n.sensorPitchDeg)},${f(n.sensorRollDeg)}," +
                 "${f(n.gpsPitchDeg)},${f(n.gpsBankDeg)},${f(n.turnRateDps, 3)},${f(n.gyroTurnRateDps, 3)},${f(n.gpsTurnRateDps, 3)}," +
                 "${f(n.displayHeadingMagDeg, 1)},${n.headingSource},${f(n.indicatedAltitudeFt, 0)},${n.altitudeSource},${f(n.vsiFpm, 0)}," +
-                "${f(n.groundSpeedKt, 1)},${f(n.validTrackDeg, 1)},${f(n.gpsRateHz, 1)},$displayRotation,${n.mountStyle},$tabletop"
+                "${f(n.groundSpeedKt, 1)},${f(n.validTrackDeg, 1)},${f(n.gpsRateHz, 1)},$displayRotation,${n.mountStyle},$tabletop," +
+                "${f(disp?.pitchDeg)},${f(disp?.rollDeg)},${n.attitudeMode},${n.headingMode}"
         )
     }
 
@@ -537,44 +645,50 @@ class FlightDataSource(context: Context) {
         val gsKt = if (gpsValid) n.speedMps?.let { it * MPS_TO_KT } else null
         val decl = n.declinationDeg ?: 0.0
         val magOk = n.magHeadingDeg != null && DataSources.COMPASS !in off
-        val hdgSource = headingSelector.select(n.headingMode, magOk, track != null, gsKt)
+        // GPS track, held when slow (parked at the gate the last taxi track stays up; no compass fallback).
+        val shownTrack = if (gpsValid) trackHold.update(track, gsKt, n.bearingAccuracyDeg) else null
+        val hdgSource = headingSelector.select(n.headingMode, magOk, shownTrack != null)
         val displayHdg = when (hdgSource) {
             HeadingSource.MAG -> n.magHeadingDeg
-            HeadingSource.TRACK -> track?.let { trueToMagnetic(it, decl) }
+            HeadingSource.TRACK -> shownTrack?.let { trueToMagnetic(it, decl) }
             HeadingSource.NONE -> null
         }
 
-        // Attitude: GPS flight path (airliner / hand-held) or phone sensors.
+        // Phase first: the attitude is level on the ground (taxi, take-off roll, landing roll).
         val nowS = SystemClock.elapsedRealtimeNanos() / 1e9
-        val gpsBank = gpsAtt.bankDeg(nowS)
-        val gpsPitch = gpsAtt.pitchDeg(nowS)
-        val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
-        // GPS-first (Aditya, 15 Dec): on the ground (current fix, below the GPS-attitude speed) the aircraft is
-        // level, so show wings level instead of a failed-attitude cross. No fix at all still shows the cross.
-        val gpsGround = gpsValid && !gpsAttOk && (gsKt ?: 0.0) < GROUND_LEVEL_KT && DataSources.GPS_ATTITUDE !in off
-        val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off && !faceDown
-        val attSource = when (n.attitudeMode) {
-            AttitudeMode.GPS -> if (gpsAttOk || gpsGround) AttitudeSource.GPS else AttitudeSource.NONE
-            AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
-            AttitudeMode.AUTO -> when {
-                gpsAttOk && ((gsKt ?: 0.0) >= AUTO_GPS_ATT_KT || !sensorAttOk) -> AttitudeSource.GPS
-                sensorAttOk -> AttitudeSource.SENSORS
-                gpsGround -> AttitudeSource.GPS
-                else -> AttitudeSource.NONE
-            }
-        }
-        val (pitch, roll, turn) = when (attSource) {
-            AttitudeSource.GPS -> if (gpsAttOk) Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
-                else Triple(0.0, 0.0, 0.0)
-            AttitudeSource.SENSORS -> Triple(n.sensorPitchDeg, n.sensorRollDeg, n.gyroTurnRateDps)
-            AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
-        }
-
+        val takeoffRoll = rollTracker.update(nowS, gsKt, vsi, indicatedFt)
         val landingRoll = landingTracker.update(nowS, gsKt, vsi, indicatedFt)
         val dest = n.directTo.to
         val approaching = dest != null && n.lat != null && n.lon != null && gpsValid && (vsi ?: 0.0) < -500.0 &&
             (gsKt ?: 0.0) > 80.0 && com.adityaapte.virtualcockpit.navmath.distanceNm(n.lat, n.lon, dest.lat, dest.lon) < 60.0
+        val prevPhase = phaseMachine.phase
         phaseMachine.update(nowS, gsKt, vsi, indicatedFt, approaching, landingRoll)
+        if (phaseMachine.phase != prevPhase) onPhaseChange(prevPhase, phaseMachine.phase, n)
+
+        // Attitude: GPS flight path (default; BLEND adds the gyro) or phone sensors.
+        val gpsBank = gpsAtt.bankDeg(nowS)
+        val gpsPitch = gpsAtt.pitchDeg(nowS)
+        val gpsAttOk = gpsValid && gpsBank != null && DataSources.GPS_ATTITUDE !in off
+        val phase = phaseMachine.phase
+        // On the ground (current fix) the aircraft is level: below the GPS-attitude speed, on a take-off or landing
+        // roll, or in a ground phase. No fix at all still shows the failed-attitude cross.
+        val gpsGround = gpsValid && DataSources.GPS_ATTITUDE !in off &&
+            (takeoffRoll || landingRoll || (phase != null && !phase.airborne) || (!gpsAttOk && (gsKt ?: 0.0) < GROUND_LEVEL_KT))
+        val sensorAttOk = n.sensorRollDeg != null && DataSources.SENSOR_ATTITUDE !in off && !faceDown
+        val attSource = when (n.attitudeMode) {
+            AttitudeMode.GPS, AttitudeMode.BLEND -> if (gpsAttOk || gpsGround) AttitudeSource.GPS else AttitudeSource.NONE
+            AttitudeMode.SENSORS -> if (sensorAttOk) AttitudeSource.SENSORS else AttitudeSource.NONE
+        }
+        val (pitch, roll, turn) = when (attSource) {
+            AttitudeSource.GPS -> if (gpsGround) Triple(0.0, 0.0, if (gpsAttOk) gpsAtt.turnRateDps else 0.0)
+                else Triple(gpsPitch ?: AIRLINER_BODY_FALLBACK, gpsBank, gpsAtt.turnRateDps)
+            AttitudeSource.SENSORS -> Triple(n.sensorPitchDeg, n.sensorRollDeg, n.gyroTurnRateDps)
+            AttitudeSource.NONE -> Triple(null, null, n.gyroTurnRateDps)
+        }
+        // One smoothed display attitude for every view (DisplayAttitude); the targets here stay raw.
+        if (attSource == AttitudeSource.GPS) DisplayAttitude.filter.setTarget(pitch, roll, nowS)
+        else DisplayAttitude.filter.setTarget(null, null, nowS)
+
         return n.copy(
             pitchDeg = pitch,
             rollDeg = roll,
@@ -588,8 +702,9 @@ class FlightDataSource(context: Context) {
             gpsValid = gpsValid,
             altitudeSource = altSource,
             altitudeHeld = altitudeSelector.holding,
-            takeoffRoll = rollTracker.update(nowS, gsKt, vsi, indicatedFt),
+            takeoffRoll = takeoffRoll,
             landingRoll = landingRoll,
+            qnhStale = qnhStaleFlag,
             phase = phaseMachine.phase,
             indicatedAltitudeFt = indicatedFt,
             vsiFpm = vsi,
@@ -605,6 +720,7 @@ class FlightDataSource(context: Context) {
             while (isActive) {
                 delay(1000)
                 publish { it }
+                maybeFieldQnh()
                 // Auto-stop only on evidence of being slow: CURRENT GNSS fixes below 30 kt for 15 min. Lost
                 // or poor GPS after take-off (cabin, phone face down) never ends the flight's recording
                 // (the 12 Dec outbound recording split 1.5 min after take-off).
@@ -630,6 +746,7 @@ class FlightDataSource(context: Context) {
     /** DEMO values must not leak into real flight state (altitude hold, cabin latch, phase trackers) or back. */
     private fun resetDerived() {
         altitudeSelector.reset(); rollTracker.reset(); landingTracker.reset(); phaseMachine.reset()
+        trackHold.reset(); DisplayAttitude.filter.reset()
     }
 
     private fun onLocation(loc: Location, fromGnss: Boolean) {
@@ -652,7 +769,9 @@ class FlightDataSource(context: Context) {
             val spd = if (loc.hasSpeed()) loc.speed.toDouble() else null
             if (spd != null) {
                 val trk = if (loc.hasBearing() && spd > MIN_TRACK_SPEED_MPS * 5) loc.bearing.toDouble() else null
-                gpsAtt.onFix(loc.elapsedRealtimeNanos / 1e9, spd, trk, if (msl != null) gpsFilter.rateMps else null)
+                val bAcc = if (loc.hasBearingAccuracy()) loc.bearingAccuracyDegrees.toDouble() else null
+                gpsAtt.onFix(loc.elapsedRealtimeNanos / 1e9, spd, trk, if (msl != null) gpsFilter.rateMps else null,
+                    trackOk = bAcc == null || bAcc <= MAX_ATT_BEARING_ACC_DEG)
                 // Take-off / landing marks in the log (event time = start of the confirming run).
                 phaseDetector.onFix(loc.time, loc.latitude, loc.longitude, spd * 1.943844)?.let { m ->
                     recorder.log("EVT,${FlightRecorder.nowMs()},${m.event.name.lowercase()}," +
@@ -738,7 +857,10 @@ class FlightDataSource(context: Context) {
         while (qnhSamples.size > AUTO_QNH_SAMPLES) qnhSamples.removeFirst()
         if (qnhSamples.size < AUTO_QNH_SAMPLES) return
         val q = qnhSamples.sorted()[qnhSamples.size / 2].coerceIn(900.0, 1100.0)
-        if (n.qnhSource != "GPS" || kotlin.math.abs(q - n.qnhHpa) >= AUTO_QNH_RESYNC_HPA) applyGpsQnh(q)
+        // After landing the arrival METAR and the field elevation beat GPS (GPS MSL read ~10 m low at BOM).
+        if (landedSinceTakeoff && !qnhStaleFlag && (n.qnhSource == "METAR" || n.qnhSource == "FIELD")) return
+        if (qnhStaleFlag && !com.adityaapte.virtualcockpit.navmath.ArrivalQnh.acceptable(q, n.qnhHpa, fromMetar = false)) return
+        if (qnhStaleFlag || n.qnhSource != "GPS" || kotlin.math.abs(q - n.qnhHpa) >= AUTO_QNH_RESYNC_HPA) applyGpsQnh(q)
     }
     private val qnhSamples = ArrayDeque<Double>()
 
@@ -1059,6 +1181,7 @@ class FlightDataSource(context: Context) {
         pressureListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val hpa = event.values[0].toDouble()
+                pressureSteady.add(event.timestamp / 1e9, hpa)
                 if (recorder.isRecording) recorder.log("PRS,${event.timestamp / 1_000_000},${event.values[0]}")
                 val altM = baroAltitudeM(hpa, _nav.value.qnhHpa)
                 baroFilter.update(altM, event.timestamp / 1e9)
@@ -1472,7 +1595,10 @@ class FlightDataSource(context: Context) {
         private const val KEY_AUTO_REC = "auto_record"
         private const val KEY_REC_ACTIVE = "recording_active"
         private const val BG_ROUTE_KEEP_MS = 30 * 60_000L
-        private const val AUTO_GPS_ATT_KT = 40.0
+        private const val MAX_ATT_BEARING_ACC_DEG = 5.0
+        private const val FIELD_QNH_STILL_MS = 30_000L
+        private const val FIELD_QNH_MAX_NM = 3.0
+        private const val KEY_GPS_AXES = "gps_axes_v1"
         private const val AIRLINER_BODY_FALLBACK = 2.5
         private const val AUTO_REC_MPS = 15.4          // 30 kt
         private const val AUTO_STOP_SLOW_MS = 15 * 60_000L
