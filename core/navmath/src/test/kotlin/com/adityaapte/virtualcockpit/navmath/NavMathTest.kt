@@ -174,6 +174,27 @@ class SelectorTest {
         assertEquals(AltitudeSource.NONE, s.select(AltitudeMode.GPS, null, null))
     }
 
+    @Test fun autoAltitudeTakesGpsFrom60KtOnTheTakeoffRoll() {
+        val s = AltitudeSelector()
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 30.0, 40.0, 20.0))
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 30.0, 40.0, 59.0))
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 30.0, 40.0, 60.0)) // barometers agree, speed rules
+        assertEquals(AltitudeSource.GPS, s.select(AltitudeMode.AUTO, 30.0, 40.0, 55.0)) // hysteresis band
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.AUTO, 30.0, 40.0, 45.0)) // landing rollout
+        assertEquals(AltitudeSource.BARO, s.select(AltitudeMode.BARO, 30.0, 40.0, 200.0)) // forced BARO stays
+    }
+
+    @Test fun altitudeBlendEasesOntoTheNewSource() {
+        val b = AltitudeBlend(blendS = 4.0)
+        assertEquals(100.0, b.update(0.0, AltitudeSource.BARO, 100.0, 0.0).first!!, 1e-9)
+        // Switch to GPS reading 300 ft: starts at the shown 100 ft, half way after 2 s, on GPS after 4 s.
+        assertEquals(100.0, b.update(1.0, AltitudeSource.GPS, 300.0, 2000.0).first!!, 1e-9)
+        assertEquals(200.0, b.update(3.0, AltitudeSource.GPS, 300.0, 2000.0).first!!, 1e-9)
+        assertEquals(300.0, b.update(5.0, AltitudeSource.GPS, 300.0, 2000.0).first!!, 1e-9)
+        assertEquals(350.0, b.update(6.0, AltitudeSource.GPS, 350.0, 2000.0).first!!, 1e-9)
+        assertEquals(null, b.update(7.0, AltitudeSource.NONE, null, null).first)
+    }
+
     @Test fun headingUsesOnlyTheChosenReference() {
         val s = HeadingSelector()
         assertEquals(HeadingSource.TRACK, s.select(HeadingMode.TRACK, true, true))

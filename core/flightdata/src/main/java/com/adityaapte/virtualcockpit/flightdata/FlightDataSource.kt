@@ -125,6 +125,7 @@ class FlightDataSource(context: Context) {
     private val gpsFilter = VerticalFilter(timeConstantS = 2.5)
     private val headingSmoother = AngleSmoother(timeConstantS = 0.4)
     private val altitudeSelector = AltitudeSelector()
+    private val altitudeBlend = com.adityaapte.virtualcockpit.navmath.AltitudeBlend()
 
     // ---- Airliner (GPS-derived) attitude ----
     private val gpsAtt = GpsAttitudeEstimator(bodyAngleDeg = prefs.getFloat(KEY_BODY_ANGLE, 2.5f).toDouble()).also {
@@ -633,16 +634,18 @@ class FlightDataSource(context: Context) {
         val off = disabledSources
         val baroFt = if (DataSources.BARO in off) null else n.baroAltitudeM?.let { it * M_TO_FT }
 
-        val altSource = altitudeSelector.select(n.altitudeMode, baroFt, gpsAltFt)
-        val (indicatedFt, vsi) = when (altSource) {
+        val track = if (gpsValid) n.trackDeg else null
+        val gsKt = if (gpsValid) n.speedMps?.let { it * MPS_TO_KT } else null
+
+        // AUTO: GPS from 60 kt on the take-off roll (the cabin barometer lags the climb); every switch blends.
+        val altSource = altitudeSelector.select(n.altitudeMode, baroFt, gpsAltFt, gsKt)
+        val (rawFt, rawVsi) = when (altSource) {
             AltitudeSource.BARO -> baroFt to n.baroVsiFpm
             // GPS lost in a pressurised cabin: last GPS altitude held (VSI unknown), shown amber as GPS HOLD.
             AltitudeSource.GPS -> if (altitudeSelector.holding) altitudeSelector.lastGpsFt to null else gpsAltFt to n.gpsVsiFpm
             AltitudeSource.NONE -> null to null
         }
-
-        val track = if (gpsValid) n.trackDeg else null
-        val gsKt = if (gpsValid) n.speedMps?.let { it * MPS_TO_KT } else null
+        val (indicatedFt, vsi) = altitudeBlend.update(SystemClock.elapsedRealtimeNanos() / 1e9, altSource, rawFt, rawVsi)
         val decl = n.declinationDeg ?: 0.0
         val magOk = n.magHeadingDeg != null && DataSources.COMPASS !in off
         // GPS track, held when slow (parked at the gate the last taxi track stays up; no compass fallback).
@@ -745,7 +748,7 @@ class FlightDataSource(context: Context) {
 
     /** DEMO values must not leak into real flight state (altitude hold, cabin latch, phase trackers) or back. */
     private fun resetDerived() {
-        altitudeSelector.reset(); rollTracker.reset(); landingTracker.reset(); phaseMachine.reset()
+        altitudeSelector.reset(); altitudeBlend.reset(); rollTracker.reset(); landingTracker.reset(); phaseMachine.reset()
         trackHold.reset(); DisplayAttitude.filter.reset()
     }
 

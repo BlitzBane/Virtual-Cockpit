@@ -16,11 +16,20 @@ enum class HeadingSource { MAG, TRACK, NONE }
  * AUTO prefers the barometer (smooth, fast) while it agrees with GPS. In a pressurised
  * cabin the barometer reads cabin altitude, so once it drifts more than [switchToGpsFt]
  * away from GPS the selector moves to GPS, and only returns when they agree within [switchToBaroFt].
+ * AUTO also moves to GPS as soon as the ground speed reaches [gpsAboveKt] (take-off roll), and only gives
+ * the speed rule up below [baroBelowKt]: the cabin barometer lags the climb, so the 400 ft rule kept BARO
+ * well into the climb and the aircraft drew on the runway while airborne, then jumped (Aditya, 21 Dec).
  */
 class AltitudeSelector(
     private val switchToGpsFt: Double = 400.0,
-    private val switchToBaroFt: Double = 200.0
+    private val switchToBaroFt: Double = 200.0,
+    private val gpsAboveKt: Double = 60.0,
+    private val baroBelowKt: Double = 50.0
 ) {
+    /** Ground speed at or above [gpsAboveKt] seen, and not yet back below [baroBelowKt]. */
+    var fast = false
+        private set
+
     var current: AltitudeSource = AltitudeSource.NONE
         private set
 
@@ -45,9 +54,10 @@ class AltitudeSelector(
      * against the real barometer set the latch, and the last demo altitude was then "held" with no fix
      * (HUD showed ALT 500 GPS on the bench, Fold test build 240).
      */
-    fun reset() { pressurised = false; lastGpsFt = null; holding = false; current = AltitudeSource.NONE }
+    fun reset() { pressurised = false; lastGpsFt = null; holding = false; fast = false; current = AltitudeSource.NONE }
 
-    fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?): AltitudeSource {
+    fun select(mode: AltitudeMode, baroFt: Double?, gpsFt: Double?, gsKt: Double? = null): AltitudeSource {
+        if (gsKt != null) { if (gsKt >= gpsAboveKt) fast = true else if (gsKt < baroBelowKt) fast = false }
         if (gpsFt != null) {
             lastGpsFt = gpsFt
             if (baroFt != null) {
@@ -66,6 +76,7 @@ class AltitudeSelector(
                 baroFt == null && gpsFt == null -> AltitudeSource.NONE
                 baroFt == null -> AltitudeSource.GPS
                 gpsFt == null -> AltitudeSource.BARO
+                fast -> AltitudeSource.GPS
                 else -> {
                     val diff = kotlin.math.abs(baroFt - gpsFt)
                     when (current) {
@@ -77,6 +88,40 @@ class AltitudeSelector(
             }
         }
         return current
+    }
+}
+
+/**
+ * Smooths a change of altitude source: the shown altitude and VSI start where the old source left them and
+ * ease onto the new source over [blendS] seconds, so the tapes and the 3D aircraft never jump at a switch.
+ */
+class AltitudeBlend(private val blendS: Double = 4.0) {
+    private var source: AltitudeSource? = null
+    private var lastAlt: Double? = null
+    private var lastVsi: Double? = null
+    private var altOffset = 0.0
+    private var vsiOffset = 0.0
+    private var startS = Double.NaN
+
+    fun reset() { source = null; lastAlt = null; lastVsi = null; altOffset = 0.0; vsiOffset = 0.0; startS = Double.NaN }
+
+    /** Returns the (altitude ft, VSI fpm) to show for [src]'s raw values at [nowS]. */
+    fun update(nowS: Double, src: AltitudeSource, altFt: Double?, vsiFpm: Double?): Pair<Double?, Double?> {
+        if (altFt == null) { source = src; lastAlt = null; lastVsi = vsiFpm; startS = Double.NaN; return null to vsiFpm }
+        val prev = source
+        if (prev != null && prev != src && prev != AltitudeSource.NONE && src != AltitudeSource.NONE && lastAlt != null) {
+            // Start from what was shown, including any blend still running.
+            altOffset = lastAlt!! - altFt
+            vsiOffset = if (lastVsi != null && vsiFpm != null) lastVsi!! - vsiFpm else 0.0
+            startS = nowS
+        }
+        source = src
+        val k = if (startS.isNaN()) 0.0 else (1.0 - (nowS - startS) / blendS).coerceIn(0.0, 1.0)
+        if (k == 0.0) startS = Double.NaN
+        val alt = altFt + altOffset * k
+        val vsi = vsiFpm?.let { it + vsiOffset * k }
+        lastAlt = alt; lastVsi = vsi
+        return alt to vsi
     }
 }
 
