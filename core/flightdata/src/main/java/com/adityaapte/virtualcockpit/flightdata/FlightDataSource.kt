@@ -762,7 +762,11 @@ class FlightDataSource(context: Context) {
 
         val fixTimeMs = loc.elapsedRealtimeNanos / 1_000_000L
         val alt = if (loc.hasAltitude()) loc.altitude else null
-        val msl = if (Build.VERSION.SDK_INT >= 34 && loc.hasMslAltitude()) loc.mslAltitudeMeters else null
+        // MSL from the platform (API 34+), else ellipsoid height minus the EGM96 geoid: Android 10-13 have no
+        // MSL altitude, so AUTO never left the cabin barometer there (store review, 21 Dec).
+        val msl = if (Build.VERSION.SDK_INT >= 34 && loc.hasMslAltitude()) loc.mslAltitudeMeters
+            else if (fromGnss && alt != null) com.adityaapte.virtualcockpit.navmath.Geoid.mslFromEllipsoidM(alt, loc.latitude, loc.longitude)
+            else null
         val vAcc = if (loc.hasVerticalAccuracy()) loc.verticalAccuracyMeters.toDouble() else null
 
         if (msl != null) gpsFilter.update(msl, fixTimeMs / 1000.0)
