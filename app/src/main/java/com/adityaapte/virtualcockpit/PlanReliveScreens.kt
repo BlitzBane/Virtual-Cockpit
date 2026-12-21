@@ -173,7 +173,12 @@ internal fun rememberPassScanner(onAdded: (FlightPlan) -> Unit): PassScanner {
         uri ?: return
         sc.scanning = true; sc.msg = null
         scope.launch {
-            when (val r = BoardingPassImport.fromUri(ctx, uri)) {
+            val r = BoardingPassImport.fromUri(ctx, uri)
+            // The camera photo is read once and deleted, so the pass image is never kept (privacy policy).
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { java.io.File(ctx.cacheDir, "scan/boarding_pass.jpg").delete() }
+            }
+            when (r) {
                 is BoardingPassImport.Result.Ok -> {
                     added(r.plans.first())
                     sc.msg = true to ("Added " + r.plans.joinToString(", ") { listOfNotNull(it.flight, it.title).joinToString(" ") } +
@@ -197,7 +202,7 @@ internal fun rememberPassScanner(onAdded: (FlightPlan) -> Unit): PassScanner {
         if (ok) handleScan(photoUri)
         else holder[0]?.msg = false to "Couldn't read the pass: no photo was taken. Fill the frame with the barcode, hold steady, and confirm the photo."
     }
-    // The app declares CAMERA (camera horizon), so Android requires it to be granted before the camera intent too.
+    // The app declares CAMERA (for this boarding-pass photo), so Android requires it to be granted before the camera intent.
     val camPerm = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { ok ->

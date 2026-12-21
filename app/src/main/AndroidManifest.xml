@@ -13,8 +13,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Optional sound-level meter on Stats for nerds (dB only; audio is never recorded or stored). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Camera horizon on Stats for nerds (frames analysed and discarded, never stored). Because CAMERA
-         is declared, the boarding-pass camera intent asks for it first. -->
+    <!-- Boarding-pass photo only (read on the phone, then deleted). Because CAMERA is declared, the
+         camera intent needs it granted first. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- In-flight Wi-Fi: network name for the airline guess. -->

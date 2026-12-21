@@ -176,10 +176,28 @@ fun SettingsScreen(
                 Body(
                     "Speed is GPS ground speed: a phone cannot measure airspeed. Altitude is barometric " +
                         "(set QNH) or GPS above mean sea level, and the PFD always shows which. " +
-                        "Attitude and turn rate come from the phone's motion sensors and depend on how it is mounted."
+                        "Bank and pitch come from the GPS track and climb, so they do not depend on how the phone is held; " +
+                        "phone-sensor attitude is an option in Settings."
                 )
                 AvDivider()
-                Body("Works fully offline in flight mode. Location and sensor data are used only on this device to draw the instruments, and are not sent anywhere.")
+                Body(
+                    "Works fully offline in flight mode. Location and sensor data are used on this device to draw " +
+                        "the instruments, and recordings stay on the phone unless you share them. Some features send a " +
+                        "request to outside services, for example route points to Open-Meteo for winds (the first one " +
+                        "can be your present position); the privacy policy lists them all."
+                )
+                val privacyCtx = LocalContext.current
+                LinkRow("Privacy policy") {
+                    runCatching {
+                        privacyCtx.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(PRIVACY_POLICY_URL))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onFailure {
+                        // No browser: say so instead of failing silently (AGENTS.md rule 3).
+                        android.widget.Toast.makeText(privacyCtx, PRIVACY_POLICY_URL, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
             }
 
             AvCard(title = "LICENCES") {
@@ -244,6 +262,9 @@ private fun Field(title: String, help: String, control: @Composable () -> Unit) 
 
 @Composable
 private fun Hint(t: String) = Text(t, color = Av.dim, style = AvType.caption)
+
+/** Public, versioned privacy policy (also the Play Console privacy policy URL). */
+const val PRIVACY_POLICY_URL = "https://github.com/BlitzBane/Virtual-Cockpit/blob/main/PRIVACY.md"
 
 @Composable
 private fun Body(t: String) = Text(t, color = Av.text, style = AvType.body)
