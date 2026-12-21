@@ -1294,6 +1294,10 @@ class FlightDataSource(context: Context) {
                         verticalAccuracyM = 3.0,
                         accuracyM = 5.0,
                         provider = "demo",
+                        // The demo's own accuracies: a poor bearing accuracy left by the last real (indoor) fix made TrackHold
+                        // reject the demo track, so heading stayed a red X in the scenic and landing demos (Fold test, build 320).
+                        bearingAccuracyDeg = 1.0,
+                        speedAccuracyMps = 0.3,
                         fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
                         gpsVsiFpm = seg.vsFpm,
                         baroAltitudeM = null,
@@ -1411,6 +1415,10 @@ class FlightDataSource(context: Context) {
                         verticalAccuracyM = 3.0,
                         accuracyM = 5.0,
                         provider = "demo",
+                        // The demo's own accuracies: a poor bearing accuracy left by the last real (indoor) fix made TrackHold
+                        // reject the demo track, so heading stayed a red X in the scenic and landing demos (Fold test, build 320).
+                        bearingAccuracyDeg = 1.0,
+                        speedAccuracyMps = 0.3,
                         fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
                         gpsVsiFpm = vsFpm,
                         baroAltitudeM = null,
@@ -1488,6 +1496,10 @@ class FlightDataSource(context: Context) {
                         verticalAccuracyM = 3.0,
                         accuracyM = 5.0,
                         provider = "demo",
+                        // The demo's own accuracies: a poor bearing accuracy left by the last real (indoor) fix made TrackHold
+                        // reject the demo track, so heading stayed a red X in the scenic and landing demos (Fold test, build 320).
+                        bearingAccuracyDeg = 1.0,
+                        speedAccuracyMps = 0.3,
                         fixTimeMs = if (fixDue) nowMs else it.fixTimeMs,
                         gpsVsiFpm = s.vsFpm,
                         baroAltitudeM = null,
