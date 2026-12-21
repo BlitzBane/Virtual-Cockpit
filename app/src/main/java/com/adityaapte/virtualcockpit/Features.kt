@@ -171,3 +171,23 @@ fun FeatureControlPanel(ctx: Context, channels: Map<String, Boolean>) {
             modifier = Modifier.clickable { Features.resetAll(ctx) }.padding(vertical = 8.dp))
     }
 }
+
+/**
+ * Picks the attitude source and switches on the input it needs, so the Settings choice and the Stats for nerds
+ * switches never contradict each other (picking SENSORS with phone-sensor attitude switched off showed the ATT
+ * cross).
+ */
+fun chooseAttitude(ctx: Context, flight: com.adityaapte.virtualcockpit.flightdata.FlightDataSource, mode: com.adityaapte.virtualcockpit.flightdata.AttitudeMode) {
+    when (mode) {
+        com.adityaapte.virtualcockpit.flightdata.AttitudeMode.SENSORS -> if (!Features.isOn(AppFeature.SENSOR_ATTITUDE)) Features.set(ctx, AppFeature.SENSOR_ATTITUDE, true)
+        else -> if (!Features.isOn(AppFeature.GPS_ATTITUDE)) Features.set(ctx, AppFeature.GPS_ATTITUDE, true)
+    }
+    flight.setAttitudeMode(mode)
+}
+
+/** Next attitude source when a key cycles through them: GPS -> BLEND -> SENSORS -> GPS. */
+fun com.adityaapte.virtualcockpit.flightdata.AttitudeMode.next(): com.adityaapte.virtualcockpit.flightdata.AttitudeMode = when (this) {
+    com.adityaapte.virtualcockpit.flightdata.AttitudeMode.GPS -> com.adityaapte.virtualcockpit.flightdata.AttitudeMode.BLEND
+    com.adityaapte.virtualcockpit.flightdata.AttitudeMode.BLEND -> com.adityaapte.virtualcockpit.flightdata.AttitudeMode.SENSORS
+    com.adityaapte.virtualcockpit.flightdata.AttitudeMode.SENSORS -> com.adityaapte.virtualcockpit.flightdata.AttitudeMode.GPS
+}

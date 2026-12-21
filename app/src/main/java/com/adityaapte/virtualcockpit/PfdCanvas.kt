@@ -490,7 +490,8 @@ private fun DrawScope.drawPfdBox(nav: NavData, route: RouteInfo?, paint: Paint, 
         val r = Rect(ax, ty + th + 6 * u, ax + aw, ty + th + 27 * u)
         drawRoundRect(P.qnhBg, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u))
         drawRoundRect(Cyan, r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(3 * u), style = Stroke(u))
-        text(paint, "QNH %.0f".format(nav.qnhHpa), ax + aw / 2, ty + th + 21 * u, fs * 0.95f, Cyan, maxWidth = aw - 6 * u)
+        // Amber after landing while the QNH is still the departure's (tap: QNH sheet with the reset).
+        text(paint, "QNH %.0f".format(nav.qnhHpa), ax + aw / 2, ty + th + 21 * u, fs * 0.95f, if (nav.qnhStale) Amber else Cyan, maxWidth = aw - 6 * u)
         // Generous touch target around the box.
         hits.qnh = Rect(r.left, r.top - 8 * u, r.right, r.bottom + 14 * u)
     } else {

@@ -29,9 +29,11 @@ departure. It is not for navigation, and every screen that shows terrain, proced
    is off, and do not feed it into derived values.
 5. **Raw data lives on Stats for nerds.** Main screens show derived values only. Raw sensor and GNSS
    numbers go on the Stats for nerds pages (`NerdsPane.kt`, `RawDataScreen.kt`).
-6. **GPS-derived by default.** Attitude comes from GPS (track rate and flight-path angle); phone-sensor
-   attitude is off by default (`SENSOR_ATTITUDE`, `defaultOn = false`). Compass heading is for the
-   ground.
+6. **GPS-derived by default, on every axis.** Bank comes from the GPS track rate, pitch from the
+   flight-path angle and heading from the GPS track (held when stopped), with no gyro or compass. Every view
+   draws the one smoothed attitude in `DisplayAttitude` (sampled through `NavSmoother`), never its own.
+   BLEND (gyro between fixes), SENSORS (phone tilt, `SENSOR_ATTITUDE`, `defaultOn = false`) and COMPASS
+   heading are opt-in in Settings.
 7. **Every value names its source.** Instruments never draw from an invalid source; they show a red X
    flag instead.
 8. **No PC or simulator bridge.** The app is phone-only: no SimConnect or desktop companion unless the

@@ -321,7 +321,7 @@ class FlightRecorder(context: Context, private val appVersion: String) {
             "ROT,t_ms,x,y,z,w (rotation vector, magnetometer)",
             "PRS,t_ms,hPa",
             "HNG,t_ms,deg (hinge angle)",
-            "NAV,t_ms,att_src,pitch,roll,sens_pitch,sens_roll,gps_pitch,gps_bank,turn_dps,gyro_turn_dps,gps_turn_dps,hdg_mag,hdg_src,alt_ft,alt_src,vsi_fpm,gs_kt,trk_true,gps_hz,display_rot,mount,tabletop",
+            "NAV,t_ms,att_src,pitch,roll,sens_pitch,sens_roll,gps_pitch,gps_bank,turn_dps,gyro_turn_dps,gps_turn_dps,hdg_mag,hdg_src,alt_ft,alt_src,vsi_fpm,gs_kt,trk_true,gps_hz,display_rot,mount,tabletop,disp_pitch,disp_roll,att_mode,hdg_mode",
             "BAT,t_ms,percent,dropped_lines"
         ).joinToString("\n")
 

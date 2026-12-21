@@ -21,7 +21,8 @@ import kotlin.math.sqrt
  * prediction is blended out over ~0.4 s instead of jumping. Large jumps (a new fix far away, a source
  * switch, a stale fix) snap. Angles blend the short way round (359 -> 0).
  *
- * Only display values change (lat/lon, speed, track, altitude, VSI, HSI heading); recorder and logic keep the raw data.
+ * Only display values change (lat/lon, speed, track, altitude, VSI, HSI heading, and the GPS attitude from
+ * [com.adityaapte.virtualcockpit.flightdata.DisplayAttitude]); recorder and logic keep the raw data.
  */
 class NavSmoother {
     private class Scalar(val tau: Double, val snap: Double, val angle: Boolean = false) {
@@ -61,7 +62,9 @@ class NavSmoother {
     private var eN = 0.0; private var eE = 0.0; private var eT = 0L
     private var shownLat = Double.NaN; private var shownLon = Double.NaN
 
-    fun sample(n: NavData, tMs: Long = SystemClock.elapsedRealtime()): NavData {
+    fun sample(nIn: NavData, tMs: Long = SystemClock.elapsedRealtime()): NavData {
+        // Attitude: the one shared smoothed GPS attitude, so the PFD, HUD and spot view move together (20 Dec).
+        val n = com.adityaapte.virtualcockpit.flightdata.DisplayAttitude.apply(nIn)
         val lat = n.lat; val lon = n.lon
         if (lat == null || lon == null || !n.gpsValid) {
             shownLat = Double.NaN; fixKey = Long.MIN_VALUE

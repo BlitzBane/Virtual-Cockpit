@@ -195,10 +195,12 @@ fun OpticalHudOverlay(
         // Readout drums with tap targets (48 dp+)
         Readout(HudFormat.spd(gs), "GS KT", Modifier.align(Alignment.CenterStart).padding(start = 8.dp), numStyle)
         // A held GPS altitude (no fix in a pressurised cabin) is amber and tagged HOLD, never shown as live.
-        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", if (held) "ALT HOLD" else "QNH ${nav.qnhHpa.roundToInt()}",
+        // After landing a QNH still set for the departure reads "QNH 1015 DEP" in amber until it is reset.
+        Readout(if (altOk) HudFormat.alt(nav.indicatedAltitudeFt) else "✕", if (held) "ALT HOLD" else "QNH ${nav.qnhHpa.roundToInt()}" + if (nav.qnhStale) " DEP" else "",
             Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onAltTap)
-                .semantics { contentDescription = "Altitude, set QNH" }, when { !altOk -> numStyle.copy(color = t.alert); held -> numStyle.copy(color = t.caution); else -> numStyle })
+                .semantics { contentDescription = "Altitude, set QNH" }, when { !altOk -> numStyle.copy(color = t.alert); held -> numStyle.copy(color = t.caution); else -> numStyle },
+            labelColor = if (nav.qnhStale && !held) t.caution else null)
         Readout(if (hdgOk) HudFormat.hdg(nav.displayHeadingMagDeg) else "✕", if (nav.headingSource == HeadingSource.TRACK) "TRK" else "HDG",
             Modifier.align(Alignment.TopCenter).padding(top = 46.dp)
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onHeadingTap)
@@ -216,11 +218,11 @@ fun OpticalHudOverlay(
 }
 
 @Composable
-private fun Readout(value: String, label: String, modifier: Modifier, style: TextStyle) {
+private fun Readout(value: String, label: String, modifier: Modifier, style: TextStyle, labelColor: Color? = null) {
     Column(modifier.glass(GlassShapes.hudBox, GlassElevation.E1).defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
         .padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = style)
-        Text(label, style = GlassType.capsule.copy(fontSize = 9.sp), color = G.t.inkDim)
+        Text(label, style = GlassType.capsule.copy(fontSize = 9.sp), color = labelColor ?: G.t.inkDim)
     }
 }
 

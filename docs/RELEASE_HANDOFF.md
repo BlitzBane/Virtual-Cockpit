@@ -1,4 +1,14 @@
-# Release handoff: Virtual Cockpit 2.20.0 (69)
+# Release handoff: Virtual Cockpit 2.21.0 (70)
+
+> **Update 21 Dec 2026: ship 2.21.0 (70), not 2.20.0 (69).** 69 was never uploaded; Play's newest is
+> 2.19.0 (68) on closed testing. 70 = 2.20.0 plus GPS-only attitude on every axis (bank capped at 35°,
+> one smoothed `DisplayAttitude`), heading from GPS track, and the arrival QNH reset (branch
+> `claude/gps-attitude-qnh`, merged with the version bump). Flown BOM-MAA on 21 Dec. A 58 min red X
+> mid-flight was GPS loss (phone in the seat-back), not a bug; Aditya wants the red X, no sensor
+> fallback in flight. Sign the `virtual-cockpit-release-unsigned.aab` from the "Debug build N (main)"
+> pre-release built from the merge commit (check versionCode 70), not build 312. Closed-test
+> requirements are complete, so "Apply for production" is open in Play Console. The rest of this
+> file still applies; read 69 as 70 and 2.20.0 as 2.21.0.
 
 Written on 18 Dec 2026 for a Claude Code session on Aditya's Windows PC that has not seen the
 earlier work. Read this whole file, then AGENTS.md, CONTRIBUTING.md and README.md, before acting.

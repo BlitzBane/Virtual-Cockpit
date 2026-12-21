@@ -253,12 +253,12 @@ fun PfdControlsSheet(
             val tiles = buildList<Triple<String, Pair<String, Color>, (() -> Unit)?>> {
                 add(Triple("ALTITUDE", (if (baroOn) nav.altitudeMode.name else "GPS") to Av.text,
                     if (baroOn) ({ flight.setAltitudeMode(when (nav.altitudeMode) { AltitudeMode.AUTO -> AltitudeMode.BARO; AltitudeMode.BARO -> AltitudeMode.GPS; AltitudeMode.GPS -> AltitudeMode.AUTO }) }) else null))
-                add(Triple("HEADING", (if (compassOn) when (nav.headingMode) { HeadingMode.AUTO -> "AUTO"; HeadingMode.MAG -> "MAG"; HeadingMode.TRACK -> "TRK" } else "TRK") to Av.text,
-                    if (compassOn) ({ flight.setHeadingMode(when (nav.headingMode) { HeadingMode.AUTO -> HeadingMode.MAG; HeadingMode.MAG -> HeadingMode.TRACK; HeadingMode.TRACK -> HeadingMode.AUTO }) }) else null))
+                add(Triple("HEADING", (if (compassOn && nav.headingMode == HeadingMode.MAG) "MAG" else "TRK") to Av.text,
+                    if (compassOn) ({ flight.setHeadingMode(if (nav.headingMode == HeadingMode.TRACK) HeadingMode.MAG else HeadingMode.TRACK) }) else null))
                 add(Triple("ATTITUDE", when {
-                    gpsAttOn && sensAttOn -> when (nav.attitudeMode) { AttitudeMode.AUTO -> "AUTO"; AttitudeMode.GPS -> "GPS"; AttitudeMode.SENSORS -> "SENSORS" }
-                    gpsAttOn -> "GPS"; sensAttOn -> "SENSORS"; else -> "OFF"
-                } to Av.text, if (gpsAttOn && sensAttOn) ({ flight.setAttitudeMode(when (nav.attitudeMode) { AttitudeMode.AUTO -> AttitudeMode.GPS; AttitudeMode.GPS -> AttitudeMode.SENSORS; AttitudeMode.SENSORS -> AttitudeMode.AUTO }) }) else null))
+                    !gpsAttOn && !sensAttOn -> "OFF"
+                    else -> nav.attitudeMode.name
+                } to Av.text, { chooseAttitude(ctx, flight, nav.attitudeMode.next()) }))
                 add(Triple("LEVEL", "SET ZERO" to Av.green, { flight.levelNow(); onDismiss() }))
                 add(Triple("RECORDER", (if (nav.recording) "● REC" else "OFF") to (if (nav.recording) Av.red else Av.dim),
                     { RecStop.press(ctx, flight) }))
