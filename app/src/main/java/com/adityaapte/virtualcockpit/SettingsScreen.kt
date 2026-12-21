@@ -263,7 +263,6 @@ private fun Field(title: String, help: String, control: @Composable () -> Unit) 
 @Composable
 private fun Hint(t: String) = Text(t, color = Av.dim, style = AvType.caption)
 
-@Composable
 /** Public, versioned privacy policy (also the Play Console privacy policy URL). */
 const val PRIVACY_POLICY_URL = "https://github.com/BlitzBane/Virtual-Cockpit/blob/main/PRIVACY.md"
 
