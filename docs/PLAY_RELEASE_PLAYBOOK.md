@@ -29,6 +29,9 @@ the owner's PC.
       fold/unfold once with the 3D view open.
 - [ ] Run the take-off, scenic and landing demos. Check attitude, heading and altitude, and look
       for red X flags where a source is valid.
+- [ ] Update prompt: `--es vc_shell std --es vc_update available` (or `ready`) shows the banner on the
+      debug build. The real flow needs two Play-signed versions that both contain `AppUpdates.kt`:
+      install the older one from the test track, publish the newer one, then open the app.
 - [ ] Force-stop the test app when done.
 
 ## 3. Sign

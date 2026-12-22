@@ -112,6 +112,7 @@ Offline stores (Flight Pack, Room DB, PMTiles, terrain, sat, kit) ────�
 | NAT tracks | FAA NOTAM feed | Flight Pack | `NatStore.kt` |
 | FIRs | Bundled from VAT-Spy at build time | Assets | `FirStore.kt` |
 | Flight-number routes | Bundled from VRS standing data at build time | Assets | `FlightRoutes.kt` |
+| App updates | Google Play in-app updates (flexible), Play-installed copies only | Play Store | `AppUpdates.kt` |
 | Scenery kit | `assets/kit` in this repo | Assets (`kit/`) | `SceneryKit.kt` |
 
 Network is used before flight or opportunistically. Cleartext HTTP is allowed only for a few in-flight

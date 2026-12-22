@@ -12,6 +12,7 @@ maplibre = "11.13.5"
 coroutines = "1.10.2"
 pdfboxAndroid = "2.0.27.0"
 mlkitBarcode = "17.3.0"
+playAppUpdate = "2.1.0"
 junit = "4.13.2"
 window = "1.4.0"
 
@@ -34,6 +35,7 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 mlkit-barcode = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
+play-app-update = { group = "com.google.android.play", name = "app-update", version.ref = "playAppUpdate" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }

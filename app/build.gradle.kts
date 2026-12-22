@@ -127,4 +127,6 @@ dependencies {
     implementation(libs.pdfbox.android)
     // On-device (bundled) barcode model for boarding passes: works offline, nothing leaves the phone.
     implementation(libs.mlkit.barcode)
+    // Google Play in-app update prompt (AppUpdates.kt).
+    implementation(libs.play.app.update)
 }

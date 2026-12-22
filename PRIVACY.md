@@ -1,5 +1,5 @@
 # Virtual Cockpit Privacy Policy
-Last updated: 21 December 2026
+Last updated: 22 December 2026
 
 Virtual Cockpit is a free Android app that shows flight-style instruments, maps and flight recordings to passengers and aviation enthusiasts. It is for interest and entertainment only, not for navigation.
 
@@ -35,6 +35,7 @@ Each of these receives the request itself, including your IP address, as any web
 - **Aeronautical information websites (such as the FAA and the Airports Authority of India):** airport codes, for published charts and data.
 - **In-flight Wi-Fi portals:** on an aircraft's Wi-Fi, the app may ask the airline's portal for the flight data it shows passengers. The app does not sign in or send your location.
 - **Google ML Kit:** reads boarding-pass barcodes on your phone. Google says this software sends it diagnostic and usage information, such as device model, app version, performance data and an installation identifier. See https://developers.google.com/ml-kit/android-data-disclosure
+- **Google Play:** the app asks the Play Store on your phone whether a newer version is available. Google says this uses device metadata, the app version and the list of installed app modules. See https://developer.android.com/guide/playcore/in-app-updates
 
 Links such as LiveATC open in your browser, and those websites have their own policies.
 

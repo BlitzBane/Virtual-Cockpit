@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.adityaapte.virtualcockpit.allowsUpdateBanner
 import com.adityaapte.virtualcockpit.navForUi
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
@@ -467,6 +468,10 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
             }
             PfdControlsSheet(pfdControls, navUi, flight, onDismiss = { pfdControls = false }, onLock = { pfdControls = false; deck.lock() },
                 onNerds = { pfdControls = false; open(ActiveSheet.Nerds) })
+            com.adityaapte.virtualcockpit.UpdateBanner(
+                allowed = hasPermission && noticeAccepted && !s.locked && s.sheet == ActiveSheet.None && nav.allowsUpdateBanner(),
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
             if (s.locked) LockOverlay(onUnlock = { deck.unlock() })
             if (!noticeAccepted) SafetyNotice(onAccept = {
                 prefs.edit().putBoolean(KEY_NOTICE_ACCEPTED, true).apply()

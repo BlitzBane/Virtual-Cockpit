@@ -150,6 +150,8 @@ fun SettingsScreen(
                 ) { AvSwitch(nav.isDemo, { if (it) flight.startDemo() else flight.stopDemo() }, accent = Av.amber) }
             }
 
+            AvCard(title = "APP UPDATE") { UpdateSettingRow(recording = nav.recording) }
+
             AvCard(title = "OFFLINE MAPS", subtitle = "A low-detail world map is built in. Detailed packs exist for India and the US Northeast; elsewhere the Flight Pack saves a map corridor along the route.") {
                 LinkRow("Offline basemap packs (India, World, US Northeast)") { page = SettingsPage.OFFLINE }
             }
@@ -225,6 +227,7 @@ fun SettingsScreen(
                         "Map labels: Noto Sans (SIL Open Font License).\n" +
                         "Online map tiles (fallback): © CARTO, map data © OpenStreetMap contributors (ODbL).\n" +
                         "Android Jetpack libraries: Apache License 2.0.\n" +
+                        "In-app updates: Google Play Core library (Play Core SDK Terms of Service).\n" +
                         "Fonts: B612 Mono © The B612 Project Authors (Airbus / Intactile DESIGN); Inter © The Inter Project Authors; Sora © The Sora Project Authors. All under the SIL Open Font License 1.1."
                 )
                 // Full OFL texts ship in assets/licences (required by the licence when the fonts are bundled).

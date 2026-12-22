@@ -233,6 +233,10 @@ fun AppRoot(
             }
 
             if (showQnh) QnhSheet(nav = nav, flight = flight, onDismiss = { showQnh = false })
+            UpdateBanner(
+                allowed = hasPermission && noticeAccepted && !locked && !showQnh && nav.allowsUpdateBanner(),
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
             if (locked) LockOverlay(onUnlock = { locked = false })
 
             if (!noticeAccepted) {
