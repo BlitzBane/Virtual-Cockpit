@@ -187,6 +187,8 @@ fun rememberRouteController(flight: FlightDataSource, nav: NavData): RouteContro
 
     // Map trail: fed here (both roots) so it keeps growing while the map pane is not shown.
     LaunchedEffect(Unit) { TrailStore.load(ctx) }
+    // Before the effect that adds points, so a demo's first point already goes to its own trail.
+    LaunchedEffect(nav.isDemo) { TrailStore.setDemo(nav.isDemo) }
     LaunchedEffect(nav.lat, nav.lon, nav.gpsValid) {
         val la = nav.lat; val lo = nav.lon
         if (nav.gpsValid && la != null && lo != null) TrailStore.add(ctx, la, lo)
