@@ -39,12 +39,15 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var flight: FlightDataSource
     private var hasPermission by mutableStateOf(false)
+    private var askedLocationMs = 0L
 
     private val requestPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             hasPermission = flight.hasLocationPermission()
             // Refused and no longer explainable: Android will not show the prompt again.
             LocationAccess.blocked = !hasPermission && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            // Answered without a prompt on screen: go to Android's settings now, instead of asking for a second tap.
+            if (LocationAccess.blocked && android.os.SystemClock.uptimeMillis() - askedLocationMs < 500) LocationAccess.openAppSettings(this)
             if (hasPermission) flight.start()
         }
 
@@ -114,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askForLocation() {
         if (LocationAccess.blocked) { LocationAccess.openAppSettings(this); return }
+        askedLocationMs = android.os.SystemClock.uptimeMillis()
         requestPermissions.launch(
             buildList {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)

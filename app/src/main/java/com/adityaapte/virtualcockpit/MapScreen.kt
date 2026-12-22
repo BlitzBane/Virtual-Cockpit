@@ -54,6 +54,8 @@ import kotlin.math.*
 
 
 private const val WORLD_ZOOM = 1.5
+/** How long after the last touch a zoom still counts as the user's (double-tap and pinch run on after it). */
+private const val USER_ZOOM_MS = 1500L
 private const val AIRCRAFT_ICON_ID = "aircraft_icon"
 private const val AIRCRAFT_SRC_ID = "aircraft_src"
 private const val AIRCRAFT_LAYER_ID = "aircraft_layer"
@@ -155,6 +157,12 @@ fun MapScreen(
     // this target, so an interrupted animation still ends at the requested zoom.
     var targetZoom by remember { mutableStateOf<Double?>(null) }
     var pinching by remember { mutableStateOf(false) }
+    // Last touch on the map (uptime ms). A double tap or a pinch goes on zooming after the finger lifts: until it
+    // settles, its zoom becomes the target and the follow camera waits. It used to pull a double-tap zoom back to
+    // the old target within seconds (Fold test, build 366). MapLibre's own "moved by gesture" event can't be used:
+    // it is not sent while the follow camera is moving.
+    val lastTouch = remember { java.util.concurrent.atomic.AtomicLong(-USER_ZOOM_MS) }
+    fun userZooming() = android.os.SystemClock.uptimeMillis() - lastTouch.get() < USER_ZOOM_MS
     // The world view is up because no position was known. The first position zooms in to the aircraft. A tall screen
     // shows the world above WORLD_ZOOM, so the camera's zoom can't tell (Fold test, build 364).
     var worldView by remember { mutableStateOf(nav.lat == null || nav.lon == null) }
@@ -187,6 +195,8 @@ fun MapScreen(
             if (didInit) return@LaunchedEffect
             didInit = true
 
+            // Only notes the time; the map still handles the touch.
+            mapView.setOnTouchListener { _, _ -> lastTouch.set(android.os.SystemClock.uptimeMillis()); false }
             mapView.getMapAsync { map ->
                 mapLibre = map
                 mapRef.value = map
@@ -214,7 +224,10 @@ fun MapScreen(
                     }
                     override fun onMoveEnd(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
                 })
-                map.addOnCameraMoveListener { zoomUi = map.cameraPosition.zoom }
+                map.addOnCameraMoveListener {
+                    zoomUi = map.cameraPosition.zoom
+                    if (!worldView && userZooming()) targetZoom = map.cameraPosition.zoom
+                }
                 map.addOnScaleListener(object : MapLibreMap.OnScaleListener {
                     override fun onScaleBegin(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) { pinching = true }
                     override fun onScale(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) {}
@@ -338,7 +351,7 @@ fun MapScreen(
                     }
                 )
 
-                if (follow) {
+                if (follow && !userZooming()) {
                     val tz = if (worldView) leaveWorldView() else targetZoom
                     map.easeCamera(
                         if (tz != null && !pinching) CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), tz)
