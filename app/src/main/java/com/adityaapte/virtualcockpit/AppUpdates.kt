@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.adityaapte.virtualcockpit.flightdata.NavData
@@ -227,7 +228,7 @@ fun UpdateBanner(allowed: Boolean, modifier: Modifier = Modifier) {
             .widthIn(max = 420.dp)
             .fillMaxWidth()
             // Glass Deck panels are translucent: an opaque base keeps the text readable over chips and scenery.
-            .background(Av.bg.copy(alpha = 1f), shape)
+            .background(if (LocalAvColors.current.isLight) Color.White else Color.Black, shape)
             .background(Av.panel, shape)
             .border(1.dp, Av.cyan.copy(alpha = 0.7f), shape)
             .padding(horizontal = AvSpace.lg, vertical = AvSpace.sm)
