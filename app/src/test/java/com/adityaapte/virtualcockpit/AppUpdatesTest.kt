@@ -21,6 +21,12 @@ class AppUpdatesTest {
         assertEquals(UpdateState.Ready, updateStateOf(avail, InstallStatus.DOWNLOADED, 73))
     }
 
+    @Test fun sideloadedCopyIsNotCalledUpToDate() {
+        assertEquals(UpdateState.NotFromPlay, UpdateState.UpToDate.orNotFromPlay(installedByPlay = false))
+        assertEquals(UpdateState.UpToDate, UpdateState.UpToDate.orNotFromPlay(installedByPlay = true))
+        assertEquals(UpdateState.Available(73), UpdateState.Available(73).orNotFromPlay(installedByPlay = false))
+    }
+
     @Test fun bannerStaysAwayInFlight() {
         assertTrue(updateBannerAllowed(recording = false, demo = false, airborne = false, groundSpeedKt = null))
         assertTrue(updateBannerAllowed(recording = false, demo = false, airborne = false, groundSpeedKt = 5.0))

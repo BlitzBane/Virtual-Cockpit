@@ -66,6 +66,18 @@ internal fun updateStateOf(availability: Int, installStatus: Int, versionCode: I
     else -> UpdateState.Unknown
 }
 
+/** Play answers "no update" for a sideloaded copy it doesn't track (Fold test build 349): don't call that the latest version. */
+internal fun UpdateState.orNotFromPlay(installedByPlay: Boolean): UpdateState =
+    if (this == UpdateState.UpToDate && !installedByPlay) UpdateState.NotFromPlay else this
+
+@Suppress("DEPRECATION")
+private fun installedByPlay(ctx: Context): Boolean = runCatching {
+    val pm = ctx.packageManager
+    val by = if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(ctx.packageName).installingPackageName
+    else pm.getInstallerPackageName(ctx.packageName)
+    by == "com.android.vending"
+}.getOrDefault(false)
+
 internal fun percentOf(done: Long, total: Long): Int? =
     if (total <= 0L) null else (done * 100 / total).toInt().coerceIn(0, 100)
 
@@ -131,6 +143,7 @@ object AppUpdates {
         val m = manager ?: return
         m.appUpdateInfo.addOnSuccessListener { info ->
             val next = updateStateOf(info.updateAvailability(), info.installStatus(), info.availableVersionCode())
+                .orNotFromPlay(installedByPlay(app))
             if (next is UpdateState.Available) {
                 lastAvailable = next
                 val p = prefs(app)
