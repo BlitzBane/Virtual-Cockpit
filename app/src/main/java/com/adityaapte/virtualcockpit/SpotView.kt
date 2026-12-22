@@ -578,7 +578,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         val (sky, horizon) = skyColours(night)
         GLES30.glClearColor(horizon[0], horizon[1], horizon[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        if (p0 == null) { status = "Waiting for a position (GPS, DEMO or LIVE TRACK)."; labels = emptyList(); return }
+        if (p0 == null) { status = NO_POSITION; labels = emptyList(); return }
         // Never below the ground: baro/ADS-B altitude on the runway can read hundreds of feet low
         // (no QNH), and the phone indoors can read below field elevation. On the ground = sits on it.
         // A bundled studio model brings its own wheel height (metadata ground plane); else the procedural one.
@@ -1464,6 +1464,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         /** Terrain height (m) as the 3D view last drew it, for the APPROACH DEMO's glide path; null before any mesh. */
         @Volatile var drawnGround: ((Double, Double) -> Double?)? = null
         private const val RETRY_MS = 20_000L
+        private const val NO_POSITION = "No position yet. The view starts with the first GPS fix, or with a demo."
         /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
         private const val VS = 9
         private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE

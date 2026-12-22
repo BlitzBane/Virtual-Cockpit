@@ -309,7 +309,7 @@ object FlightPackDownloader {
                     set(key, St.RUNNING, if (attempt == 0) null else "Retry $attempt of ${BACKOFF_MS.size}")
                     val r = runCatching { runStep(app, plan, key) { msg -> set(key, St.RUNNING, msg) } }
                     if (r.isSuccess) { val (st, d) = r.getOrThrow(); set(key, st, d); break }
-                    val err = r.exceptionOrNull()?.message ?: "failed"
+                    val err = r.exceptionOrNull()?.plainMessage() ?: "Failed"
                     if (attempt >= BACKOFF_MS.size) { set(key, St.FAILED, err); break }
                     set(key, St.RUNNING, "Failed ($err). Retrying in ${BACKOFF_MS[attempt] / 1000} s")
                     delay(BACKOFF_MS[attempt])

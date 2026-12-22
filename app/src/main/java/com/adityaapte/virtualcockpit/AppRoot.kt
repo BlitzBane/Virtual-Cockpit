@@ -561,20 +561,3 @@ internal fun SafetyNotice(onAccept: () -> Unit) {
         }
     }
 }
-
-@Composable
-internal fun PermissionGate(onRequestPermission: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Location permission is required.", color = Av.text)
-        Text(
-            "Grant it once, then the app works offline in flight mode.",
-            color = Av.dim,
-            fontSize = AvType.base
-        )
-        AvButton("GRANT LOCATION PERMISSION", onClick = onRequestPermission)
-    }
-}

@@ -155,6 +155,14 @@ fun MapScreen(
     // this target, so an interrupted animation still ends at the requested zoom.
     var targetZoom by remember { mutableStateOf<Double?>(null) }
     var pinching by remember { mutableStateOf(false) }
+    // The world view is up because no position was known. The first position zooms in to the aircraft. A tall screen
+    // shows the world above WORLD_ZOOM, so the camera's zoom can't tell (Fold test, build 364).
+    var worldView by remember { mutableStateOf(nav.lat == null || nav.lon == null) }
+    fun leaveWorldView(): Double {
+        worldView = false
+        return (targetZoom?.takeIf { it > 3.0 } ?: 6.5).also { targetZoom = it }
+    }
+    val navForStyle by androidx.compose.runtime.rememberUpdatedState(nav)
 
 
 
@@ -190,7 +198,7 @@ fun MapScreen(
                     map.moveCamera(CameraUpdateFactory.zoomTo(z.toDouble())); targetZoom = z.toDouble()
                 }
                 // The world view before the first fix is not a zoom the user chose.
-                map.addOnCameraIdleListener { if (map.cameraPosition.zoom > WORLD_ZOOM + 0.1) uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
+                map.addOnCameraIdleListener { if (!worldView) uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
 
                 // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
                 // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
@@ -242,12 +250,13 @@ fun MapScreen(
                             scope = scope,
                             map = map,
                             style = style,
-                            nav = nav,
+                            nav = navForStyle,
                             repo = repo,
                             airportsJobState = { airportsJob },
                             setAirportsJobState = { airportsJob = it },
                             setStyleReady = { styleReady = it }
                         )
+                        worldView = navForStyle.lat == null || navForStyle.lon == null
                         // --- Direct-To line source + layer (magenta) ---
                         if (style.getSource(DIRECT_TO_SOURCE_ID) == null) {
                             style.addSource(GeoJsonSource(DIRECT_TO_SOURCE_ID, directToFeatureCollection(directTo)))
@@ -330,7 +339,7 @@ fun MapScreen(
                 )
 
                 if (follow) {
-                    val tz = targetZoom
+                    val tz = if (worldView) leaveWorldView() else targetZoom
                     map.easeCamera(
                         if (tz != null && !pinching) CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), tz)
                         else CameraUpdateFactory.newLatLng(LatLng(lat, lon)),
@@ -348,8 +357,6 @@ fun MapScreen(
             if (!smoothMap || !isActive || !styleReady) return@LaunchedEffect
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
             var lastSlot = -1L
-            // First fix after the world view: go to the aircraft at the user's zoom, not at world zoom.
-            var fromWorld = (mapLibre?.cameraPosition?.zoom ?: WORLD_ZOOM) <= WORLD_ZOOM + 0.1
             while (true) {
                 val frameNs = androidx.compose.runtime.withFrameNanos { it }
                 // Same frame-clock slots as the other 30 Hz redraws (UiClock), so they share a vsync.
@@ -366,9 +373,9 @@ fun MapScreen(
                     Feature.fromGeometry(Point.fromLngLat(sLon, sLat)).also { it.addNumberProperty("bearing", brg) }
                 )
                 if (follow && !pinching) {
-                    if (fromWorld) map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sLat, sLon), targetZoom?.takeIf { it > WORLD_ZOOM + 0.1 } ?: 6.5))
+                    // First fix after the world view: go to the aircraft at the user's zoom, not at world zoom.
+                    if (worldView) map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sLat, sLon), leaveWorldView()))
                     else map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
-                    fromWorld = false
                 }
             }
         }
@@ -737,8 +744,9 @@ private fun setupStyle(
     // ---- Sources ----
     style.addSource(
         GeoJsonSource(
+            // Empty until a position is known: it was drawn at 0 N 0 E, off West Africa (Fold test, build 364).
             AIRCRAFT_SRC_ID,
-            Feature.fromGeometry(Point.fromLngLat(0.0, 0.0))
+            FeatureCollection.fromFeatures(emptyArray())
         )
     )
     style.addSource(

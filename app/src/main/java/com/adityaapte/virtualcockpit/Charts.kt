@@ -225,7 +225,7 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                     status = "Fetching $icao AD 2 PDF…"
                     scope.launch {
                         val r = withContext(Dispatchers.IO) { runCatching { ChartStore.fetchDirect(ctx, icao) } }
-                        status = r.fold({ "Saved ${it.name}" }, { "Direct fetch failed: ${it.message}. Browse to it instead." })
+                        status = r.fold({ "Saved ${it.name}" }, { "Direct fetch failed: ${it.plainMessage()}. Browse to it instead." })
                         saved = ChartStore.list(ctx, icao).map { it.name }
                     }
                 }
@@ -263,7 +263,7 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                         status = "Saving ${ChartStore.fileNameOf(url)}…"
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { runCatching { ChartStore.download(c, icao, url, ua) } }
-                            status = r.fold({ "Saved ${it.name}" }, { "Could not save: ${it.message}" })
+                            status = r.fold({ "Saved ${it.name}" }, { "Could not save: ${it.plainMessage()}" })
                             saved = ChartStore.list(c, icao).map { it.name }
                         }
                     }

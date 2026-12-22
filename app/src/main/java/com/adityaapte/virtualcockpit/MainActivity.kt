@@ -6,12 +6,23 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
@@ -32,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private val requestPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             hasPermission = flight.hasLocationPermission()
+            // Refused and no longer explainable: Android will not show the prompt again.
+            LocationAccess.blocked = !hasPermission && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
             if (hasPermission) flight.start()
         }
 
@@ -67,6 +80,7 @@ class MainActivity : ComponentActivity() {
         }
 
         UiShell.load(this)
+        LocationAccess.load(this)
         if (savedInstanceState == null) TestHooks.apply(this, intent)
         setContent {
             AvTheme(mode = AvThemeState.mode) {
@@ -83,23 +97,31 @@ class MainActivity : ComponentActivity() {
                     val root: @androidx.compose.runtime.Composable (FlightDataSource, Boolean, () -> Unit) -> Unit =
                         if (glassDeck) { f, p, r -> com.adityaapte.virtualcockpit.ui.reimagined.GlassDeckRoot(f, p, r) }
                         else { f, p, r -> AppRoot(f, p, r) }
-                    root(
-                        flight,
-                        hasPermission,
-                        {
-                            requestPermissions.launch(
-                                buildList {
-                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                    // The recording notification needs this on Android 13+.
-                                    if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                                }.toTypedArray()
-                            )
+                    val withoutLocation = !hasPermission && LocationAccess.skipped
+                    Column(Modifier.fillMaxSize()) {
+                        val stripInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        if (withoutLocation) NoLocationStrip(::askForLocation, Modifier.windowInsetsPadding(stripInsets))
+                        // The strip already took the top inset, so the shell below must not add it again.
+                        val shell = if (withoutLocation) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier
+                        Box(shell.weight(1f).fillMaxWidth()) {
+                            root(flight, hasPermission || LocationAccess.skipped, ::askForLocation)
                         }
-                    )
+                    }
                 }
             }
         }
+    }
+
+    private fun askForLocation() {
+        if (LocationAccess.blocked) { LocationAccess.openAppSettings(this); return }
+        requestPermissions.launch(
+            buildList {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                // The recording notification needs this on Android 13+.
+                if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray()
+        )
     }
 
     // Rotation 90 <-> 270 does not raise a configuration change, so listen to the display itself.

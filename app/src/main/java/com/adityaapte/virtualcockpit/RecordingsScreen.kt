@@ -75,7 +75,7 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                 if (nav.recording) {
                     AvButton("STOP RECORDING", selected = true, color = Av.red) { RecStop.press(ctx, flight) }
                 } else {
-                    AvButton("START RECORDING", color = Av.red) { flight.startRecording("user") }
+                    AvButton("START RECORDING", color = Av.red) { RecStop.press(ctx, flight) }
                 }
                 AvButton(if (autoRecord) "AUTO ON" else "AUTO OFF", selected = autoRecord, color = Av.green) {
                     autoRecord = !autoRecord

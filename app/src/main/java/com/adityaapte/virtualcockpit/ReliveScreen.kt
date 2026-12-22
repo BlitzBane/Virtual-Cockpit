@@ -315,7 +315,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                                             missing.size == days.size -> "Not available yet: each day's adsb.lol data is published the next day."
                                             else -> "${traffic.size} aircraft near your track" + if (missing.isNotEmpty()) " (missing ${missing.joinToString()})" else ""
                                         }
-                                    }.getOrElse { "Couldn't get traffic: ${it.message}" }
+                                    }.getOrElse { "Couldn't get traffic: ${it.plainMessage()}" }
                                 }
                             }
                         }

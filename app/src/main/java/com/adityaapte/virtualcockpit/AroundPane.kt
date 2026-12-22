@@ -253,7 +253,7 @@ private fun WindowSky(nav: NavData) {
                 modifier = Modifier.clickable {
                     fetchMsg = "Fetching…"
                     scope.launch {
-                        fetchMsg = withContext(Dispatchers.IO) { runCatching { SkyStore.fetch(ctx) }.getOrElse { "Could not fetch: ${it.message}" } }
+                        fetchMsg = withContext(Dispatchers.IO) { runCatching { SkyStore.fetch(ctx) }.getOrElse { "Could not fetch: ${it.plainMessage()}" } }
                         refresh++
                     }
                 }.padding(vertical = 4.dp))

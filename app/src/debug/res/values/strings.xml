@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2.19 test build: distinct launcher name while it installs next to 205. -->
+<!-- Test build: distinct launcher name while it installs beside the Play app. -->
 <resources>
-    <string name="app_name">VC 2.19</string>
+    <string name="app_name">VC test</string>
 </resources>
