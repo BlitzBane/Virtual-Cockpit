@@ -60,7 +60,7 @@ class RecordingService : Service() {
             val pm = getSystemService(android.os.PowerManager::class.java)
             wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "VirtualCockpit:recording").apply {
                 setReferenceCounted(false)
-                acquire(12 * 60 * 60_000L) // safety cap: 12 h
+                acquire(24 * 60 * 60_000L) // safety cap: longer than any airline flight
             }
         } else if (!on) {
             wakeLock?.let { runCatching { if (it.isHeld) it.release() } }

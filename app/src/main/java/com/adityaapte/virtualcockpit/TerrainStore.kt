@@ -187,8 +187,13 @@ object DemTiles {
 
     private val loaded = java.util.concurrent.ConcurrentHashMap<String, ShortArray>()
 
-    private fun tile(ctx: Context, name: String): ShortArray? {
-        loaded[name]?.let { return it }
+    private val tileLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    /** One download per tile at a time: the map, the pack step and the 3D view can ask for the same one together. */
+    private fun tile(ctx: Context, name: String): ShortArray? =
+        loaded[name] ?: synchronized(tileLocks.getOrPut(name) { Any() }) { loaded[name] ?: readTile(ctx, name) }
+
+    private fun readTile(ctx: Context, name: String): ShortArray? {
         val f = File(dir(ctx), "$name.bin")
         if (!f.isFile) {
             val c = open(BASE + "dem60-$name.bin")
@@ -200,7 +205,9 @@ object DemTiles {
             } finally { c.disconnect() }
         }
         val n = TILE * RES
-        val bytes = java.util.zip.GZIPInputStream(f.inputStream(), 1 shl 16).use { it.readBytes() }
+        // A damaged file is deleted, so the next online use downloads it again.
+        val bytes = try { java.util.zip.GZIPInputStream(f.inputStream(), 1 shl 16).use { it.readBytes() } }
+            catch (e: java.io.IOException) { f.delete(); return null }
         if (bytes.size != n * n * 2) { f.delete(); return null }
         val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.BIG_ENDIAN).asShortBuffer()
         val arr = ShortArray(n * n).also { bb.get(it) }

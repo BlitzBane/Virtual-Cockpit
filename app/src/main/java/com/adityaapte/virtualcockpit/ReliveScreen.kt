@@ -298,9 +298,9 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                             if (!playing && pos >= 1f) pos = 0f
                             playing = !playing
                         }
-                        AvButton("GPX") { scope.launch { share(ctx, f, "gpx") } }
-                        AvButton("KML (3D)") { scope.launch { share(ctx, f, "kml") } }
-                        AvButton("SHARE CARD") { scope.launch { shareCard(ctx, f) } }
+                        AvButton("GPX") { scope.launch { runCatching { share(ctx, f, "gpx") }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
+                        AvButton("KML (3D)") { scope.launch { runCatching { share(ctx, f, "kml") }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
+                        AvButton("SHARE CARD") { scope.launch { runCatching { shareCard(ctx, f) }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
                         if (featureOn(AppFeature.TRAFFIC_REPLAY)) AvButton("TRAFFIC") {
                             scope.launch {
                                 trafficMsg = "Getting traffic from adsb.lol…"

@@ -286,7 +286,7 @@ fun ProfileChart(
         ).joinToString("  ·  ")
         tnum.textSize = 11.dp.toPx(); tnum.textAlign = Paint.Align.LEFT; tnum.isFakeBoldText = true
         val tw = tnum.measureText(label); val bw = tw + 16.dp.toPx(); val bh = 20.dp.toPx()
-        val bx = (px - bw / 2).coerceIn(4f, size.width - bw - 4f); val by = 4.dp.toPx()
+        val bx = (px - bw / 2).coerceIn(4f, (size.width - bw - 4f).coerceAtLeast(4f)); val by = 4.dp.toPx()
         drawRoundRect(bg.copy(alpha = 0.9f), Offset(bx, by), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2))
         drawRoundRect(text.copy(alpha = 0.35f), Offset(bx, by), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2), style = Stroke(1f))
         tnum.color = text.toArgb()

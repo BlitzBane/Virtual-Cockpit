@@ -41,7 +41,7 @@ object Weather {
     /** "270/85" style; direction rounded to 10 degrees like aviation forecasts. */
     fun formatWind(dirDeg: Double, kt: Double): String {
         val d = ((dirDeg / 10).roundToInt() * 10).let { if (it == 0) 360 else if (it > 360) it - 360 else it }
-        return "%03d/%d".format(d, kt.roundToInt())
+        return "%03d/%d".format(java.util.Locale.US, d, kt.roundToInt())
     }
 
     /** Index of the hourly slot nearest a time (epoch ms), given slot start times (epoch ms). */

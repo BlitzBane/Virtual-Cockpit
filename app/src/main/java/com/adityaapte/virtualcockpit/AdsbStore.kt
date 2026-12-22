@@ -202,7 +202,8 @@ object AdsbStore {
             val dayMs = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(day)!!.time
             for (cell in cells) {
                 val f = cellFile(ctx, day, cell).takeIf { it.isFile } ?: continue
-                GZIPInputStream(f.inputStream(), 1 shl 16).bufferedReader().useLines { lines ->
+                // A damaged cell file must not break the replay: drop it, the next fetch downloads it again.
+                try { GZIPInputStream(f.inputStream(), 1 shl 16).bufferedReader().useLines { lines ->
                     for (l in lines) {
                         val o = runCatching { JSONObject(l) }.getOrNull() ?: continue
                         val p = o.optJSONArray("p") ?: continue
@@ -222,7 +223,7 @@ object AdsbStore {
                             }
                         }
                     }
-                }
+                } } catch (e: java.io.IOException) { f.delete() }
             }
         }
         return acc.filter { it.value.close && it.value.pts.size >= 2 }

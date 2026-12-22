@@ -66,7 +66,12 @@ object OsmExtras {
             val data = get(zip, "$start-${start + size - 1}")
             val tmp = File(f.path + ".part"); tmp.writeBytes(data); tmp.renameTo(f)
         }
-        return java.util.zip.GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() }
+        return try {
+            java.util.zip.GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() }
+        } catch (e: java.io.IOException) {
+            f.delete()   // damaged on disk: fetched again next time
+            throw e
+        }
     }
 
     /** Member name -> [local header offset, stored size], from the zip's end-of-central-directory record. */

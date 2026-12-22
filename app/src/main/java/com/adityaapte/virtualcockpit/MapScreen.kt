@@ -61,6 +61,7 @@ private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 //// Last-resort fallback (simple demo style)
 //private const val STYLE_URL_LIGHT_FALLBACK = "https://demotiles.maplibre.org/style.json"
 
+private const val WORLD_ZOOM = 1.5
 private const val AIRCRAFT_ICON_ID = "aircraft_icon"
 private const val AIRCRAFT_SRC_ID = "aircraft_src"
 private const val AIRCRAFT_LAYER_ID = "aircraft_layer"
@@ -199,7 +200,8 @@ fun MapScreen(
                 uiPrefs.getFloat("map_zoom", -1f).takeIf { it > 0f }?.let { z ->
                     map.moveCamera(CameraUpdateFactory.zoomTo(z.toDouble())); targetZoom = z.toDouble()
                 }
-                map.addOnCameraIdleListener { uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
+                // The world view before the first fix is not a zoom the user chose.
+                map.addOnCameraIdleListener { if (map.cameraPosition.zoom > WORLD_ZOOM + 0.1) uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
 
                 // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
                 // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
@@ -388,6 +390,8 @@ fun MapScreen(
             if (!smoothMap || !isActive || !styleReady) return@LaunchedEffect
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
             var lastSlot = -1L
+            // First fix after the world view: go to the aircraft at the user's zoom, not at world zoom.
+            var fromWorld = (mapLibre?.cameraPosition?.zoom ?: WORLD_ZOOM) <= WORLD_ZOOM + 0.1
             while (true) {
                 val frameNs = androidx.compose.runtime.withFrameNanos { it }
                 // Same frame-clock slots as the other 30 Hz redraws (UiClock), so they share a vsync.
@@ -403,7 +407,11 @@ fun MapScreen(
                 map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(
                     Feature.fromGeometry(Point.fromLngLat(sLon, sLat)).also { it.addNumberProperty("bearing", brg) }
                 )
-                if (follow && !pinching) map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
+                if (follow && !pinching) {
+                    if (fromWorld) map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sLat, sLon), targetZoom?.takeIf { it > WORLD_ZOOM + 0.1 } ?: 6.5))
+                    else map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
+                    fromWorld = false
+                }
             }
         }
 
@@ -860,12 +868,13 @@ private fun setupStyle(
     }
 
     // ---- Set initial view ----
-    val startLat = nav.lat ?: 20.5937
-    val startLon = nav.lon ?: 78.9629
-    // Last zoom the user had (kept across tab switches and restarts), else 6.5.
+    val known = nav.lat != null && nav.lon != null
+    val startLat = nav.lat ?: 20.0
+    val startLon = nav.lon ?: 0.0
+    // No position yet: the whole world. Else the last zoom the user had (kept across tab switches and restarts), or 6.5.
     val savedZoom = ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getFloat("map_zoom", -1f)
     map.moveCamera(
-        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), if (savedZoom > 0f) savedZoom.toDouble() else 6.5)
+        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), if (!known) WORLD_ZOOM else if (savedZoom > 0f) savedZoom.toDouble() else 6.5)
     )
 
     // ---- Airports refresh on camera idle ----

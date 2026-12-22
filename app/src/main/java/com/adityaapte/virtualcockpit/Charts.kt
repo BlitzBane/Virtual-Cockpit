@@ -96,9 +96,15 @@ object ChartStore {
         }
     }
 
+    /** Last path part of [url], decoded; kept as it is when the site sends a malformed % escape. */
+    fun fileNameOf(url: String): String {
+        val last = url.substringBefore('?').substringAfterLast('/')
+        return runCatching { URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+    }
+
     /** Downloads a PDF with the WebView's cookies. Returns the saved file. */
     fun download(ctx: Context, icao: String, url: String, userAgent: String?): File {
-        val raw = URLDecoder.decode(url.substringBefore('?').substringAfterLast('/'), "UTF-8")
+        val raw = fileNameOf(url)
         val safe = raw.replace(Regex("[^A-Za-z0-9 ._()-]"), "_").ifBlank { "chart" }
         val name = if (safe.endsWith(".pdf", true)) safe else "$safe.pdf"
         val out = File(dir(ctx, icao), name)
@@ -173,7 +179,7 @@ object ChartStore {
             val cal = java.util.Calendar.getInstance()
             (0..14).firstNotNullOfOrNull { back ->
                 val c2 = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.MONTH, 1 - back) }
-                val v = "eaip-v2-%02d-%04d".format(c2.get(java.util.Calendar.MONTH) + 1, c2.get(java.util.Calendar.YEAR))
+                val v = "eaip-v2-%02d-%04d".format(java.util.Locale.US, c2.get(java.util.Calendar.MONTH) + 1, c2.get(java.util.Calendar.YEAR))
                 v.takeIf { httpOk("$AAI_HOST/eaip/$it/index-en-GB.html") }
             }
         }
@@ -254,7 +260,7 @@ fun ChartFetchScreen(icao: String, onClose: () -> Unit, modifier: Modifier = Mod
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     val ua = settings.userAgentString
                     fun grab(url: String) {
-                        status = "Saving ${URLDecoder.decode(url.substringAfterLast('/'), "UTF-8")}…"
+                        status = "Saving ${ChartStore.fileNameOf(url)}…"
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { runCatching { ChartStore.download(c, icao, url, ua) } }
                             status = r.fold({ "Saved ${it.name}" }, { "Could not save: ${it.message}" })

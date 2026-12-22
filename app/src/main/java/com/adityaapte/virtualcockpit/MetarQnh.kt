@@ -70,16 +70,18 @@ fun MetarQnhEffect(ctx: Context, flight: FlightDataSource, nav: NavData) {
             val n = latest
             val ground = (n.groundSpeedKt ?: 0.0) < 40.0
             if (ground && !n.isDemo && n.qnhStale) {
-                withContext(Dispatchers.IO) {
+                // Read off the main thread, apply on it: FlightDataSource state belongs to the main thread.
+                val (field, metar) = withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
                     if (now - lastFetchMs > 10 * 60_000L) {
                         MetarQnh.nearPlanAirports(n).firstOrNull()?.let { WeatherStore.fetchMetar(ctx, it.ident) }
                         lastFetchMs = now
                     }
-                    ArrivalField.find(ctx, n)?.let { f -> flight.setArrivalField(f.icao, f.lat, f.lon, f.elevM, f.source) }
-                    if (n.qnhSource != "MANUAL") MetarQnh.pick(ctx, n, maxAgeMs = MetarQnh.MAX_AGE_ARRIVAL_MS)
-                        ?.let { (icao, q) -> flight.applyMetarQnh(q, icao) }
+                    ArrivalField.find(ctx, n) to
+                        (if (n.qnhSource != "MANUAL") MetarQnh.pick(ctx, n, maxAgeMs = MetarQnh.MAX_AGE_ARRIVAL_MS) else null)
                 }
+                field?.let { f -> flight.setArrivalField(f.icao, f.lat, f.lon, f.elevM, f.source) }
+                metar?.let { (icao, q) -> flight.applyMetarQnh(q, icao) }
             } else if (ground && !n.isDemo && (n.qnhSource == "STORED" || n.qnhSource == "METAR")) {
                 withContext(Dispatchers.IO) { MetarQnh.pick(ctx, n) }?.let { (icao, q) -> flight.applyMetarQnh(q, icao) }
             }

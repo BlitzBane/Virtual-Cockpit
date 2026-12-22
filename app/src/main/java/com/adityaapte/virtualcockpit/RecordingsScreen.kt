@@ -145,9 +145,10 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                                 busy = s.id
                                 scope.launch {
                                     val zip = withContext(Dispatchers.IO) {
-                                        flight.recorder.exportZip(s.dir, File(ctx.cacheDir, "exports"))
+                                        runCatching { flight.recorder.exportZip(s.dir, File(ctx.cacheDir, "exports")) }.getOrNull()
                                     }
                                     busy = null
+                                    if (zip == null) { checks[s.id] = "PROBLEM: could not make the zip. Is the storage full?"; return@launch }
                                     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", zip)
                                     val send = Intent(Intent.ACTION_SEND).apply {
                                         type = "application/zip"

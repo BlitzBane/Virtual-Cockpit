@@ -56,7 +56,7 @@ const val ETA_MIN_GS_KT = 30.0
 fun formatEta(distNm: Double, speedKt: Double?): String {
     if (speedKt == null || speedKt < ETA_MIN_GS_KT) return "—"
     val minutes = ((distNm / speedKt) * 60.0).roundToInt().coerceAtLeast(0)
-    return "%02d:%02d".format(minutes / 60, minutes % 60)
+    return "%02d:%02d".format(java.util.Locale.US, minutes / 60, minutes % 60)
 }
 
 /** Point a fraction [0, 1] of the way along the great circle from (lat1, lon1) to (lat2, lon2). */

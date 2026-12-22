@@ -126,8 +126,10 @@ fun AroundPane(nav: NavData, modifier: Modifier = Modifier) {
                     val glide = altFt?.let { if (it > 3000 && d < it / 1000.0 * 3.0) "within glide range (est.)" else "" } ?: ""
                     Item(a.icao ?: "?", a.name, d, trueToMagnetic(b, decl), rel(b), glide)
                 }
+            // A degree of longitude shrinks with latitude, and the 180° meridian is not an edge.
+            val lonBox = 1.2 / cos(Math.toRadians(lat)).coerceAtLeast(0.02)
             val cities = CityIndex.get(ctx).asSequence()
-                .filter { abs(it.lat - lat) < 1.2 && abs(it.lon - lon) < 1.4 }
+                .filter { abs(it.lat - lat) < 1.2 && abs((it.lon - lon + 540) % 360 - 180) < lonBox }
                 .map { it to distanceNm(lat, lon, it.lat, it.lon) }
                 .filter { it.second < 60 }
                 .sortedByDescending { (c, d) -> c.population / (1.0 + d * d / 25.0) } // big and close first

@@ -153,10 +153,26 @@ object CabinSensors {
         listOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_LINEAR_ACCELERATION, Sensor.TYPE_PRESSURE, Sensor.TYPE_LIGHT).forEach { t ->
             sm.getDefaultSensor(t)?.let { sm.registerListener(l, it, if (t == Sensor.TYPE_ACCELEROMETER) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_NORMAL) }
         }
-        // GNSS measurements: receiver clock (GNSS time) and AGC, where the chipset reports them.
+        // Once a second: turbulence class, flight events, interference, window side, crab.
+        scope.launch {
+            var gnss = false
+            while (true) {
+                // On a first run the location permission is granted after start(): keep asking until it is.
+                if (!gnss) gnss = registerGnss(app)
+                delay(1000)
+                val now = System.currentTimeMillis()
+                val nav = runCatching { (app as VirtualCockpitApp).flight.nav.value }.getOrNull() ?: continue
+                tick(app, now, nav)
+            }
+        }
+    }
+
+    /** Raw GNSS measurements (clock, AGC, dual frequency). False while the location permission is missing. */
+    @SuppressLint("MissingPermission")
+    private fun registerGnss(app: Context): Boolean {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return false
         runCatching {
             val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 lm.registerGnssMeasurementsCallback(ContextCompat.getMainExecutor(app), object : GnssMeasurementsEvent.Callback() {
                     override fun onStatusChanged(status: Int) { _s.update { it.copy(measurementsSupported = status == STATUS_READY, channels = it.channels + ("Raw GNSS" to (status == STATUS_READY))) } }
                     override fun onGnssMeasurementsReceived(ev: GnssMeasurementsEvent) {
@@ -185,17 +201,8 @@ object CabinSensors {
                         _s.update { it.copy(channels = it.channels + ("Raw GNSS" to true) + ("Dual-frequency L5/E5" to dual), measurementsSupported = true, gnssUtcMs = utc, clockOffsetMs = utc?.let { u -> u - System.currentTimeMillis() }, agcDb = agc) }
                     }
                 })
-            }
         }
-        // Once a second: turbulence class, flight events, interference, window side, crab.
-        scope.launch {
-            while (true) {
-                delay(1000)
-                val now = System.currentTimeMillis()
-                val nav = runCatching { (app as VirtualCockpitApp).flight.nav.value }.getOrNull() ?: continue
-                tick(app, now, nav)
-            }
-        }
+        return true
     }
 
     private fun tick(ctx: Context, now: Long, nav: NavData) {
@@ -210,7 +217,7 @@ object CabinSensors {
             lastLogMinute = minute
             val e = Turb(now, rms, cls)
             s = s.copy(turbLog = (s.turbLog + e).takeLast(1500))
-            runCatching { File(File(ctx.filesDir, "cabin").apply { mkdirs() }, "turbulence.csv").appendText("$now,${"%.3f".format(rms)},$cls,${nav.lat},${nav.lon}\n") }
+            runCatching { File(File(ctx.filesDir, "cabin").apply { mkdirs() }, "turbulence.csv").appendText("$now,${"%.3f".format(java.util.Locale.US, rms)},$cls,${nav.lat},${nav.lon}\n") }
         }
         // Takeoff roll: peak horizontal acceleration while GS goes 30 -> 140 kt.
         val tdOn = Features.isOn(AppFeature.TAKEOFF_TOUCHDOWN)

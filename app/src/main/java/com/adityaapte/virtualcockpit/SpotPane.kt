@@ -148,7 +148,7 @@ fun SpotPane(
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
-                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; papiDiag = if (navNow.isDemo) renderer.papiDiag else null; groundDrawn = renderer.groundDrawn
+                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; papiDiag = if (diagAllowed && navNow.isDemo) renderer.papiDiag else null; groundDrawn = renderer.groundDrawn
                 if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             // 30 fps while the camera is being moved, 20 fps otherwise (the smoother interpolates between fixes):
