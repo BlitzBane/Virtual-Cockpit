@@ -279,12 +279,14 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
     BoxWithConstraints(Modifier.fillMaxSize().background(canvasBrush())) {
         val layout = stableFlyLayout(flyLayoutFor(fold, maxWidth, compactLand))
         SideEffect {
-            dual = layout == FlyLayout.SIDE_BY_SIDE
-            panesAbovePill = s.lens == Lens.FLY && (layout == FlyLayout.SIDE_BY_SIDE || layout == FlyLayout.TABLETOP)
+            // Phone / cover landscape is split too, like the standard shell (Aditya 22 Dec: it showed one pane only).
+            dual = layout == FlyLayout.SIDE_BY_SIDE || layout == FlyLayout.COMPACT_LANDSCAPE
+            // In compact landscape the pill is a side rail, so nothing sits below the panes there either.
+            panesAbovePill = s.lens == Lens.FLY && (dual || layout == FlyLayout.TABLETOP)
             visiblePanes = when {
                 s.lens != Lens.FLY -> listOf(0)
                 layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf(0, 1, 2, 3)
-                layout == FlyLayout.SIDE_BY_SIDE -> listOf(0, 1)
+                dual -> listOf(0, 1)
                 layout == FlyLayout.TABLETOP -> listOf(0, 1, 3)
                 else -> listOf(0)
             }
@@ -365,7 +367,14 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                                 onSwap = {}, fullKey = "tt_bottom_full")
                         }
                     }
-                    else -> world(s.deck, Modifier.fillMaxSize())
+                    // Cover screen or phone in landscape: two panes beside the pill rail. Its own full-screen choice, so a
+                    // pane made full screen here doesn't change the unfolded split.
+                    FlyLayout.COMPACT_LANDSCAPE -> {
+                        val p = oneGl(listOf(s.deck, s.rightDeck))
+                        DualDeck(left = { m -> world(p[0], m) }, right = { m -> world(p[1], m) }, hinge = null,
+                            onSwap = { deck.swapDecks() }, fullKey = "cl_full")
+                    }
+                    FlyLayout.SINGLE -> world(s.deck, Modifier.fillMaxSize())
                 }
             }
             }
@@ -386,7 +395,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         }
                     },
                     onSettings = { open(ActiveSheet.Settings) },
-                    rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE) s.rightDeck else null,
+                    rightDeck = if (layout == FlyLayout.SIDE_BY_SIDE || layout == FlyLayout.COMPACT_LANDSCAPE) s.rightDeck else null,
                     onRightDeck = { pick(1, it) },
                     panes = when {
                         layout == FlyLayout.SIDE_BY_SIDE && quad -> listOf("TOP LEFT" to s.deck, "TOP RIGHT" to s.rightDeck,
@@ -437,7 +446,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                 ActiveSheet.Qnh -> QnhSheet(nav = nav, flight = flight, onDismiss = { deck.dismissSheet() })
                 else -> GlassSheet(
                     title = sheet.title, detent = s.detent, onDetent = { deck.setDetent(it) },
-                    onDismiss = { deck.dismissSheet() }, rail = dual,
+                    onDismiss = { deck.dismissSheet() }, rail = dual && !compactLand,
                     // Sheets stop short of the Command Pill, so the nav is never covered (build 240: the
                     // auto-opened ILS chart hid it). Vertical pill in compact landscape: keep its column free.
                     modifier = when {

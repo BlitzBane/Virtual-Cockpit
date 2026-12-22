@@ -118,6 +118,8 @@ fun CommandPill(
         if (lens == Lens.FLY) Box {
             val label = "☰ " + when {
                 quad == true -> "QUAD"
+                // The side rail stays narrow: naming both panes would take width from them.
+                vertical && rightDeck != null -> "PANES"
                 panes != null -> panes.joinToString(" | ") { it.second.label }
                 else -> deck.label + (rightDeck?.let { " | " + it.label } ?: "")
             } + " ▾"
