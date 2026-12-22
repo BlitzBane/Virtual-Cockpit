@@ -332,6 +332,10 @@ fun MapScreen(
 
                 val map = mapLibre ?: return@AndroidView
                 if (!styleReady) return@AndroidView
+                // Also without a position, or a stopped demo's trail would stay on the map.
+                map.style?.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
+                    Feature.fromGeometry(LineString.fromLngLats(trailPts.map { Point.fromLngLat(it.second, it.first) }))
+                )
                 if (lat == null || lon == null) {
                     // The position went away (a demo stopped): take the aircraft off, and zoom in again at the next one.
                     if (!worldView) {
@@ -347,9 +351,6 @@ fun MapScreen(
 
                 val style = map.style ?: return@AndroidView
 
-                style.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
-                    Feature.fromGeometry(LineString.fromLngLats(trailPts.map { Point.fromLngLat(it.second, it.first) }))
-                )
                 // With a current GPS fix the frame loop below moves the aircraft and camera smoothly.
                 if (smoothMap) return@AndroidView
 
