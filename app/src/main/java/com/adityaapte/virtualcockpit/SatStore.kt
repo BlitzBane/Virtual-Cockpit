@@ -87,7 +87,7 @@ object SatStore {
                     if (c.responseCode == 200) {
                         val txt = c.inputStream.bufferedReader().readText()
                         JSONObject(txt).getJSONObject("blocks")
-                        f.writeText(txt)
+                        f.writeTextAtomic(txt)
                     }
                 } finally { c.disconnect() }
             }
@@ -107,9 +107,7 @@ object SatStore {
                 val buf = ByteArray(if (p.sub == 1) 1212 else 65536)
                 var n = 0
                 c.inputStream.use { i -> while (n < buf.size) { val r = i.read(buf, n, buf.size - n); if (r < 0) break; n += r } }
-                val tmp = File.createTempFile("h-", ".tmp", f.parentFile)
-                tmp.writeBytes(buf.copyOf(n))
-                if (!tmp.renameTo(f)) tmp.delete()
+                f.writeBytesAtomic(buf.copyOf(n))
             } finally { c.disconnect() }
         }
         val m = HashMap<Pair<Int, Int>, Entry>()
