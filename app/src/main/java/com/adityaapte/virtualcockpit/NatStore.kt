@@ -47,7 +47,7 @@ object NatStore {
             if (pick != null) { text = pick.first; m = pick.second; break }
         }
         if (text == null || m == null) error("No NAT tracks found at the FAA")
-        file(ctx).writeText(text)
+        file(ctx).writeTextAtomic(text)
         val status = natStatus(m.validFromUtcMs, m.validToUtcMs)
         return "${m.tracks.size} tracks (${m.tracks.joinToString("") { it.letter }})" +
             (m.validToUtcMs?.let { " valid ${m.validFromUtcMs?.let { f -> fmtUtcDay(f) } ?: "?"}–${fmtUtcDay(it)}" } ?: "") +

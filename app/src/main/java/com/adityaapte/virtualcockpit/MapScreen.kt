@@ -52,15 +52,10 @@ import org.maplibre.geojson.Point
 import android.view.View
 import kotlin.math.*
 
-// Prefer offline style JSON in assets
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
-//
-//// Online fallback dark style
-//private const val STYLE_URL_DARK_ONLINE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-//
-//// Last-resort fallback (simple demo style)
-//private const val STYLE_URL_LIGHT_FALLBACK = "https://demotiles.maplibre.org/style.json"
 
+private const val WORLD_ZOOM = 1.5
+/** How long after the last touch a zoom still counts as the user's (double-tap and pinch run on after it). */
+private const val USER_ZOOM_MS = 1500L
 private const val AIRCRAFT_ICON_ID = "aircraft_icon"
 private const val AIRCRAFT_SRC_ID = "aircraft_src"
 private const val AIRCRAFT_LAYER_ID = "aircraft_layer"
@@ -148,9 +143,6 @@ fun MapScreen(
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var styleReady by remember { mutableStateOf(false) }
 
-    // Track style used (important for Offline download definition)
-    var styleUriUsed by remember { mutableStateOf(STYLE_URL_DARK_ASSET) }
-
     // Airport refresh job (debounce/cancel)
     var airportsJob by remember { mutableStateOf<Job?>(null) }
 
@@ -165,6 +157,20 @@ fun MapScreen(
     // this target, so an interrupted animation still ends at the requested zoom.
     var targetZoom by remember { mutableStateOf<Double?>(null) }
     var pinching by remember { mutableStateOf(false) }
+    // Last touch on the map (uptime ms). A double tap or a pinch goes on zooming after the finger lifts: until it
+    // settles, its zoom becomes the target and the follow camera waits. It used to pull a double-tap zoom back to
+    // the old target within seconds (Fold test, build 366). MapLibre's own "moved by gesture" event can't be used:
+    // it is not sent while the follow camera is moving.
+    val lastTouch = remember { java.util.concurrent.atomic.AtomicLong(-USER_ZOOM_MS) }
+    fun userZooming() = android.os.SystemClock.uptimeMillis() - lastTouch.get() < USER_ZOOM_MS
+    // The world view is up because no position was known. The first position zooms in to the aircraft. A tall screen
+    // shows the world above WORLD_ZOOM, so the camera's zoom can't tell (Fold test, build 364).
+    var worldView by remember { mutableStateOf(nav.lat == null || nav.lon == null) }
+    fun leaveWorldView(): Double {
+        worldView = false
+        return (targetZoom?.takeIf { it > 3.0 } ?: 6.5).also { targetZoom = it }
+    }
+    val navForStyle by androidx.compose.runtime.rememberUpdatedState(nav)
 
 
 
@@ -189,6 +195,8 @@ fun MapScreen(
             if (didInit) return@LaunchedEffect
             didInit = true
 
+            // Only notes the time; the map still handles the touch.
+            mapView.setOnTouchListener { _, _ -> lastTouch.set(android.os.SystemClock.uptimeMillis()); false }
             mapView.getMapAsync { map ->
                 mapLibre = map
                 mapRef.value = map
@@ -199,7 +207,8 @@ fun MapScreen(
                 uiPrefs.getFloat("map_zoom", -1f).takeIf { it > 0f }?.let { z ->
                     map.moveCamera(CameraUpdateFactory.zoomTo(z.toDouble())); targetZoom = z.toDouble()
                 }
-                map.addOnCameraIdleListener { uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
+                // The world view before the first fix is not a zoom the user chose.
+                map.addOnCameraIdleListener { if (!worldView) uiPrefs.edit().putFloat("map_zoom", map.cameraPosition.zoom.toFloat()).apply() }
 
                 // A drag (pan) is the user taking the map away from the aircraft: FOLLOW off.
                 // A pinch only changes zoom, so FOLLOW stays and the new zoom becomes the target.
@@ -215,7 +224,10 @@ fun MapScreen(
                     }
                     override fun onMoveEnd(detector: org.maplibre.android.gestures.MoveGestureDetector) {}
                 })
-                map.addOnCameraMoveListener { zoomUi = map.cameraPosition.zoom }
+                map.addOnCameraMoveListener {
+                    zoomUi = map.cameraPosition.zoom
+                    if (!worldView && userZooming()) targetZoom = map.cameraPosition.zoom
+                }
                 map.addOnScaleListener(object : MapLibreMap.OnScaleListener {
                     override fun onScaleBegin(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) { pinching = true }
                     override fun onScale(detector: org.maplibre.android.gestures.StandardScaleGestureDetector) {}
@@ -243,25 +255,21 @@ fun MapScreen(
                     setAttributionMargins(0, (64 * d).toInt(), (12 * d).toInt(), 0)
                 }
 
-                fun applyStyle(uri: String) {
+                fun applyStyle() {
                     styleReady = false
-                    styleUriUsed = uri
-                    // Offline Protomaps basemap when a pack is installed; otherwise the CARTO style
-                    // (which works offline only where its tiles were cached).
-                    val pmStyle = if (uri == STYLE_URL_DARK_ASSET) runCatching { BasemapPacks.styleJson(ctx) }.getOrNull() else null
-                    val builder = if (pmStyle != null) Style.Builder().fromJson(pmStyle) else Style.Builder().fromUri(uri)
-                    map.setStyle(builder) { style ->
+                    map.setStyle(Style.Builder().fromJson(BasemapPacks.styleJson(ctx))) { style ->
                         setupStyle(
                             ctx = ctx,
                             scope = scope,
                             map = map,
                             style = style,
-                            nav = nav,
+                            nav = navForStyle,
                             repo = repo,
                             airportsJobState = { airportsJob },
                             setAirportsJobState = { airportsJob = it },
                             setStyleReady = { styleReady = it }
                         )
+                        worldView = navForStyle.lat == null || navForStyle.lon == null
                         // --- Direct-To line source + layer (magenta) ---
                         if (style.getSource(DIRECT_TO_SOURCE_ID) == null) {
                             style.addSource(GeoJsonSource(DIRECT_TO_SOURCE_ID, directToFeatureCollection(directTo)))
@@ -304,34 +312,8 @@ fun MapScreen(
                     }
                 }
 
-                // Style fallback chain (asset -> online -> light fallback)
-                var styleLoadToken = 0
-                fun tryStyleChain() {
-                    styleLoadToken++
-                    val token = styleLoadToken
-
-                    // 1) asset style
-                    applyStyle(STYLE_URL_DARK_ASSET)
-
-                    scope.launch {
-                        kotlinx.coroutines.delay(1200)
-                        if (token != styleLoadToken) return@launch
-//                        if (!styleReady) {
-//                            // 2) online dark
-//                            applyStyle(STYLE_URL_DARK_ONLINE)
-//
-//                            kotlinx.coroutines.delay(1500)
-//                            if (token != styleLoadToken) return@launch
-//                            if (!styleReady) {
-//                                // 3) last resort
-//                                applyStyle(STYLE_URL_LIGHT_FALLBACK)
-//                            }
-//                        }
-                    }
-                }
-
-                tryStyleChain()
-                restyle = { tryStyleChain() }
+                applyStyle()
+                restyle = { applyStyle() }
             }
         }
 
@@ -349,7 +331,19 @@ fun MapScreen(
                 if (!isActive) return@AndroidView
 
                 val map = mapLibre ?: return@AndroidView
-                if (!styleReady || lat == null || lon == null) return@AndroidView
+                if (!styleReady) return@AndroidView
+                // Also without a position, or a stopped demo's trail would stay on the map.
+                map.style?.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
+                    Feature.fromGeometry(LineString.fromLngLats(trailPts.map { Point.fromLngLat(it.second, it.first) }))
+                )
+                if (lat == null || lon == null) {
+                    // The position went away (a demo stopped): take the aircraft off, and zoom in again at the next one.
+                    if (!worldView) {
+                        worldView = true
+                        map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
+                    }
+                    return@AndroidView
+                }
                 zoomUi = map.cameraPosition.zoom
 
 
@@ -357,9 +351,6 @@ fun MapScreen(
 
                 val style = map.style ?: return@AndroidView
 
-                style.getSourceAs<GeoJsonSource>(TRAIL_SRC_ID)?.setGeoJson(
-                    Feature.fromGeometry(LineString.fromLngLats(trailPts.map { Point.fromLngLat(it.second, it.first) }))
-                )
                 // With a current GPS fix the frame loop below moves the aircraft and camera smoothly.
                 if (smoothMap) return@AndroidView
 
@@ -369,8 +360,8 @@ fun MapScreen(
                     }
                 )
 
-                if (follow) {
-                    val tz = targetZoom
+                if (follow && !userZooming()) {
+                    val tz = if (worldView) leaveWorldView() else targetZoom
                     map.easeCamera(
                         if (tz != null && !pinching) CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), tz)
                         else CameraUpdateFactory.newLatLng(LatLng(lat, lon)),
@@ -403,7 +394,11 @@ fun MapScreen(
                 map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(
                     Feature.fromGeometry(Point.fromLngLat(sLon, sLat)).also { it.addNumberProperty("bearing", brg) }
                 )
-                if (follow && !pinching) map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
+                if (follow && !pinching) {
+                    // First fix after the world view: go to the aircraft at the user's zoom, not at world zoom.
+                    if (worldView) map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sLat, sLon), leaveWorldView()))
+                    else map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(sLat, sLon)))
+                }
             }
         }
 
@@ -681,23 +676,31 @@ fun MapScreen(
                                 "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
-                        Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps / CARTO basemaps", color = Av.dim,
+                        Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps basemap", color = Av.dim,
                             fontSize = AvType.sm, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
-                        if (trailPts.isNotEmpty()) MenuRow("Clear trail", "${trailPts.size} pts", false) {
-                            TrailStore.clear(ctx); menuOpen = false
+                        // An action, not an on/off option: it was drawn with a switch (Aditya, 22 Dec). The trail can't be
+                        // brought back, so it asks first.
+                        if (trailPts.isNotEmpty()) {
+                            var confirmClear by remember { mutableStateOf(false) }
+                            if (!confirmClear) AvButton("CLEAR TRAIL", modifier = Modifier.fillMaxWidth()) { confirmClear = true }
+                            else {
+                                Text("Clear the trail? It can't be restored.", color = Av.amber, fontSize = AvType.base,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AvButton("CLEAR", modifier = Modifier.weight(1f), color = Av.red) { TrailStore.clear(ctx); menuOpen = false }
+                                    AvButton("KEEP", modifier = Modifier.weight(1f)) { confirmClear = false }
+                                }
+                            }
                         }
                     }
                     }
                 }
 
                 // No offline basemap pack: say so instead of showing a blank map.
-                // A basemap pack, or the flight pack's cached route corridor, both work offline.
-                val hasPack = remember(styleReady) {
-                    BasemapPacks.installed(ctx).isNotEmpty() || OfflineDownloadManager(ctx).routeDownloadLabel() != null
-                }
+                val hasPack = remember(styleReady) { BasemapPacks.installed(ctx).isNotEmpty() }
                 if (!hasPack) {
                     Text(
-                        "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
+                        "No map pack installed: only airports and your route are drawn. Install one in Settings › Offline maps.",
                         color = Av.amber, fontSize = AvType.base,
                         modifier = Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 56.dp)
                             .background(AvViz.glass90).padding(10.dp)
@@ -725,7 +728,7 @@ fun MapScreen(
                 )
                 // RECENTER only when the map is not following the aircraft.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !follow,
+                    visible = !follow && !menuOpen,   // it covered KEEP in the open menu (cover landscape, build 372)
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp + bottomInset),
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f)
@@ -774,8 +777,9 @@ private fun setupStyle(
     // ---- Sources ----
     style.addSource(
         GeoJsonSource(
+            // Empty until a position is known: it was drawn at 0 N 0 E, off West Africa (Fold test, build 364).
             AIRCRAFT_SRC_ID,
-            Feature.fromGeometry(Point.fromLngLat(0.0, 0.0))
+            FeatureCollection.fromFeatures(emptyArray())
         )
     )
     style.addSource(
@@ -860,12 +864,13 @@ private fun setupStyle(
     }
 
     // ---- Set initial view ----
-    val startLat = nav.lat ?: 20.5937
-    val startLon = nav.lon ?: 78.9629
-    // Last zoom the user had (kept across tab switches and restarts), else 6.5.
+    val known = nav.lat != null && nav.lon != null
+    val startLat = nav.lat ?: 20.0
+    val startLon = nav.lon ?: 0.0
+    // No position yet: the whole world. Else the last zoom the user had (kept across tab switches and restarts), or 6.5.
     val savedZoom = ctx.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE).getFloat("map_zoom", -1f)
     map.moveCamera(
-        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), if (savedZoom > 0f) savedZoom.toDouble() else 6.5)
+        CameraUpdateFactory.newLatLngZoom(LatLng(startLat, startLon), if (!known) WORLD_ZOOM else if (savedZoom > 0f) savedZoom.toDouble() else 6.5)
     )
 
     // ---- Airports refresh on camera idle ----

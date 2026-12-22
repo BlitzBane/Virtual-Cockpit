@@ -61,6 +61,7 @@ class CloudLayer(private val ctx: Context) {
     private class Sprite(val x: Float, val y: Float, val w: Float, val h: Float)
     private class Atlas(val w: Int, val h: Int, val sprites: List<Pair<Sprite, Pair<FloatArray, Float>>>)  // rect px, (world w,h), base_v
     private val worker = Executors.newSingleThreadExecutor()
+    fun release() { worker.shutdownNow() }
     private val loading = AtomicBoolean(false)
     @Volatile private var decoded: Map<String, Pair<Bitmap, Atlas>>? = null
     private val tex = HashMap<String, Int>()

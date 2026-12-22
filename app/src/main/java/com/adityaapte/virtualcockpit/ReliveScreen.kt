@@ -202,7 +202,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
     var playing by remember { mutableStateOf(false) }
     var traffic by remember(info.id) { mutableStateOf<List<AdsbStore.Traffic>>(emptyList()) }
     var trafficMsg by remember(info.id) { mutableStateOf<String?>(null) }
-    // Styled map when it can draw (offline pack, or online); the vector view is always one tap away.
+    // Styled map when it can draw (a map pack is installed); the vector view is always one tap away.
     var useMap by remember(info.id) { mutableStateOf(replayMapUsable(ctx)) }
     var mapNote by remember(info.id) { mutableStateOf<String?>(null) }
     var follow by remember(info.id) { mutableStateOf(false) }
@@ -298,9 +298,9 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                             if (!playing && pos >= 1f) pos = 0f
                             playing = !playing
                         }
-                        AvButton("GPX") { scope.launch { share(ctx, f, "gpx") } }
-                        AvButton("KML (3D)") { scope.launch { share(ctx, f, "kml") } }
-                        AvButton("SHARE CARD") { scope.launch { shareCard(ctx, f) } }
+                        AvButton("GPX") { scope.launch { runCatching { share(ctx, f, "gpx") }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
+                        AvButton("KML (3D)") { scope.launch { runCatching { share(ctx, f, "kml") }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
+                        AvButton("SHARE CARD") { scope.launch { runCatching { shareCard(ctx, f) }.onFailure { trafficMsg = "Could not share: ${it.message}" } } }
                         if (featureOn(AppFeature.TRAFFIC_REPLAY)) AvButton("TRAFFIC") {
                             scope.launch {
                                 trafficMsg = "Getting traffic from adsb.lol…"
@@ -315,7 +315,7 @@ private fun FlightDetail(info: FlightRecorder.SessionInfo, isLive: Boolean, onBa
                                             missing.size == days.size -> "Not available yet: each day's adsb.lol data is published the next day."
                                             else -> "${traffic.size} aircraft near your track" + if (missing.isNotEmpty()) " (missing ${missing.joinToString()})" else ""
                                         }
-                                    }.getOrElse { "Couldn't get traffic: ${it.message}" }
+                                    }.getOrElse { "Couldn't get traffic: ${it.plainMessage()}" }
                                 }
                             }
                         }
@@ -440,10 +440,9 @@ private suspend fun loadFlight(ctx: Context, info: FlightRecorder.SessionInfo, u
 }
 
 private fun writeCache(f: File, pts: List<TrackPoint>) = runCatching {
-    f.parentFile?.mkdirs()
-    f.bufferedWriter().use { w ->
-        pts.forEach { p -> w.write("${p.utcMs},${p.lat},${p.lon},${p.altM ?: ""},${p.speedMps ?: ""},${p.trackDeg ?: ""},${p.accuracyM ?: ""}\n") }
-    }
+    f.writeTextAtomic(buildString {
+        pts.forEach { p -> append("${p.utcMs},${p.lat},${p.lon},${p.altM ?: ""},${p.speedMps ?: ""},${p.trackDeg ?: ""},${p.accuracyM ?: ""}\n") }
+    })
 }
 
 private fun readCache(f: File): List<TrackPoint> = f.readLines().mapNotNull { l ->
@@ -488,7 +487,7 @@ private fun localTime(ms: Long): String =
 
 private fun summaryFile(ctx: Context, id: String) = File(ctx.filesDir, "logbook/$id.txt")
 private fun readSummary(ctx: Context, id: String): String? = runCatching { summaryFile(ctx, id).takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
-private fun writeSummary(ctx: Context, id: String, text: String) = runCatching { summaryFile(ctx, id).apply { parentFile?.mkdirs() }.writeText(text) }
+private fun writeSummary(ctx: Context, id: String, text: String) = runCatching { summaryFile(ctx, id).apply { parentFile?.mkdirs() }.writeTextAtomic(text) }
 
 private fun cruiseFl(f: LoggedFlight): String? =
     f.phases.filter { it.phase == FlightTrack.Phase.CRUISE }.maxByOrNull { it.durationS }?.altFt?.let { "FL%03d".format(((it / 100) / 10).roundToInt() * 10) }

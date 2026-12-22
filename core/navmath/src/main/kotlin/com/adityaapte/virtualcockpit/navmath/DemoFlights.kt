@@ -123,6 +123,17 @@ object DemoFlights {
     }
 
     // ── path with a speed and height profile ──
+    /** Height above the field (m) over which the drawn-ground offset fades out after lift-off. */
+    const val GROUND_BLEND_M = 300.0
+
+    /**
+     * Height (m) to fly at after lift-off. On the ground the demo sits on the drawn terrain, [groundOffsetM] above
+     * the field elevation the path was built with; switching straight to the path's own height stepped the
+     * altitude about 70 ft at lift-off. The offset fades to nothing by [GROUND_BLEND_M] above the field.
+     */
+    fun airborneAltM(altM: Double, fieldM: Double, groundOffsetM: Double): Double =
+        altM + groundOffsetM * (1.0 - ((altM - fieldM) / GROUND_BLEND_M).coerceIn(0.0, 1.0))
+
     /** A stretch of the demo path. [altM] null = on the ground (field elevation). */
     class Leg(val pts: List<V>, val vMaxMps: Double, val altStartM: Double?, val altEndM: Double?,
               val accel: Double, val decel: Double, val stopAtEndS: Double = -1.0, val glide: Boolean = false,

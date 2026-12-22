@@ -16,7 +16,7 @@ object NatTracks {
         val route get() = points.joinToString(" ") { p ->
             p.name ?: run {
                 val d = p.lat!!.toInt(); val m = Math.round((p.lat - d) * 60).toInt()
-                (if (m == 0) "%02d".format(d) else "%02d%02d".format(d, m)) + "/%02d".format(Math.round(-p.lon!!).toInt())
+                (if (m == 0) "%02d".format(java.util.Locale.US, d) else "%02d%02d".format(java.util.Locale.US, d, m)) + "/%02d".format(java.util.Locale.US, Math.round(-p.lon!!).toInt())
             }
         }
     }

@@ -87,8 +87,8 @@ Offline stores (Flight Pack, Room DB, PMTiles, terrain, sat, kit) ────�
   invalid source (red X instead).
 - **HUD:** `ui/reimagined/hud/OpticalHudOverlay.kt`, drawn over the 3D world in Glass Deck.
 - **Maps:** MapLibre Android in texture mode (`MapViewComposeHelpers.kt`) so maps can be clipped (HSI
-  inset), covered by sheets and placed side by side; capped at 30 fps. Offline style in
-  `assets/styles/offlinedarkstyle.json`; packs are read straight from file (`pmtiles://file://`).
+  inset), covered by sheets and placed side by side; capped at 30 fps. The style is
+  generated in `BasemapPacks.styleJson`, with no online tile fallback; packs are read straight from file (`pmtiles://file://`).
 - **3D spot view:** own OpenGL ES 3 renderer, no engine (`SpotView.kt`, `SpotRenderer`). Terrain mesh from
   the app's terrain tiles with hill shading, earth curvature and haze; real sun position; aircraft from
   `assets/models/*.obj` with a procedural fallback (`AircraftModels.kt`, `PlaneModel.kt`); 3D airports
@@ -134,5 +134,3 @@ drive the instruments without a real fix.
 - Mutable app state lives in top-level `object` singletons (`Features`, `UiShell`, `AvThemeState` and
   others).
 - Most failures are swallowed with `runCatching` and no log line.
-- `OfflineDownloadManager.kt` (world tile download) predates the PMTiles packs; whether it is still
-  reachable is unverified.

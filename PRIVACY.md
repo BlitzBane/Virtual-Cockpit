@@ -30,7 +30,7 @@ Each of these receives the request itself, including your IP address, as any web
 - **NOAA Aviation Weather Center:** airport codes, for weather reports.
 - **OpenStreetMap Overpass servers:** the area around an airport, for airport layouts and landmarks.
 - **GitHub:** the names of the files needed for maps, terrain, satellite images, airport data and past flight tracks. File names can show the area you are viewing or flying over.
-- **CARTO:** the map area being viewed, when online map tiles are used.
+- **CARTO (versions before 2.22 only):** the area of a saved route map, or the map being viewed when online tiles were used. Later versions do not contact CARTO and delete those saved tiles.
 - **CelesTrak:** a request for satellite orbits, with no location in it.
 - **Aeronautical information websites (such as the FAA and the Airports Authority of India):** airport codes, for published charts and data.
 - **In-flight Wi-Fi portals:** on an aircraft's Wi-Fi, the app may ask the airline's portal for the flight data it shows passengers. The app does not sign in or send your location.

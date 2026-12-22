@@ -147,8 +147,19 @@ object BasemapPacks {
         if (tmp.renameTo(file(ctx, p))) changed.value++ else tmp.delete()
     }
 
-    fun enabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true)
-    fun setEnabled(ctx: Context, on: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
+    /**
+     * Versions before 2.22 saved online map tiles (CARTO) along the route. Its terms do not allow keeping them,
+     * so they are deleted once. Call on the main thread.
+     */
+    fun clearOldOnlineTiles(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean("online_tiles_cleared", false)) return
+        org.maplibre.android.offline.OfflineManager.getInstance(ctx).resetDatabase(
+            object : org.maplibre.android.offline.OfflineManager.FileSourceCallback {
+                override fun onSuccess() { prefs.edit().putBoolean("online_tiles_cleared", true).apply() }
+                override fun onError(message: String) { android.util.Log.w("BasemapPacks", "old tiles not cleared: $message") }
+            })
+    }
 
     // ---------------- downloads (Android DownloadManager: survives app restarts, resumes) ----------------
 
@@ -269,13 +280,11 @@ object BasemapPacks {
     // ---------------- style ----------------
 
     /**
-     * A dark, aviation-friendly MapLibre style over every installed pack, or null when none is
-     * installed (the app then falls back to the CARTO style and its cached route corridor).
+     * A dark, aviation-friendly MapLibre style over every installed pack. With no pack it is a plain
+     * background, so the route, airports and aircraft still draw; there is no online tile fallback.
      */
-    fun styleJson(ctx: Context): String? {
-        if (!enabled(ctx)) return null
+    fun styleJson(ctx: Context): String {
         val packs = installed(ctx)
-        if (packs.isEmpty()) return null
         val sources = JSONObject()
         packs.forEach { p ->
             sources.put("pm_${p.id}", JSONObject()

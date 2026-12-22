@@ -67,21 +67,12 @@ import kotlin.math.max
 
 /* ------------------------------------------------------------------------------------------------
  * Relive replay over a styled MapLibre map.
- * Uses the same style chain as the Map tab: the offline Protomaps style when a pack is installed,
- * else the bundled dark style (CARTO tiles, which need a network or a cached corridor). When neither
- * can draw (no pack and offline) or the style fails to load, the caller falls back to the vector view.
+ * Uses the same offline Protomaps style as the Map tab. With no pack installed, or when the style fails to
+ * load, the caller falls back to the vector view.
  * ---------------------------------------------------------------------------------------------- */
 
-private const val REPLAY_STYLE_ASSET = "asset://styles/offlinedarkstyle.json"
-
-/** True when a styled replay map can actually show tiles: an offline pack is installed, or the phone is online. */
-fun replayMapUsable(ctx: Context): Boolean {
-    if (runCatching { BasemapPacks.styleJson(ctx) }.getOrNull() != null) return true
-    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
-    val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false
-    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-}
+/** True when a styled replay map can actually show a basemap: a map pack is installed (the world overview is built in). */
+fun replayMapUsable(ctx: Context): Boolean = BasemapPacks.installed(ctx).isNotEmpty()
 
 private fun lineOf(points: List<TrackPoint>, idx: IntArray, upTo: Int = Int.MAX_VALUE, tail: TrackPoint? = null): LineString {
     val lons = FlightReplay.unwrap(points.map { it.lon })
@@ -124,9 +115,7 @@ fun ReplayMap(
                 isRotateGesturesEnabled = false; isTiltGesturesEnabled = false
                 isCompassEnabled = false; isAttributionEnabled = true; isLogoEnabled = false
             }
-            val pm = runCatching { BasemapPacks.styleJson(ctx) }.getOrNull()
-            val builder = if (pm != null) Style.Builder().fromJson(pm) else Style.Builder().fromUri(REPLAY_STYLE_ASSET)
-            m.setStyle(builder) { st ->
+            m.setStyle(Style.Builder().fromJson(BasemapPacks.styleJson(ctx))) { st ->
                 runCatching {
                     st.addSource(GeoJsonSource("rp_track", lineOf(points, dec)))
                     st.addSource(GeoJsonSource("rp_flown", lineOf(points, dec, 0)))
@@ -286,7 +275,7 @@ fun ProfileChart(
         ).joinToString("  ·  ")
         tnum.textSize = 11.dp.toPx(); tnum.textAlign = Paint.Align.LEFT; tnum.isFakeBoldText = true
         val tw = tnum.measureText(label); val bw = tw + 16.dp.toPx(); val bh = 20.dp.toPx()
-        val bx = (px - bw / 2).coerceIn(4f, size.width - bw - 4f); val by = 4.dp.toPx()
+        val bx = (px - bw / 2).coerceIn(4f, (size.width - bw - 4f).coerceAtLeast(4f)); val by = 4.dp.toPx()
         drawRoundRect(bg.copy(alpha = 0.9f), Offset(bx, by), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2))
         drawRoundRect(text.copy(alpha = 0.35f), Offset(bx, by), Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2), style = Stroke(1f))
         tnum.color = text.toArgb()

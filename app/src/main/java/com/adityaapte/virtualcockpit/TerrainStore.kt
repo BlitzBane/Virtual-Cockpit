@@ -61,7 +61,7 @@ object TerrainStore {
                     if (code in 200..299) { body = conn.inputStream.bufferedReader().readText(); break }
                     if (code != 429 && code !in 500..599 && code != -1) error("Open-Meteo HTTP $code")
                 } finally { conn.disconnect() }
-                if (attempt == 5) { cacheFile.writeText(cache.toString()); error("Open-Meteo busy (HTTP $code); tap the step again later, finished parts are kept") }
+                if (attempt == 5) { cacheFile.writeTextAtomic(cache.toString()); error("Open-Meteo busy (HTTP $code); tap the step again later, finished parts are kept") }
                 val waitS = listOf(10, 20, 40, 60, 60)[attempt]
                 progress("Open-Meteo rate limit, waiting $waitS s…")
                 Thread.sleep(waitS * 1000L)
@@ -69,12 +69,12 @@ object TerrainStore {
             val a = JSONObject(body!!).getJSONArray("elevation")
             if (a.length() != chunk.size) error("elevation count mismatch")
             for (k in 0 until a.length()) cache.put(key(chunk[k].lat, chunk[k].lon), a.optDouble(k, 0.0).let { if (it.isNaN()) 0.0 else it })
-            if ((i + 1) % 5 == 0) cacheFile.writeText(cache.toString())
+            if ((i + 1) % 5 == 0) cacheFile.writeTextAtomic(cache.toString())
             Thread.sleep(700)
         }
         if (missing.isNotEmpty()) {
             // Keep the cache bounded (about 20k points, a few long routes).
-            if (cache.length() > 20_000) cacheFile.delete() else cacheFile.writeText(cache.toString())
+            if (cache.length() > 20_000) cacheFile.delete() else cacheFile.writeTextAtomic(cache.toString())
         }
         val elev = samples.map { cache.optDouble(key(it.lat, it.lon), 0.0) / 0.3048 }
         return save(ctx, p, samples, elev, "Copernicus DEM via Open-Meteo (tiles unreachable)")
@@ -88,7 +88,7 @@ object TerrainStore {
         }
         val top = prof.maxOfOrNull { it.second } ?: 0.0
         val summary = "highest ${top.toInt()} ft · MORA up to ${grid.values.maxOrNull() ?: 0} ft · $src"
-        file(ctx, p.id).writeText(JSONObject()
+        file(ctx, p.id).writeTextAtomic(JSONObject()
             .put("route", routeKey(p))
             .put("src", src).put("summary", summary).put("tv", DemTiles.CACHE_VERSION)
             .put("along", JSONArray(prof.map { Math.round(it.first * 10) / 10.0 }))
@@ -156,7 +156,7 @@ object DemTiles {
         val ver = File(d, "cache_version")
         if (runCatching { ver.readText().trim().toInt() }.getOrNull() != CACHE_VERSION) {
             wipeTiles(d); f.delete()
-            ver.writeText(CACHE_VERSION.toString())
+            ver.writeTextAtomic(CACHE_VERSION.toString())
         }
         val stale = f.isFile && refresh && System.currentTimeMillis() - f.lastModified() > INDEX_MAX_AGE_MS
         if (!f.isFile || stale) {
@@ -187,8 +187,13 @@ object DemTiles {
 
     private val loaded = java.util.concurrent.ConcurrentHashMap<String, ShortArray>()
 
-    private fun tile(ctx: Context, name: String): ShortArray? {
-        loaded[name]?.let { return it }
+    private val tileLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    /** One download per tile at a time: the map, the pack step and the 3D view can ask for the same one together. */
+    private fun tile(ctx: Context, name: String): ShortArray? =
+        loaded[name] ?: synchronized(tileLocks.getOrPut(name) { Any() }) { loaded[name] ?: readTile(ctx, name) }
+
+    private fun readTile(ctx: Context, name: String): ShortArray? {
         val f = File(dir(ctx), "$name.bin")
         if (!f.isFile) {
             val c = open(BASE + "dem60-$name.bin")
@@ -200,7 +205,9 @@ object DemTiles {
             } finally { c.disconnect() }
         }
         val n = TILE * RES
-        val bytes = java.util.zip.GZIPInputStream(f.inputStream(), 1 shl 16).use { it.readBytes() }
+        // A damaged file is deleted, so the next online use downloads it again.
+        val bytes = try { java.util.zip.GZIPInputStream(f.inputStream(), 1 shl 16).use { it.readBytes() } }
+            catch (e: java.io.IOException) { f.delete(); return null }
         if (bytes.size != n * n * 2) { f.delete(); return null }
         val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.BIG_ENDIAN).asShortBuffer()
         val arr = ShortArray(n * n).also { bb.get(it) }
@@ -234,13 +241,17 @@ object DemTiles {
         val have = index(ctx) ?: return null
         val size = TILE * RES
         val out = FloatArray(rows * cols)
+        // Each tile is asked for once per grid: a tile that cannot be fetched was tried again for every point
+        // (up to 32,000 times for one 3D window).
+        val got = HashMap<String, ShortArray?>()
         for (r in 0 until rows) {
             val lat = (north - r * step).coerceIn(-89.99, 89.99)
             for (c in 0 until cols) {
                 val lon = west + c * step
                 val n = tileName(lat, lon)
                 if (n !in have) continue
-                val t = runCatching { tile(ctx, n) }.getOrNull() ?: continue
+                if (n !in got) got[n] = runCatching { tile(ctx, n) }.getOrNull()
+                val t = got[n] ?: continue
                 val s = n.substringBefore('_').toInt(); val w = n.substringAfter('_').toInt()
                 val lonN = ((lon + 540.0) % 360.0) - 180.0
                 val rr = ((s + TILE - lat) * RES).toInt().coerceIn(0, size - 1)
@@ -248,7 +259,8 @@ object DemTiles {
                 out[r * cols + c] = t[rr * size + cc].toFloat()
             }
         }
-        return out
+        // Land tiles exist here but none is on the phone: say so, instead of drawing it all as sea.
+        return if (got.isNotEmpty() && got.values.all { it == null }) null else out
     }
 
     /**

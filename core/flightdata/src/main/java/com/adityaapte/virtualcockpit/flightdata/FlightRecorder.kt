@@ -49,6 +49,8 @@ class FlightRecorder(context: Context, private val appVersion: String) {
 
     @Volatile var isRecording: Boolean = false
         private set
+    /** Called on the writer thread when a write failed (storage full or gone) and the recording has ended. */
+    @Volatile var onWriteError: ((Throwable) -> Unit)? = null
     @Volatile private var sessionDir: File? = null
     private var writerThread: Thread? = null
 
@@ -150,6 +152,9 @@ class FlightRecorder(context: Context, private val appVersion: String) {
                 manifest.put("writerError", t.toString())
                 writeManifest(dir)
             }
+            // Never keep showing REC when nothing is written. Skipped if this session was already stopped.
+            if (sessionDir == dir) { isRecording = false; sessionDir = null }
+            onWriteError?.invoke(t)
         }
     }
 

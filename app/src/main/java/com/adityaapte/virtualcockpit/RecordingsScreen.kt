@@ -75,7 +75,7 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                 if (nav.recording) {
                     AvButton("STOP RECORDING", selected = true, color = Av.red) { RecStop.press(ctx, flight) }
                 } else {
-                    AvButton("START RECORDING", color = Av.red) { flight.startRecording("user") }
+                    AvButton("START RECORDING", color = Av.red) { RecStop.press(ctx, flight) }
                 }
                 AvButton(if (autoRecord) "AUTO ON" else "AUTO OFF", selected = autoRecord, color = Av.green) {
                     autoRecord = !autoRecord
@@ -145,9 +145,10 @@ fun RecordingsScreen(nav: NavData, flight: FlightDataSource, onClose: () -> Unit
                                 busy = s.id
                                 scope.launch {
                                     val zip = withContext(Dispatchers.IO) {
-                                        flight.recorder.exportZip(s.dir, File(ctx.cacheDir, "exports"))
+                                        runCatching { flight.recorder.exportZip(s.dir, File(ctx.cacheDir, "exports")) }.getOrNull()
                                     }
                                     busy = null
+                                    if (zip == null) { checks[s.id] = "PROBLEM: could not make the zip. Is the storage full?"; return@launch }
                                     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", zip)
                                     val send = Intent(Intent.ACTION_SEND).apply {
                                         type = "application/zip"

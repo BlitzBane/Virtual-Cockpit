@@ -46,7 +46,6 @@ import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 /** Pure hinge split rules (SPEC §5A.4): 30-70 %, detents 33/50/67, below 22 % collapses. */
 object HingeSplit {
@@ -206,13 +205,17 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
         // tabletop pane (Fold test build 271).
         val m = m0.clipToBounds()
         when (mode) {
-            DeckMode.HUD -> if (hudPfd) Box(m.background(canvasBrush())) {
+            DeckMode.HUD -> if (hudPfd) BoxWithConstraints(m.background(canvasBrush())) {
+                // A short pane (cover landscape, quad, tabletop) has no room above the altitude tape: the switch covered
+                // the "AUTO · GPS MSL" source label there. Bottom left is free: below the route, beside the rose.
+                val shortPane = maxHeight < 560.dp
                 PfdCanvas(nav = navUi, modifier = Modifier.fillMaxSize(), inset = hsiInset, onQnhTap = { open(ActiveSheet.Qnh) })
                 PfdControlsHandle(onClick = { pfdControls = true }, modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = GlassTouch.pillHeight + GlassTouch.edgeInset + 10.dp))
-                // Below the PFD's status line ("NOT FOR NAVIGATION"), above the altitude tape.
-                HudPfdToggle(pfd = true, onPfd = setHudPfd, declutter = null, onDeclutter = {},
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 8.dp))
+                    .padding(end = 10.dp, bottom = if (panesAbovePill) 10.dp else GlassTouch.pillHeight + GlassTouch.edgeInset + 10.dp))
+                // Tall pane: below the PFD's status line ("NOT FOR NAVIGATION"), above the altitude tape.
+                HudPfdToggle(pfd = true, onPfd = setHudPfd, declutter = null, onDeclutter = {}, compact = shortPane,
+                    modifier = if (shortPane) Modifier.align(Alignment.BottomStart).padding(8.dp)
+                        else Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 8.dp))
             } else Box(m.background(canvasBrush())) {
                 // The HUD deck is the cockpit eye-point: CHASE or WING only. TOWER/TOP picked on the SPOT deck (the
                 // camera choice is shared) used to hide the whole HUD here (cover "no symbology", builds 227/233).
@@ -374,7 +377,13 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         DualDeck(left = { m -> world(p[0], m) }, right = { m -> world(p[1], m) }, hinge = null,
                             onSwap = { deck.swapDecks() }, fullKey = "cl_full")
                     }
-                    FlyLayout.SINGLE -> world(s.deck, Modifier.fillMaxSize())
+                    // The map and the 3D views run behind the pill and keep their own controls clear of it. The other
+                    // views stop above it: it covered the PFD's ☰ button (Fold test, build 362).
+                    FlyLayout.SINGLE -> {
+                        val behindPill = s.deck == DeckMode.HUD || s.deck == DeckMode.SPOT || s.deck == DeckMode.MAP
+                        val clear = if (behindPill || s.locked) 0.dp else GlassTouch.pillHeight + GlassTouch.edgeInset * 2
+                        world(s.deck, Modifier.fillMaxSize().padding(bottom = clear))
+                    }
                 }
             }
             }
@@ -467,7 +476,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         ActiveSheet.OfflineMaps -> BasemapPacksScreen(onClose = { deck.dismissSheet() }, modifier = m)
                         ActiveSheet.Satellite -> SceneryPane(m)
                         ActiveSheet.Settings -> Column(m) {
-                            SettingsScreen(nav = nav, flight = flight, offlineStyleUri = STYLE_URL_DARK_ASSET,
+                            SettingsScreen(nav = nav, flight = flight,
                                 onOpenQnh = { open(ActiveSheet.Qnh) }, onShowNotice = { noticeAccepted = false },
                                 modifier = Modifier.weight(1f))
                         }
@@ -723,7 +732,8 @@ private fun SheetButton(label: String, onClick: () -> Unit) {
 
 /** HUD ⇄ PFD switch in the HUD deck's top-right corner, plus DECLUTTER while the HUD is shown. */
 @Composable
-private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Boolean?, onDeclutter: () -> Unit, modifier: Modifier = Modifier) {
+private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Boolean?, onDeclutter: () -> Unit, modifier: Modifier = Modifier,
+                         compact: Boolean = false) {
     val t = G.t
     // On the HUD: one small chip with a menu. The HUD|PFD switch and the DECLUTTER button covered the speed tape on
     // the cover in landscape and the heading tape's bug in a narrow pane (Fold test, build 274).
@@ -738,6 +748,14 @@ private fun HudPfdToggle(pfd: Boolean, onPfd: (Boolean) -> Unit, declutter: Bool
                 DropdownMenuItem(text = { Text("Show PFD instead") }, onClick = { open = false; onPfd(true) })
                 DropdownMenuItem(text = { Text(if (declutter) "Full HUD" else "Declutter HUD") }, onClick = { open = false; onDeclutter() })
             }
+        }
+        return
+    }
+    // Short PFD pane: one small chip that goes back to the HUD.
+    if (compact) {
+        Box(modifier.size(48.dp).glass(GlassShapes.pill, GlassElevation.E2).clickable { onPfd(false) }
+            .semantics { contentDescription = "Show HUD" }, contentAlignment = Alignment.Center) {
+            Text("HUD", style = GlassType.capsule, color = t.inkDim)
         }
         return
     }

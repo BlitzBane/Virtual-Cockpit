@@ -96,7 +96,7 @@ object LandmarkStore {
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().readText()
                     JSONObject(body).getJSONArray("elements")
-                    file(ctx, k).writeText(body)
+                    file(ctx, k).writeTextAtomic(body)
                     return true
                 }
             } catch (_: Exception) {

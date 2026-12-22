@@ -19,6 +19,10 @@ import kotlin.math.floor
  * then fetches single cells with HTTP Range requests, so a route only costs the cells it touches.
  * Cached in files/sat and shared by every plan. Black pixels = no data (sea, masked cloud/snow):
  * the renderer shows its own terrain colours there.
+ *
+ * RED AND BLUE ARE SWAPPED in every published cell: tools/sat read bands [3, 2, 1] of the composite, whose band 1 is
+ * already red. The releases and the cells saved on phones stay as they are (their layout is an API), so whoever shows
+ * the colours swaps them back (SpotRenderer's terrain shader). Corrected data would need a new release name.
  */
 object SatStore {
     /** True when the phone has a network with internet (imagery is fetched only then). */
@@ -83,7 +87,7 @@ object SatStore {
                     if (c.responseCode == 200) {
                         val txt = c.inputStream.bufferedReader().readText()
                         JSONObject(txt).getJSONObject("blocks")
-                        f.writeText(txt)
+                        f.writeTextAtomic(txt)
                     }
                 } finally { c.disconnect() }
             }
@@ -103,7 +107,7 @@ object SatStore {
                 val buf = ByteArray(if (p.sub == 1) 1212 else 65536)
                 var n = 0
                 c.inputStream.use { i -> while (n < buf.size) { val r = i.read(buf, n, buf.size - n); if (r < 0) break; n += r } }
-                f.writeBytes(buf.copyOf(n))
+                f.writeBytesAtomic(buf.copyOf(n))
             } finally { c.disconnect() }
         }
         val m = HashMap<Pair<Int, Int>, Entry>()

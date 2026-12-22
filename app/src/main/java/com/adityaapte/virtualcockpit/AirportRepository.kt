@@ -148,7 +148,15 @@ class AirportRepository private constructor(
         types: Set<String> = setOf("large_airport", "medium_airport", "small_airport")
     ): List<Pair<AirportEntity, Double>> = withContext(Dispatchers.IO) {
         ensureSeededFromAssets()
-        dao.inBounds(lat - radiusDeg, lat + radiusDeg, lon - radiusDeg * 1.2, lon + radiusDeg * 1.2, 4000)
+        // Degrees of longitude shrink towards the poles, and the box may cross the 180 degree meridian.
+        val dLon = radiusDeg * maxOf(1.2, 1.0 / maxOf(kotlin.math.cos(Math.toRadians(lat)), 0.05))
+        val w = lon - dLon; val e = lon + dLon
+        val rows = when {
+            w < -180 -> dao.inBounds(lat - radiusDeg, lat + radiusDeg, -180.0, e, 4000) + dao.inBounds(lat - radiusDeg, lat + radiusDeg, w + 360, 180.0, 4000)
+            e > 180 -> dao.inBounds(lat - radiusDeg, lat + radiusDeg, w, 180.0, 4000) + dao.inBounds(lat - radiusDeg, lat + radiusDeg, -180.0, e - 360, 4000)
+            else -> dao.inBounds(lat - radiusDeg, lat + radiusDeg, w, e, 4000)
+        }
+        rows.distinctBy { it.id }
             .filter { it.type in types && !it.icao.isNullOrBlank() }
             .map { it to com.adityaapte.virtualcockpit.navmath.distanceNm(lat, lon, it.lat, it.lon) }
             .sortedBy { it.second }

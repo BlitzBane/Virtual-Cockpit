@@ -122,7 +122,7 @@ object GroundStore {
         if (els.length() == 0) return false
         val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("src", "assets2")
             .put("osm", JSONObject().put("elements", els))
-        file(ctx, icao).writeText(wrapped.toString())
+        file(ctx, icao).writeTextAtomic(wrapped.toString())
         true
     }.getOrElse { android.util.Log.w("GroundStore", "assets2 ground $icao", it); false }
 
@@ -152,7 +152,7 @@ object GroundStore {
             // "extras" up front, where hasExtras reads the header.
             val out = JSONObject().put("icao", root.getString("icao")).put("lat", lat).put("lon", lon).put("extras2", true)
             for (k in root.keys()) if (k !in setOf("icao", "lat", "lon", "extras", "extras2")) out.put(k, root.get(k))
-            f.writeText(out.toString())
+            f.writeTextAtomic(out.toString())
         }
         // Grok's prebuilt woods (release osm-extras) first; live Overpass only when the release cannot be reached.
         val pre = runCatching { OsmExtras.woods(ctx, icao) }
@@ -273,7 +273,7 @@ object GroundStore {
                     val n = JSONObject(body).getJSONArray("elements").length()
                     if (n == 0) error("OpenStreetMap has no taxiway data here")
                     val wrapped = JSONObject().put("icao", icao).put("lat", lat).put("lon", lon).put("osm", JSONObject(body))
-                    file(ctx, icao).writeText(wrapped.toString())
+                    file(ctx, icao).writeTextAtomic(wrapped.toString())
                     return
                 }
                 if (code == 400 && q == full) { q = "$base);out geom;"; continue }

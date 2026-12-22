@@ -20,9 +20,9 @@ object GroundDemo {
     /** Ground height (m) the running APPROACH DEMO aims at, from the drawn terrain; shown in the PAPI readout. */
     @Volatile var aimGroundM: Double? = null
     /** [approach]: a 3 deg straight-in to the same runway's first end instead (landing towards its far end). */
-    suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData, approach: Boolean = false): String? = withContext(Dispatchers.IO) {
+    suspend fun start(ctx: Context, flight: FlightDataSource, nav: NavData, approach: Boolean = false, icaoOverride: String? = null): String? = withContext(Dispatchers.IO) {
         val repo = AirportRepository.get(ctx)
-        val icao = nav.directTo.from?.ident?.takeIf { it != "POS" }
+        val icao = icaoOverride ?: nav.directTo.from?.ident?.takeIf { it != "POS" }
             ?: FlightPlanStore.all(ctx).firstOrNull { it.to.ident == nav.directTo.to?.ident }?.from?.ident
             ?: run {
                 val la = nav.lat; val lo = nav.lon
@@ -137,7 +137,7 @@ object GroundDemo {
                 withContext(Dispatchers.Main) { flight.startTrajectoryDemo(tr) }
                 return@withContext "${kind.label.uppercase()} · $icao (runway from the airport database)"
             }
-            val msg = start(ctx, flight, nav, approach = kind == Kind.ARRIVAL) ?: return@withContext null
+            val msg = start(ctx, flight, nav, approach = kind == Kind.ARRIVAL, icaoOverride = icao) ?: return@withContext null
             return@withContext "$msg · no taxi data: download the Flight Pack for the full demo"
         }
         aimGroundM = null

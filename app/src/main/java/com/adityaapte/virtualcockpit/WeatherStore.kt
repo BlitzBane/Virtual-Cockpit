@@ -61,7 +61,10 @@ object WeatherStore {
         val tafs = Weather.latestByStation(get("$AWC/taf?ids=$q&format=raw"), ids)
         val now = System.currentTimeMillis()
         for (id in ids) {
-            airportFile(ctx, id).writeText(JSONObject().put("icao", id).put("metar", metars[id]).put("taf", tafs[id])
+            val old = airport(ctx, id)
+            // An empty answer must not wipe the report already saved (its age keeps showing).
+            if (metars[id] == null && tafs[id] == null && old != null) continue
+            airportFile(ctx, id).writeTextAtomic(JSONObject().put("icao", id).put("metar", metars[id]).put("taf", tafs[id] ?: old?.taf)
                 .put("fetchedMs", now).toString())
         }
         val winds = fetchWinds(ctx, p)
@@ -97,7 +100,7 @@ object WeatherStore {
         }
         if (times.isEmpty()) error("Open-Meteo returned no hours")
         val crs = initialBearingDeg(p.from.lat, p.from.lon, p.to.lat, p.to.lon)
-        routeFile(ctx, p.id).writeText(JSONObject().put("fetchedMs", System.currentTimeMillis()).put("course", crs)
+        routeFile(ctx, p.id).writeTextAtomic(JSONObject().put("fetchedMs", System.currentTimeMillis()).put("course", crs)
             .put("times", JSONArray(times)).put("points", out).toString())
         return true
     }
@@ -111,7 +114,7 @@ object WeatherStore {
         val metar = Weather.latestByStation(get("$AWC/metar?ids=${URLEncoder.encode(id, "UTF-8")}&format=raw&hours=3"), listOf(id))[id]
             ?: return@runCatching false
         val old = airport(ctx, id)
-        airportFile(ctx, id).writeText(JSONObject().put("icao", id).put("metar", metar).put("taf", old?.taf)
+        airportFile(ctx, id).writeTextAtomic(JSONObject().put("icao", id).put("metar", metar).put("taf", old?.taf)
             .put("fetchedMs", System.currentTimeMillis()).toString())
         true
     }.getOrDefault(false)

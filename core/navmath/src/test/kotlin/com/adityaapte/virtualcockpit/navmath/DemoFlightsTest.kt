@@ -106,4 +106,23 @@ class DemoFlightsTest {
         assertTrue("landed then parked: $ph", ph.takeLast(3) == listOf(Phase.LANDED, Phase.TAXI, Phase.PARKED))
         assertTrue(ph.first() == Phase.APPROACH || ph.first() == Phase.DESCENT)
     }
+
+    /** The drawn terrain sat 21 m above the field elevation: the altitude stepped about 70 ft at lift-off. */
+    @Test fun liftOffDoesNotStepWhenTheDrawnGroundDiffersFromTheField() {
+        val tr = DemoFlights.departure(layout, field, wind)!!
+        for (offset in listOf(21.0, -21.0)) {
+            var prev: Double? = null; var prevPath = 0.0
+            for (s in tr.samples) {
+                val alt = if (s.onGround) field + offset else DemoFlights.airborneAltM(s.altM, field, offset)
+                prev?.let { p ->
+                    val step = alt - p; val pathStep = s.altM - prevPath
+                    assertTrue("step $step m (path $pathStep) at ${s.t}", abs(step - pathStep) < 2.0)
+                    if (!s.onGround) assertTrue("climb must not reverse at ${s.t}", step > -0.05)
+                }
+                prev = alt; prevPath = s.altM
+            }
+            // Well above the field the demo is back on its own path.
+            assertEquals(tr.samples.last().altM, DemoFlights.airborneAltM(tr.samples.last().altM, field, offset), 1e-6)
+        }
+    }
 }

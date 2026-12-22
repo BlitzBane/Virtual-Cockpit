@@ -148,7 +148,7 @@ fun SpotPane(
             if (renderer.diagOn) renderer.diagData = dataDiag(n)
             glView?.requestRender()
             if (++tick % 15 == 0) {
-                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; papiDiag = if (navNow.isDemo) renderer.papiDiag else null; groundDrawn = renderer.groundDrawn
+                status = renderer.status; imagery = renderer.imagery; airports3d = renderer.airports3d; papiDiag = if (diagAllowed && navNow.isDemo) renderer.papiDiag else null; groundDrawn = renderer.groundDrawn
                 if (diagAllowed && diagOn) { diagShown = renderer.diag + "\n" + renderer.diagData; android.util.Log.i("SpotDiag", renderer.diagData.replace("\n", " | ")) }
             }
             // 30 fps while the camera is being moved, 20 fps otherwise (the smoother interpolates between fixes):
@@ -368,6 +368,11 @@ fun SpotPane(
             if (status.isNotEmpty()) Text(status, color = Av.amber, style = AvType.caption,
                 modifier = Modifier.clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 4.dp))
         }
+        // Without its own chrome (Glass Deck) the pane showed an empty sky and no reason (Fold test, build 364).
+        if (!showChrome && status.isNotEmpty() && !status.startsWith("Loading")) Text(status, color = Av.amber, style = AvType.caption,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.align(androidx.compose.ui.BiasAlignment(0f, 0.4f)).padding(horizontal = 16.dp).widthIn(max = 320.dp)
+                .clip(RoundedCornerShape(AvRadius.sm)).background(AvViz.glass80).padding(horizontal = 10.dp, vertical = 6.dp))
         val credit = (if (imagery) "Imagery: modified Copernicus Sentinel data 2021 (ESA WorldCover, CC BY 4.0) · " else "") +
             (if (airports3d) "Airports: © OpenStreetMap contributors (ODbL) · " else "") +
             (if (terrain3d) "Terrain: Copernicus GLO-30/GLO-90, ETOPO 2022" else "Terrain: Copernicus GLO-90, ETOPO 2022") +

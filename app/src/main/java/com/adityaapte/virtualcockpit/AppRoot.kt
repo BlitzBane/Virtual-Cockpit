@@ -57,7 +57,6 @@ import com.adityaapte.virtualcockpit.flightdata.NavSource
 import com.adityaapte.virtualcockpit.flightdata.Waypoint
 
 // Offline map style constant (matches MapScreen)
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 internal const val UI_PREFS = "ui_prefs"
 
@@ -224,7 +223,6 @@ fun AppRoot(
                     Section.SETTINGS -> SettingsScreen(
                         nav = nav,
                         flight = flight,
-                        offlineStyleUri = STYLE_URL_DARK_ASSET,
                         onOpenQnh = { showQnh = true },
                         onShowNotice = { noticeAccepted = false }
                     )
@@ -561,22 +559,5 @@ internal fun SafetyNotice(onAccept: () -> Unit) {
             )
             AvButton("I UNDERSTAND", selected = true, color = Av.amber, modifier = Modifier.fillMaxWidth(), onClick = onAccept)
         }
-    }
-}
-
-@Composable
-internal fun PermissionGate(onRequestPermission: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Location permission is required.", color = Av.text)
-        Text(
-            "Grant it once, then the app works offline in flight mode.",
-            color = Av.dim,
-            fontSize = AvType.base
-        )
-        AvButton("GRANT LOCATION PERMISSION", onClick = onRequestPermission)
     }
 }

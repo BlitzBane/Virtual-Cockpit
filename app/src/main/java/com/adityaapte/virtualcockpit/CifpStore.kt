@@ -62,7 +62,7 @@ object CifpStore {
             if (lines.isEmpty()) { out.append("$ap: not in CIFP. "); continue }
             val used = Arinc424.procedures(lines.asSequence()).flatMap { p -> p.legs.mapNotNull { it.fix } }.toSet()
             val f = file(ctx, ap)
-            f.writeText((lines + fixLines.filter { l -> Arinc424.parseFix(l)?.ident in used }).joinToString("\n"))
+            f.writeTextAtomic((lines + fixLines.filter { l -> Arinc424.parseFix(l)?.ident in used }).joinToString("\n"))
             val n = Arinc424.procedures(lines.asSequence()).groupBy { it.kind }
             out.append("$ap: ${n['D']?.map { it.ident }?.distinct()?.size ?: 0} SIDs, ${n['E']?.map { it.ident }?.distinct()?.size ?: 0} STARs, ${n['F']?.map { it.ident }?.distinct()?.size ?: 0} approaches. ")
         }

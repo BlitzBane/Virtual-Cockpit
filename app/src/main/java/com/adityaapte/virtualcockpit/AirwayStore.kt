@@ -45,7 +45,7 @@ object AirwayStore {
             if (pts.size < 200) error("ENR 4.4 could not be read (${pts.size} points)")
             val arr = JSONArray()
             pts.forEach { p -> arr.put(JSONObject().put("i", p.ident).put("lat", p.lat).put("lon", p.lon).put("a", JSONArray(p.airways.sorted()))) }
-            file(ctx).writeText(JSONObject().put("amendment", amdt).put("fetchedMs", System.currentTimeMillis()).put("points", arr).toString())
+            file(ctx).writeTextAtomic(JSONObject().put("amendment", amdt).put("fetchedMs", System.currentTimeMillis()).put("points", arr).toString())
             cached = null
             return "${pts.size} points · ${pts.flatMap { it.airways }.toSet().size} routes · $amdt"
         } finally { pdf.delete() }
