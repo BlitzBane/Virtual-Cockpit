@@ -8,7 +8,7 @@ import java.io.IOException
  * full disk) used to leave half a file that still counted as downloaded.
  */
 fun File.writeBytesAtomic(bytes: ByteArray) {
-    val tmp = File.createTempFile("w", ".tmp", parentFile?.apply { mkdirs() })
+    val tmp = File.createTempFile("save", ".tmp", parentFile?.apply { mkdirs() })
     try {
         tmp.writeBytes(bytes)
         if (!tmp.renameTo(this)) throw IOException("could not save $name")

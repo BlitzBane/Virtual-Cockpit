@@ -32,7 +32,7 @@ object Assets2 {
                 when (c.responseCode) {
                     200 -> {
                         // Own temporary file per call: two threads may fetch the same asset at once.
-                        val tmp = File.createTempFile("a", ".part", f.parentFile)
+                        val tmp = File.createTempFile("asset", ".part", f.parentFile)
                         try {
                             c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
                             if (tmp.renameTo(f)) f else null
