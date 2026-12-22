@@ -12,13 +12,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** One saved trip. Flight number, date and seat come from a boarding pass or are typed in. */
 data class FlightPlan(
@@ -32,7 +29,6 @@ data class FlightPlan(
     /** ICAO aircraft type (A20N, B77W ...), picks the 3D model; null = generic. */
     val aircraft: String? = null,
     val createdMs: Long = System.currentTimeMillis(),
-    val routeMapDone: Boolean = false,
     /** Airway fixes between the airports (Waypoint.name = airway flown to the fix, "DCT" if none). */
     val via: List<Waypoint> = emptyList(),
     /** An airway route was looked for (empty [via] then means none was found). */
@@ -121,7 +117,7 @@ object FlightPlanStore {
                 put("id", p.id); put("from", wpJson(p.from)); put("to", wpJson(p.to))
                 p.flight?.let { put("flight", it) }; p.date?.let { put("date", it) }
                 p.seat?.let { put("seat", it) }; p.passenger?.let { put("passenger", it) }; p.aircraft?.let { put("aircraft", it) }
-                put("created", p.createdMs); put("routeMap", p.routeMapDone)
+                put("created", p.createdMs)
                 if (p.via.isNotEmpty()) put("via", JSONArray().apply { p.via.forEach { put(wpJson(it)) } })
                 put("awyChecked", p.airwaysChecked); put("useAirways", p.useAirways)
                 if (p.asFlown.isNotEmpty()) put("asFlown", JSONArray().apply { p.asFlown.forEach { put(wpJson(it)) } })
@@ -180,7 +176,6 @@ object FlightPlanStore {
                 passenger = o.optString("passenger").ifBlank { null },
                 aircraft = o.optString("aircraft").ifBlank { null },
                 createdMs = o.optLong("created", 0L),
-                routeMapDone = o.optBoolean("routeMap", false),
                 via = o.optJSONArray("via")?.let { a -> (0 until a.length()).mapNotNull { j -> wpFrom(a.getJSONObject(j)) } }.orEmpty(),
                 airwaysChecked = o.optBoolean("awyChecked", false),
                 useAirways = o.optBoolean("useAirways", true),
@@ -201,7 +196,7 @@ object FlightPlanStore {
 
 /**
  * One tap downloads everything a trip needs for airplane mode: AAI AD 2 (India), OSM taxi maps for
- * both airports, and the route map (unless an offline basemap pack already covers the route).
+ * both airports, weather and terrain. The map itself comes from the offline basemap packs.
  * Runs in an app-wide scope, so it carries on when the user leaves the screen. Each step is
  * retried with back-off; anything already on the phone is skipped.
  */
@@ -270,6 +265,7 @@ object FlightPackDownloader {
 
     private fun onPhoneDetail(ctx: Context, p: FlightPlan, key: String): String = when (key) {
         "wx" -> wxAge(ctx, p)
+        "route" -> mapDetail(ctx, p)
         "typ" -> AdsbStore.typicalSummary(ctx, listOf(p.from.ident, p.to.ident))
         "flown" -> FlightPlanStore.get(ctx, p.id)?.asFlownInfo ?: "On this phone"
         "nat" -> NatStore.summary(ctx) ?: "On this phone"
@@ -407,15 +403,23 @@ object FlightPackDownloader {
         (listOf(q.from) + q.activeVia + q.to).map { it.lat to it.lon }
     }
 
-    private fun packCovers(ctx: Context, p: FlightPlan) = BasemapPacks.installed(ctx).filter { it.id != "world-low" }
-        .any { it.covers(p.from.lat, p.from.lon) && it.covers(p.to.lat, p.to.lon) }
+    /** How detailed the offline map is for this route. Nothing to download here: the world overview is built in. */
+    private fun mapDetail(ctx: Context, p: FlightPlan): String {
+        val pack = BasemapPacks.PACKS.filter { it.id != "world-low" }
+            .firstOrNull { it.covers(p.from.lat, p.from.lon) && it.covers(p.to.lat, p.to.lon) }
+        return when {
+            pack == null -> "Low-detail world map: no detailed pack covers this route"
+            BasemapPacks.isInstalled(ctx, pack) -> "Detailed map pack on this phone"
+            else -> "Low-detail world map. For more, get ${pack.name} in Settings › Offline maps"
+        }
+    }
 
     private fun alreadyDone(ctx: Context, p: FlightPlan, key: String): Boolean {
         val icao = key.substringAfter(':')
         return when {
             key.startsWith("ad2:") -> AipStore.has(ctx, icao) && ChartStore.list(ctx, icao).isNotEmpty()
             key.startsWith("taxi:") -> GroundStore.has(ctx, icao)
-            key == "route" -> packCovers(ctx, p) || (FlightPlanStore.get(ctx, p.id)?.routeMapDone == true)
+            key == "route" -> BasemapPacks.installed(ctx).isNotEmpty()
             key == "wx" -> WeatherStore.route(ctx, p.id) != null
             key == "cifp" -> listOf(p.from.ident, p.to.ident).filter { CifpStore.isUs(it) }.all { CifpStore.has(ctx, it) }
             key == "terrain" -> (FlightPlanStore.get(ctx, p.id) ?: p).let { TerrainStore.has(ctx, it) }
@@ -448,10 +452,8 @@ object FlightPackDownloader {
                 St.DONE to "%.1f MB".format(GroundStore.sizeBytes(ctx, icao) / 1e6)
             }
             key == "route" -> {
-                if (packCovers(ctx, p)) return St.SKIPPED to "Covered by your offline basemap pack"
-                routeMap(ctx, p, progress)
-                FlightPlanStore.get(ctx, p.id)?.let { FlightPlanStore.update(ctx, it.copy(routeMapDone = true)) }
-                St.DONE to "Corridor ±45 NM, zoom 10"
+                if (BasemapPacks.installed(ctx).isEmpty()) error("No map pack installed: Settings › Offline maps")
+                St.DONE to mapDetail(ctx, p)
             }
             key == "awy" -> {
                 if (!AirwayStore.has(ctx)) { progress("Reading AAI ENR 4.4…"); AirwayStore.fetch(ctx) }
@@ -503,23 +505,4 @@ object FlightPackDownloader {
             com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.from.lat, p.from.lon) > 5 &&
                 com.adityaapte.virtualcockpit.navmath.distanceNm(la, lo, p.to.lat, p.to.lon) > 5
         }.mapIndexed { i, (la, lo, _) -> Waypoint("WP%02d".format(i + 1), "DCT", la, lo) }
-
-    /** Wraps the MapLibre corridor download (callback API, main thread) as a suspend call. */
-    private suspend fun routeMap(ctx: Context, p: FlightPlan, progress: (String) -> Unit) = withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine<Unit> { cont ->
-            val mgr = OfflineDownloadManager(ctx)
-            mgr.startRouteDownload(
-                label = "${p.from.ident}-${p.to.ident} z10",
-                pixelRatio = ctx.resources.displayMetrics.density,
-                fromLat = p.from.lat, fromLon = p.from.lon, toLat = p.to.lat, toLon = p.to.lon,
-                maxZoom = 10,
-                onProgress = { rp -> if (!rp.isComplete) progress("Part ${rp.segment + 1} of ${rp.segments} · ${rp.overallPercent}%") },
-                onComplete = { if (cont.isActive) cont.resume(Unit) },
-                onError = { msg ->
-                    if (msg.startsWith("Network hiccup")) progress(msg)
-                    else if (cont.isActive) cont.resumeWithException(RuntimeException(msg))
-                }
-            )
-        }
-    }
 }

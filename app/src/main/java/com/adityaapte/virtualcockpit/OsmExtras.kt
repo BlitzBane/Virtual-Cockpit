@@ -64,7 +64,7 @@ object OsmExtras {
             require(bb.getInt(0) == 0x04034b50) { "bad local header in $zip" }
             val start = off + 30 + (bb.getShort(26).toInt() and 0xffff) + (bb.getShort(28).toInt() and 0xffff)
             val data = get(zip, "$start-${start + size - 1}")
-            val tmp = File(f.path + ".part"); tmp.writeBytes(data); tmp.renameTo(f)
+            f.writeBytesAtomic(data)
         }
         return try {
             java.util.zip.GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() }

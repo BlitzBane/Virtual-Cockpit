@@ -57,7 +57,6 @@ import com.adityaapte.virtualcockpit.flightdata.NavSource
 import com.adityaapte.virtualcockpit.flightdata.Waypoint
 
 // Offline map style constant (matches MapScreen)
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 internal const val UI_PREFS = "ui_prefs"
 
@@ -224,7 +223,6 @@ fun AppRoot(
                     Section.SETTINGS -> SettingsScreen(
                         nav = nav,
                         flight = flight,
-                        offlineStyleUri = STYLE_URL_DARK_ASSET,
                         onOpenQnh = { showQnh = true },
                         onShowNotice = { noticeAccepted = false }
                     )

@@ -56,7 +56,7 @@ object AipStore {
         if (data.runways.isEmpty()) error("no runway data found in ${pdf.name}")
         val amdt = ChartStore.aaiAmendmentOf(ctx, icao)
         val f = file(ctx, icao)
-        f.writeText(toJson(data, pdf.name, amdt).toString())
+        f.writeTextAtomic(toJson(data, pdf.name, amdt).toString())
         return AipRecord(data, pdf.name, amdt, f.lastModified(), FORMAT).also { cache[icao.uppercase()] = it }
     }
 

@@ -52,14 +52,6 @@ import org.maplibre.geojson.Point
 import android.view.View
 import kotlin.math.*
 
-// Prefer offline style JSON in assets
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
-//
-//// Online fallback dark style
-//private const val STYLE_URL_DARK_ONLINE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-//
-//// Last-resort fallback (simple demo style)
-//private const val STYLE_URL_LIGHT_FALLBACK = "https://demotiles.maplibre.org/style.json"
 
 private const val WORLD_ZOOM = 1.5
 private const val AIRCRAFT_ICON_ID = "aircraft_icon"
@@ -148,9 +140,6 @@ fun MapScreen(
     var follow by MapSession.follow
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var styleReady by remember { mutableStateOf(false) }
-
-    // Track style used (important for Offline download definition)
-    var styleUriUsed by remember { mutableStateOf(STYLE_URL_DARK_ASSET) }
 
     // Airport refresh job (debounce/cancel)
     var airportsJob by remember { mutableStateOf<Job?>(null) }
@@ -245,14 +234,9 @@ fun MapScreen(
                     setAttributionMargins(0, (64 * d).toInt(), (12 * d).toInt(), 0)
                 }
 
-                fun applyStyle(uri: String) {
+                fun applyStyle() {
                     styleReady = false
-                    styleUriUsed = uri
-                    // Offline Protomaps basemap when a pack is installed; otherwise the CARTO style
-                    // (which works offline only where its tiles were cached).
-                    val pmStyle = if (uri == STYLE_URL_DARK_ASSET) runCatching { BasemapPacks.styleJson(ctx) }.getOrNull() else null
-                    val builder = if (pmStyle != null) Style.Builder().fromJson(pmStyle) else Style.Builder().fromUri(uri)
-                    map.setStyle(builder) { style ->
+                    map.setStyle(Style.Builder().fromJson(BasemapPacks.styleJson(ctx))) { style ->
                         setupStyle(
                             ctx = ctx,
                             scope = scope,
@@ -306,34 +290,8 @@ fun MapScreen(
                     }
                 }
 
-                // Style fallback chain (asset -> online -> light fallback)
-                var styleLoadToken = 0
-                fun tryStyleChain() {
-                    styleLoadToken++
-                    val token = styleLoadToken
-
-                    // 1) asset style
-                    applyStyle(STYLE_URL_DARK_ASSET)
-
-                    scope.launch {
-                        kotlinx.coroutines.delay(1200)
-                        if (token != styleLoadToken) return@launch
-//                        if (!styleReady) {
-//                            // 2) online dark
-//                            applyStyle(STYLE_URL_DARK_ONLINE)
-//
-//                            kotlinx.coroutines.delay(1500)
-//                            if (token != styleLoadToken) return@launch
-//                            if (!styleReady) {
-//                                // 3) last resort
-//                                applyStyle(STYLE_URL_LIGHT_FALLBACK)
-//                            }
-//                        }
-                    }
-                }
-
-                tryStyleChain()
-                restyle = { tryStyleChain() }
+                applyStyle()
+                restyle = { applyStyle() }
             }
         }
 
@@ -689,7 +647,7 @@ fun MapScreen(
                                 "Shown once airborne (above 50 kt)", color = Av.dim, fontSize = AvType.md,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         }
-                        Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps / CARTO basemaps", color = Av.dim,
+                        Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps basemap", color = Av.dim,
                             fontSize = AvType.sm, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
                         if (trailPts.isNotEmpty()) MenuRow("Clear trail", "${trailPts.size} pts", false) {
                             TrailStore.clear(ctx); menuOpen = false
@@ -699,13 +657,10 @@ fun MapScreen(
                 }
 
                 // No offline basemap pack: say so instead of showing a blank map.
-                // A basemap pack, or the flight pack's cached route corridor, both work offline.
-                val hasPack = remember(styleReady) {
-                    BasemapPacks.installed(ctx).isNotEmpty() || OfflineDownloadManager(ctx).routeDownloadLabel() != null
-                }
+                val hasPack = remember(styleReady) { BasemapPacks.installed(ctx).isNotEmpty() }
                 if (!hasPack) {
                     Text(
-                        "No offline map pack installed. Without internet the map stays blank. Install one in Settings › Offline maps.",
+                        "No map pack installed: only airports and your route are drawn. Install one in Settings › Offline maps.",
                         color = Av.amber, fontSize = AvType.base,
                         modifier = Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 56.dp)
                             .background(AvViz.glass90).padding(10.dp)

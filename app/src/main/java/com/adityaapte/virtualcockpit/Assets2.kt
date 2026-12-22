@@ -31,9 +31,12 @@ object Assets2 {
             try {
                 when (c.responseCode) {
                     200 -> {
-                        val tmp = File(f.path + ".part")
-                        c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                        if (tmp.renameTo(f)) f else null
+                        // Own temporary file per call: two threads may fetch the same asset at once.
+                        val tmp = File.createTempFile("a", ".part", f.parentFile)
+                        try {
+                            c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                            if (tmp.renameTo(f)) f else null
+                        } finally { tmp.delete() }
                     }
                     404 -> { none.writeText(""); null }
                     else -> null

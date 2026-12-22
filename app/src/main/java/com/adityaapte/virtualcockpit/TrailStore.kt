@@ -56,7 +56,7 @@ object TrailStore {
     }
 
     fun save(ctx: Context) = runCatching {
-        file(ctx).writeText(_points.value.joinToString("\n") { "%.6f,%.6f".format(java.util.Locale.US, it.first, it.second) })
+        file(ctx).writeTextAtomic(_points.value.joinToString("\n") { "%.6f,%.6f".format(java.util.Locale.US, it.first, it.second) })
     }
 
     fun clear(ctx: Context) { _points.value = emptyList(); runCatching { file(ctx).delete() } }

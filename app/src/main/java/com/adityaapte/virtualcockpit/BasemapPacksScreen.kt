@@ -40,7 +40,6 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val states = remember { mutableStateMapOf<String, BasemapPacks.State>() }
     var tick by remember { mutableStateOf(0) }
-    var enabled by remember { mutableStateOf(BasemapPacks.enabled(ctx)) }
     var freeBytes by remember { mutableStateOf(BasemapPacks.freeBytes(ctx)) }
     val scope = rememberCoroutineScope()
     var importMsg by remember { mutableStateOf<String?>(null) }
@@ -86,11 +85,6 @@ fun BasemapPacksScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     "Each pack is a single file on this phone. Install World overview too, so the map is never blank outside a region.",
                 color = Av.dim, fontSize = AvType.lg, lineHeight = AvType.heading2
             )
-            AvCard {
-                AvSettingRow("Use offline basemap", subtitle = "Draw the map from installed packs (no network needed).", onClick = {
-                    enabled = !enabled; BasemapPacks.setEnabled(ctx, enabled)
-                }) { AvSwitch(enabled, { enabled = it; BasemapPacks.setEnabled(ctx, it) }) }
-            }
             AvCard(title = "INSTALL FROM A FILE (NO DOWNLOAD)", accent = Av.cyan) {
                 Text(
                     "Already have a pack file (india.pmtiles, world-low.pmtiles, us-northeast.pmtiles), e.g. copied from a PC to Download? " +

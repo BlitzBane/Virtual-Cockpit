@@ -46,7 +46,6 @@ import com.adityaapte.virtualcockpit.ui.reimagined.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val STYLE_URL_DARK_ASSET = "asset://styles/offlinedarkstyle.json"
 
 /** Pure hinge split rules (SPEC §5A.4): 30-70 %, detents 33/50/67, below 22 % collapses. */
 object HingeSplit {
@@ -471,7 +470,7 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         ActiveSheet.OfflineMaps -> BasemapPacksScreen(onClose = { deck.dismissSheet() }, modifier = m)
                         ActiveSheet.Satellite -> SceneryPane(m)
                         ActiveSheet.Settings -> Column(m) {
-                            SettingsScreen(nav = nav, flight = flight, offlineStyleUri = STYLE_URL_DARK_ASSET,
+                            SettingsScreen(nav = nav, flight = flight,
                                 onOpenQnh = { open(ActiveSheet.Qnh) }, onShowNotice = { noticeAccepted = false },
                                 modifier = Modifier.weight(1f))
                         }

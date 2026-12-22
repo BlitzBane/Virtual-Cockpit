@@ -222,7 +222,7 @@ private fun NextStep(nav: NavData, p: FlightPlan, pack: FlightPackDownloader.Pac
     Column(Modifier.fillMaxWidth().glass(GlassShapes.card, GlassElevation.E3).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!ready) {
             Text("NEXT · FLIGHT PACK", style = GlassType.label, color = t.guidance)
-            Text("Charts, taxi maps, terrain, weather and the route map, so everything works in airplane mode.",
+            Text("Charts, taxi maps, terrain and weather, so everything works in airplane mode.",
                 style = GlassType.body, color = t.ink)
             val frac = if (pack.steps.isEmpty()) 0f else pack.done.toFloat() / pack.steps.size
             androidx.compose.material3.LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(6.dp),

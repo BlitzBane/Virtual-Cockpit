@@ -201,7 +201,8 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         }
         val patchDue = wantPatch != builtPatch
         if (c != null && span == gridSpan && abs(c.first - lat) < span / 3 && abs(c.second - lon) < span / 3 * 1.0 && !retrySat && !patchDue) return
-        if (!building.compareAndSet(false, true)) return
+        if (nowMs < terrainRetryAt || !building.compareAndSet(false, true)) return
+        terrainRetryAt = 0L
         val patchId = wantPatch
         val prevWindow = mesh?.let { it.north to it.west }
         val sunAz = pose?.sunAzDeg ?: 315.0; val sunEl = pose?.sunElDeg ?: 45.0
@@ -214,7 +215,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val raw = DemTiles.gridM(ctx, north, west, n, n, step)
                 // Single-post spikes of the max-of-cell surface model removed (16 m VOMM had 75-145 m posts).
                 val h = raw?.let { com.adityaapte.virtualcockpit.navmath.SpotGround.despike(it, n) }
-                if (h == null) { status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."; return@execute }
+                if (h == null) {
+                    status = "Terrain needs the terrain tiles: connect once (or download a Flight Pack)."
+                    terrainRetryAt = System.currentTimeMillis() + RETRY_MS
+                    return@execute
+                }
                 val m = buildMesh(h, n, north, west, step, lat, lon, sunAz, sunEl)
                 terrainDetail = runCatching { addPatch(m, patchId, sunAz, sunEl) }.getOrElse { "detail failed: ${it.javaClass.simpleName}" }
                 builtPatch = patchId
@@ -229,6 +234,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 }
             } catch (e: Throwable) {
                 status = "Terrain failed: ${e.javaClass.simpleName}"
+                terrainRetryAt = System.currentTimeMillis() + RETRY_MS
             } finally { building.set(false) }
         }
     }
@@ -411,14 +417,18 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     @Volatile private var starsAsked = false
     private var starTex = 0
 
+    /** After a scenery file could not be loaded (usually offline), wait before trying again, not on every frame. */
+    @Volatile private var assetRetryAt = 0L
+    @Volatile private var terrainRetryAt = 0L
+
     /** NASA Black Marble 10-degree block under the aircraft (none over open sea), and the star map; only at night. */
     private fun requestNight(lat: Double, lon: Double, nightK: Float) {
-        if (nightK <= 0f) return
+        if (nightK <= 0f || System.currentTimeMillis() < assetRetryAt) return
         if (!starsAsked && !nightBusy.get()) {
             starsAsked = true
             nightWorker.execute {
                 readyStars = runCatching { Assets2.get(ctx, "assets/sky/stars_equirect.png")?.let { BitmapFactory.decodeFile(it.path) } }.getOrNull()
-                if (readyStars == null) starsAsked = false
+                if (readyStars == null) { assetRetryAt = System.currentTimeMillis() + RETRY_MS; starsAsked = false }
             }
         }
         val key = (floor(lat / 10).toInt() * 10) to (floor(lon / 10).toInt() * 10)
@@ -429,9 +439,9 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                 val (s, w) = key
                 val name = "assets/night/lights_%s%02d_%s%03d.png".format(java.util.Locale.US, if (s < 0) "S" else "N", abs(s), if (w < 0) "W" else "E", abs(w))
                 val f = Assets2.get(ctx, name)
-                if (f == null && !Assets2.local(ctx, "$name.none").exists() && SatStore.online(ctx)) nightKey = null   // retry later
+                if (f == null && !Assets2.local(ctx, "$name.none").exists() && SatStore.online(ctx)) { assetRetryAt = System.currentTimeMillis() + RETRY_MS; nightKey = null }   // retry later
                 readyNight = NightBlock(f?.let { BitmapFactory.decodeFile(it.path) }, s, w)
-            } catch (_: Throwable) { nightKey = null } finally { nightBusy.set(false) }
+            } catch (_: Throwable) { assetRetryAt = System.currentTimeMillis() + RETRY_MS; nightKey = null } finally { nightBusy.set(false) }
         }
     }
 
@@ -446,7 +456,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
      * The shader picks the class from the ground colour, since no land-cover raster ships with the app.
      */
     private fun requestTerrainTextures() {
-        if (detailTexAsked) return
+        if (detailTexAsked || System.currentTimeMillis() < assetRetryAt) return
         detailTexAsked = true
         nightWorker.execute {
             runCatching {
@@ -466,7 +476,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
                     for (i in 0 until 1024 * 1024) for (c in 0 until 3) buf.put(((grey[t * 3 + c][i] shr 16) and 0xff).toByte())
                     buf.position(0); buf
                 }
-            }.onFailure { detailTexAsked = false; android.util.Log.w("SpotView", "terrain textures", it) }
+            }.onFailure { assetRetryAt = System.currentTimeMillis() + RETRY_MS; detailTexAsked = false; android.util.Log.w("SpotView", "terrain textures", it) }
         }
     }
 
@@ -535,7 +545,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         progShadow = program(SHADOW_VS, SHADOW_FS)
         airport.glInit()
         clouds.glInit()
-        ptsVbo = 0; shadowVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
+        ptsVbo = 0; shadowVbo = 0; gearOnlyVbo = 0; gVbo = 0; gCount = 0; camInit = false; rig = null; partVbo = IntArray(0); partCount = IntArray(0)
         tVbo = 0; tIbo = 0; tCount = 0; mesh = null; aVbo = 0; aShape = null
         pVbo = IntArray(0); pIbo = IntArray(0); pCount = IntArray(0); builtPatch = null
         ready = null; gridCenter = null; satTex = 0; hasSat = false; readyAtlas?.bmp?.recycle(); readyAtlas = null
@@ -1453,6 +1463,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
     companion object {
         /** Terrain height (m) as the 3D view last drew it, for the APPROACH DEMO's glide path; null before any mesh. */
         @Volatile var drawnGround: ((Double, Double) -> Double?)? = null
+        private const val RETRY_MS = 20_000L
         /** Terrain vertex: position 3, fallback colour 3, satellite uv 2, hill shade 1. */
         private const val VS = 9
         private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
