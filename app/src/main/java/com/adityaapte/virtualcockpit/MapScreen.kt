@@ -331,7 +331,15 @@ fun MapScreen(
                 if (!isActive) return@AndroidView
 
                 val map = mapLibre ?: return@AndroidView
-                if (!styleReady || lat == null || lon == null) return@AndroidView
+                if (!styleReady) return@AndroidView
+                if (lat == null || lon == null) {
+                    // The position went away (a demo stopped): take the aircraft off, and zoom in again at the next one.
+                    if (!worldView) {
+                        worldView = true
+                        map.style?.getSourceAs<GeoJsonSource>(AIRCRAFT_SRC_ID)?.setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
+                    }
+                    return@AndroidView
+                }
                 zoomUi = map.cameraPosition.zoom
 
 
@@ -719,7 +727,7 @@ fun MapScreen(
                 )
                 // RECENTER only when the map is not following the aircraft.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !follow,
+                    visible = !follow && !menuOpen,   // it covered KEEP in the open menu (cover landscape, build 372)
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 40.dp + bottomInset),
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.85f),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.85f)

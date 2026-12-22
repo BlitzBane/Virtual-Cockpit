@@ -1559,6 +1559,8 @@ class FlightDataSource(context: Context) {
         // Drop the simulated fix: its speed (still "current" for GPS_STALE_MS) re-classified the phase as
         // CRUISE right after the reset, and it was then held with no real fix (Fold test, build 246).
         publish { it.copy(isDemo = false, provider = null, fixTimeMs = null, speedMps = null, trackDeg = null, mslAltitudeM = null,
+            // The demo's position too: the aircraft stayed there until the next real fix.
+            lat = null, lon = null, gpsAltitudeM = null,
             demoOnGround = null, demoAglM = null) }
         resetDerived()
         publish { it }

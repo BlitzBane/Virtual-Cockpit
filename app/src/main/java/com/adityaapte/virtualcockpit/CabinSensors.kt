@@ -209,6 +209,14 @@ object CabinSensors {
         val gs10 = gSnapshot()
         val rms = Cabin.rmsG(gs10)
         val cls = Cabin.turbulence(rms)
+        // A demo's speed and position are not this phone's: they were logged as turbulence, counted as a flight, and
+        // the position estimate carried on from the demo once it stopped (Fold test, build 372).
+        if (nav.isDemo) {
+            rollPeak = 0.0
+            _s.update { it.copy(rmsG = rms, turb = cls, diffPsi = null, drLat = null, drLon = null, drSinceS = null, drUncNm = null,
+                drSource = null, windowSide = null, cn0Left = null, cn0Right = null, crabDeg = null) }
+            return
+        }
         val gs = nav.groundSpeedKt ?: 0.0
         var s = _s.value.copy(rmsG = rms, turb = cls)
         // Turbulence log: one entry per minute while airborne (GS > 120 kt).
