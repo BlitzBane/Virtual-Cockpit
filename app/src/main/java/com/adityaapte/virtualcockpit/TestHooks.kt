@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
  *   vc_shell=glass|std   vc_pane=<CoverPane/MfdPane name, e.g. GROUND, CHARTS, MAP>   vc_deck=<HUD|MAP|SPOT|TAXI>
  *   vc_demo=air|ground|takeoff|scenic|landing (the last three at vc_icao, default VOMM; ground also takes vc_lat, vc_lon, vc_hdg, vc_elev)   vc_cam=<CHASE|WING|TOWER|TOP>
  *   vc_hudpfd=1 (HUD deck shows the PFD)   vc_full=1|2 (unfolded: left or right deck full screen)
+ *   vc_update=available|downloading|ready (previews the update banner; Play never offers updates to the test package)
  * The safety notice is accepted so the screens under test are visible.
  */
 object TestHooks {
@@ -33,6 +34,7 @@ object TestHooks {
         p.putBoolean("deck_quad", i.getStringExtra("vc_quad") == "1"); p.putInt("quad_full", -1)
         p.commit()
         if (shell != null) UiShell.setGlassDeck(ctx, shell == "glass")
+        i.getStringExtra("vc_update")?.let { AppUpdates.preview(it) }
         pane = i.getStringExtra("vc_pane")
         deck = i.getStringExtra("vc_deck")
         // vc_lens=BRIEF|LOGBOOK: Glass Deck opens on that lens. vc_plans=clear wipes saved flights; vc_plan=A,lat,lon,B,lat,lon adds one.

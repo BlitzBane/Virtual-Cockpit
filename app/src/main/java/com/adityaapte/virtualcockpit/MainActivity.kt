@@ -35,8 +35,14 @@ class MainActivity : ComponentActivity() {
             if (hasPermission) flight.start()
         }
 
+    private val updateFlow =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            AppUpdates.onFlowResult(this, it.resultCode)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppUpdates.attach(this, updateFlow)
 
         MapLibre.getInstance(applicationContext, "unused", WellKnownTileServer.MapLibre)
 
@@ -124,6 +130,7 @@ class MainActivity : ComponentActivity() {
         hasPermission = flight.hasLocationPermission()
         flight.setUiVisible(true)
         askNotificationPermissionOnce()
+        AppUpdates.refresh(this)
     }
 
     private var askedNotifications = false
@@ -201,6 +208,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        AppUpdates.detach(updateFlow)
         // The FlightDataSource belongs to the process (VirtualCockpitApp), not to this activity.
     }
 }
