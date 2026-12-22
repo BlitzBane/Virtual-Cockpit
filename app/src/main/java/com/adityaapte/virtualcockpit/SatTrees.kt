@@ -48,6 +48,7 @@ object SatTrees {
                 val h = hash(gx, gz)
                 val x = gx + (h - 0.5) * STEP * 0.8; val z = gz + (hash(gz, gx) - 0.5) * STEP * 0.8
                 val c = pixel(lat0 - z / mz, lon0 + x / mx) ?: continue
+                // Red and blue are swapped in the cells (SatStore); the greenness test treats them alike.
                 val r = (c shr 16 and 255) / 255.0; val g = (c shr 8 and 255) / 255.0; val b = (c and 255) / 255.0
                 val lum = 0.299 * r + 0.587 * g + 0.114 * b
                 if (lum < 0.02) continue                                  // no data (sea, masked)

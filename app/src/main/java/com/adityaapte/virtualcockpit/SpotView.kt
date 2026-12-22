@@ -417,8 +417,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         if (!starsAsked && !nightBusy.get()) {
             starsAsked = true
             nightWorker.execute {
-                val f = Assets2.get(ctx, "assets/sky/stars_equirect.png")
-                readyStars = f?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+                readyStars = runCatching { Assets2.get(ctx, "assets/sky/stars_equirect.png")?.let { BitmapFactory.decodeFile(it.path) } }.getOrNull()
                 if (readyStars == null) starsAsked = false
             }
         }
@@ -826,7 +825,7 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
             // Normal blending by day: additive red over sunlit concrete saturated to white (build 236 read all white).
             val pilotEye = doubleArrayOf(ax, ay + 4.0, az)
             drawPoints(airport.papiLights(pilotEye, eye, nightK), vp, fov, additive = nightK > 0.5f)
-            if (++papiFrame % 30 == 0) {
+            if (BuildConfig.DEBUG && ++papiFrame % 30 == 0) {
                 papiDiag = airport.papiDiag(pilotEye)?.let { "$it · pose alt %.1fm raw %.1fm · demo gnd %s".format(java.util.Locale.US, p.altM, p0.altM, GroundDemo.aimGroundM?.let { g -> "%.1fm".format(java.util.Locale.US, g) } ?: "-") }
                 papiDiag?.let { android.util.Log.i("PapiDiag", it) }
             }
@@ -1425,7 +1424,11 @@ class SpotRenderer(private val ctx: Context) : GLSurfaceView.Renderer {
         return doubleArrayOf(o[0].toDouble(), o[1].toDouble(), o[2].toDouble())
     }
 
-    fun release() { worker.shutdownNow(); detailWorker.shutdownNow(); airport.release() }
+    /** Call with the GL thread paused: the draw loop hands work to these threads. */
+    fun release() {
+        listOf(worker, patchWorker, detailWorker, nightWorker).forEach { it.shutdownNow() }
+        clouds.release(); airport.release()
+    }
 
     private fun fb(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
     private fun ib(a: IntArray): IntBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(a); position(0) }
@@ -1474,7 +1477,13 @@ uniform float uNlK; uniform sampler2D uNl; uniform vec4 uNlRect;
 uniform float uHasTex; uniform sampler2D uTx0; uniform sampler2D uTx1; uniform sampler2D uTx2;
 out vec4 o;
 // Satellite colour, lifted (the composite is a dull median) and lightly relief-shaded.
-vec3 sat(vec3 t) { return clamp(pow(t, vec3(0.82)) * 1.12, 0.0, 1.0) * mix(1.0, vShade, 0.35); }
+// The published cells hold red and blue the wrong way round (SatStore), hence .bgr: deserts were drawn blue.
+// Bright ground (sand, cities) is rolled off above 0.55, or it burned out to white.
+vec3 sat(vec3 t) {
+  vec3 c = pow(t.bgr, vec3(0.82)) * 1.12;
+  c = mix(c, 0.55 + (c - 0.55) * 0.6, step(0.55, c));
+  return clamp(c, 0.0, 1.0) * mix(1.0, vShade, 0.35);
+}
 void main() {
   vec3 c = vCol;
   if (uHasSat > 0.5) {

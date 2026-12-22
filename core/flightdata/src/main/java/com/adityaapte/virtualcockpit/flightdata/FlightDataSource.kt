@@ -138,6 +138,26 @@ class FlightDataSource(context: Context) {
     val recorder = FlightRecorder(app, appVersion(app))
     /** Called (main thread) when recording starts or stops, so the app can run its foreground service. */
     var onRecordingChanged: ((Boolean) -> Unit)? = null
+    /** Called (main thread) with a message for the user when a recording ended because it could not be written. */
+    var onRecordingError: ((String) -> Unit)? = null
+    /** Auto-record waits until then after a write error, so a full phone does not start and fail every few seconds. */
+    private var autoRecBlockedUntilMs = 0L
+
+    init { recorder.onWriteError = ::postRecordingFailed }
+
+    private fun postRecordingFailed(t: Throwable) { mainHandler.post { onRecordingFailed(t) } }
+
+    private fun onRecordingFailed(t: Throwable) {
+        if (recorder.isRecording) return // a new recording has started since
+        autoStarted = false
+        autoRecBlockedUntilMs = SystemClock.elapsedRealtime() + REC_RETRY_MS
+        publish { it.copy(recording = false) }
+        prefs.edit().putBoolean(KEY_REC_ACTIVE, false).apply()
+        onRecordingChanged?.invoke(false)
+        updateKeepAlive()
+        val full = runCatching { recorder.rootDir.usableSpace < 20_000_000L }.getOrDefault(false)
+        onRecordingError?.invoke(if (full) "Recording stopped: the phone's storage is full." else "Recording stopped: the file could not be written (${t.javaClass.simpleName}).")
+    }
 
     // ---- Background keep-alive (Aditya, 10 Dec: switching apps must not stop tracking) ----
     /**
@@ -792,6 +812,7 @@ class FlightDataSource(context: Context) {
                 if (spd >= AUTO_REC_MPS && (sAcc == null || sAcc < 3.0)) {
                     if (fastSinceMs == 0L) fastSinceMs = nowMs
                     if (autoRecord && !recorder.isRecording && !_nav.value.isDemo && nowMs - fastSinceMs >= 10_000L &&
+                        nowMs >= autoRecBlockedUntilMs &&
                         nowMs - demoStoppedMs > 60_000L) startRecording("auto")
                 } else fastSinceMs = 0L
             }
@@ -1460,6 +1481,8 @@ class FlightDataSource(context: Context) {
             var gndM: Double? = null; var gndT = -10.0
             // The demo's runway elevation (its on-ground samples), when the drawn ground is not available.
             val trajFieldM = traj.samples.firstOrNull { it.onGround }?.altM
+            // Drawn ground minus field elevation, as last seen on the ground (held after lift-off).
+            var groundOffsetM = 0.0
             while (isActive) {
                 val nowMs = SystemClock.elapsedRealtime()
                 var t = (nowMs - startMs) / 1000.0
@@ -1467,9 +1490,11 @@ class FlightDataSource(context: Context) {
                 val s = traj.at(t)
                 if (t - gndT >= 1.0 || t < gndT) { gndT = t; gndM = runCatching { groundAt?.invoke() }.getOrNull() }
                 val g = gndM
+                if (s.onGround && trajFieldM != null) groundOffsetM = if (g != null) g - trajFieldM else 0.0
                 val altM = when {
                     s.glide -> maxOf(g ?: Double.NEGATIVE_INFINITY, runCatching { glideAt?.invoke(s.lat, s.lon) }.getOrNull() ?: s.altM)
                     s.onGround && g != null -> g
+                    trajFieldM != null -> com.adityaapte.virtualcockpit.navmath.DemoFlights.airborneAltM(s.altM, trajFieldM, groundOffsetM)
                     else -> s.altM
                 }
                 val turnRate = traj.at(t + 0.5).trackDeg.let { com.adityaapte.virtualcockpit.navmath.DemoFlights.wrap180(it - s.trackDeg) / 0.5 }
@@ -1612,6 +1637,7 @@ class FlightDataSource(context: Context) {
         private const val MOUNT_HOLD_MS = 1500L
         private const val FACE_DOWN_G = 7.0
         private const val KEY_AUTO_REC = "auto_record"
+        private const val REC_RETRY_MS = 5 * 60_000L
         private const val KEY_REC_ACTIVE = "recording_active"
         private const val BG_ROUTE_KEEP_MS = 30 * 60_000L
         private const val MAX_ATT_BEARING_ACC_DEG = 5.0

@@ -14,6 +14,7 @@ class VirtualCockpitApp : Application() {
             // process alive in the background (app switch, screen off).
             // Changes are coalesced (250 ms) so a quick start-then-stop never reaches Android: stopping
             // a service before its startForeground() crashes the app (build 194).
+            f.onRecordingError = { msg -> android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show() }
             f.onKeepAliveChanged = { keep, recording ->
                 wanted = keep to recording
                 handler.removeCallbacks(applyKeepAlive)
@@ -30,6 +31,9 @@ class VirtualCockpitApp : Application() {
         if (w == applied && (w.first == RecordingService.isRunning)) return@Runnable
         // A location foreground service can't be started from the background: wait for the UI.
         if (w.first && !RecordingService.isRunning && !flight.uiShown) { applied = null; return@Runnable }
+        // Without the location permission startForeground(location) throws, and a foreground start that never
+        // reaches startForeground() crashes the app.
+        if (w.first && !flight.hasLocationPermission()) { applied = null; return@Runnable }
         applied = w
         if (w.first) RecordingService.start(this, w.second) else RecordingService.stop(this)
     }
