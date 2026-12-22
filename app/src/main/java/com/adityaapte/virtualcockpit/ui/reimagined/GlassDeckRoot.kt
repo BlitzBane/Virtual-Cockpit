@@ -377,7 +377,13 @@ fun GlassDeckRoot(flight: FlightDataSource, hasPermission: Boolean, onRequestPer
                         DualDeck(left = { m -> world(p[0], m) }, right = { m -> world(p[1], m) }, hinge = null,
                             onSwap = { deck.swapDecks() }, fullKey = "cl_full")
                     }
-                    FlyLayout.SINGLE -> world(s.deck, Modifier.fillMaxSize())
+                    // The map and the 3D views run behind the pill and keep their own controls clear of it. The other
+                    // views stop above it: it covered the PFD's ☰ button (Fold test, build 362).
+                    FlyLayout.SINGLE -> {
+                        val behindPill = s.deck == DeckMode.HUD || s.deck == DeckMode.SPOT || s.deck == DeckMode.MAP
+                        val clear = if (behindPill || s.locked) 0.dp else GlassTouch.pillHeight + GlassTouch.edgeInset * 2
+                        world(s.deck, Modifier.fillMaxSize().padding(bottom = clear))
+                    }
                 }
             }
             }
