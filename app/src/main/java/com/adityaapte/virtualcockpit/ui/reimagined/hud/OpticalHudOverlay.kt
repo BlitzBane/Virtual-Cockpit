@@ -182,7 +182,11 @@ fun OpticalHudOverlay(
             } else flag(this, Offset(c.x, hy + 20f), "HDG", t.alert, tm)
             // ── Ribbons ──
             if (!declutter) ribbon(this, Offset(w * 0.08f, c.y), h * 0.5f, gs, 10.0, ink, tm, microStyle)
-            if (altOk) { if (!declutter) ribbon(this, Offset(w * 0.92f, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, if (held) t.caution else ink, tm, microStyle) }
+            // The altitude numbers sit right of the tape: in a narrow pane they ran off the edge (cover landscape split,
+            // Fold test build 349). Keep room for five digits before the VSI needle.
+            val altLabelW = tm.measure("45000", microStyle, softWrap = false, maxLines = 1).size.width
+            val altX = minOf(w * 0.92f, w * 0.975f - 10f - 4.dp.toPx() - altLabelW - 10f)
+            if (altOk) { if (!declutter) ribbon(this, Offset(altX, c.y), h * 0.5f, nav.indicatedAltitudeFt, 100.0, if (held) t.caution else ink, tm, microStyle) }
             else flag(this, Offset(w * 0.88f, c.y), "ALT", t.alert, tm)
             // ── VSI needle (right of alt) ──
             if (!declutter) nav.vsiFpm?.let { vs ->
