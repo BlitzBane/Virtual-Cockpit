@@ -669,8 +669,19 @@ fun MapScreen(
                         }
                         Text("Map: MapLibre · © OpenStreetMap contributors · Protomaps basemap", color = Av.dim,
                             fontSize = AvType.sm, modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
-                        if (trailPts.isNotEmpty()) MenuRow("Clear trail", "${trailPts.size} pts", false) {
-                            TrailStore.clear(ctx); menuOpen = false
+                        // An action, not an on/off option: it was drawn with a switch (Aditya, 22 Dec). The trail can't be
+                        // brought back, so it asks first.
+                        if (trailPts.isNotEmpty()) {
+                            var confirmClear by remember { mutableStateOf(false) }
+                            if (!confirmClear) AvButton("CLEAR TRAIL", modifier = Modifier.fillMaxWidth()) { confirmClear = true }
+                            else {
+                                Text("Clear the trail? It can't be restored.", color = Av.amber, fontSize = AvType.base,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AvButton("CLEAR", modifier = Modifier.weight(1f), color = Av.red) { TrailStore.clear(ctx); menuOpen = false }
+                                    AvButton("KEEP", modifier = Modifier.weight(1f)) { confirmClear = false }
+                                }
+                            }
                         }
                     }
                     }

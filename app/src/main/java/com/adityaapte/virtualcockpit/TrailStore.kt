@@ -10,7 +10,7 @@ import java.io.File
  * growing while another pane is shown and survives a pane switch or a process restart (Aditya, 15 Dec:
  * "if we switch tabs and return to the map the trail is lost"). A trail older than [MAX_GAP_MS]
  * (a new flight) starts fresh, and so does a different flight plan ([onRoute]), taxiing out again after parking
- * at a stand (RouteController) and "Clear trail" in the map ⋯ menu.
+ * at a stand (RouteController) and "Clear trail" in the map's LAYERS menu.
  */
 object TrailStore {
     private const val MAX_POINTS = 3000
